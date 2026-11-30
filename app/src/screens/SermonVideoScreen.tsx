@@ -407,6 +407,14 @@ export default function SermonVideoScreen({ navigation, route }: any) {
     if (state === 'ended') setPlaying(false);
   }, []);
 
+  const isLandscapeTheater = isLandscape && hasValidVideo;
+
+  useEffect(() => {
+    if (isLandscapeTheater) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [isLandscapeTheater]);
+
   const handleShare = async () => {
     if (!activeVideo) return;
     try {
@@ -540,13 +548,6 @@ export default function SermonVideoScreen({ navigation, route }: any) {
   })();
 
   const metaTextColor = isDark ? '#F8FAFC' : '#0F172A';
-  const isLandscapeTheater = isLandscape && hasValidVideo;
-
-  useEffect(() => {
-    if (isLandscapeTheater) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-    }
-  }, [isLandscapeTheater]);
 
   return (
     <View style={[styles.container, { backgroundColor: isLandscapeTheater ? '#000000' : colors.background }]}>
