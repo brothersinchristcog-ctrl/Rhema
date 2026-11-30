@@ -50,7 +50,6 @@ import {
 } from '../types/chat';
 import AvatarWithStatus from '../components/AvatarWithStatus';
 import ChatListRow from '../components/ChatListRow';
-import FloatingBottomDock from '../components/FloatingBottomDock';
 import {
   makeScopedCacheKey,
   getInstantMemory,
@@ -93,10 +92,8 @@ export default function RhemaChatsScreen({ navigation }: any) {
   const [loading, setLoading] = useState(!initialInboxCache);
 
   const [filterChip, setFilterChip] = useState<FilterChip>('all');
-  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [plusChooserOpen, setPlusChooserOpen] = useState(false);
   const [selectedRow, setSelectedRow] = useState<ChatInboxItem | null>(null);
   const [e2eeState, setE2eeState] = useState<E2EEStateSnapshot>(() => e2eeService.getState());
   const [e2eeModalMode, setE2eeModalMode] = useState<ChatEncryptionModalMode | null>(null);
@@ -228,6 +225,26 @@ export default function RhemaChatsScreen({ navigation }: any) {
     return () => unsubs.forEach((u) => u());
   }, [isFocused, churchId, myUid, inboxRoomSignature]);
 
+  const prefetchSignature = useMemo(
+    () =>
+      inbox
+        .filter((i) => !i.isArchived)
+        .slice(0, 12)
+        .map((i) => `${i.roomId}:${i.lastMessageId || ''}`)
+        .join('|'),
+    [inbox]
+  );
+
+  useEffect(() => {
+    if (!myUid || !prefetchSignature) return;
+    const targets = inbox.filter((i) => !i.isArchived).slice(0, 12);
+    targets.forEach((item) => {
+      rhemaChatService
+        .prefetchRoomMessages(churchId, item.roomId, myUid, item.lastMessageId, 80)
+        .catch(() => {});
+    });
+  }, [churchId, myUid, prefetchSignature]);
+
   const activeRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return inbox.filter((item) => {
@@ -271,7 +288,6 @@ export default function RhemaChatsScreen({ navigation }: any) {
         peer
       );
       setSearchQuery('');
-      setSearchOpen(false);
       navigation.navigate('RhemaChatRoom', {
         roomId,
         roomType: 'direct',
@@ -299,15 +315,6 @@ export default function RhemaChatsScreen({ navigation }: any) {
     });
   };
 
-  const handlePressPlus = () => {
-    if (isChurchAdmin) {
-      setPlusChooserOpen(true);
-    } else {
-      navigation.navigate('NewChatDirectory');
-    }
-  };
-
-  const showAlwaysSearch = inbox.filter((i) => !i.isArchived).length === 0 || searchOpen;
   const topPad = Math.max(insets.top + 6, Platform.OS === 'ios' ? 50 : 32);
 
   const filterChips: { key: FilterChip; label: string }[] = [
@@ -331,18 +338,12 @@ export default function RhemaChatsScreen({ navigation }: any) {
       <View style={[styles.header, { paddingTop: topPad }]}>
         <View style={styles.headerLeft}>
           <TouchableOpacity
-            style={[
-              styles.circleIconBtn,
-              {
-                backgroundColor: palette.glassBg,
-                borderColor: palette.glassBorder,
-                marginRight: 10,
-              },
-            ]}
+            style={styles.backIconBtn}
             onPress={() => navigation.goBack()}
-            activeOpacity={0.8}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <ArrowLeft size={19} color={palette.text} />
+            <ArrowLeft size={22} color={palette.text} />
           </TouchableOpacity>
           <Text
             style={[
@@ -358,23 +359,6 @@ export default function RhemaChatsScreen({ navigation }: any) {
           <TouchableOpacity
             style={[
               styles.circleIconBtn,
-              {
-                backgroundColor: searchOpen ? palette.accent : palette.glassBg,
-                borderColor: palette.glassBorder,
-              },
-            ]}
-            onPress={() => {
-              setSearchOpen((prev) => !prev);
-              if (searchOpen) setSearchQuery('');
-            }}
-            activeOpacity={0.8}
-          >
-            <Search size={18} color={searchOpen ? '#FFFFFF' : palette.text} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.circleIconBtn,
               { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
             ]}
             onPress={() => setMenuOpen(true)}
@@ -385,38 +369,38 @@ export default function RhemaChatsScreen({ navigation }: any) {
         </View>
       </View>
 
-      {/* Top Member Search Bar (Always visible when empty, or toggled via Search button) */}
-      {showAlwaysSearch ? (
-        <View style={styles.searchWrap}>
-          <View
+      {/* Search Bar above filter badges */}
+      <View style={styles.searchWrap}>
+        <View
+          style={[
+            styles.searchPill,
+            {
+              backgroundColor: palette.inputBg,
+              borderColor: palette.isDark
+                ? 'rgba(255, 255, 255, 0.28)'
+                : 'rgba(15, 23, 42, 0.22)',
+            },
+          ]}
+        >
+          <Search size={17} color={palette.textSecondary} />
+          <TextInput
             style={[
-              styles.searchPill,
-              {
-                backgroundColor: palette.inputBg,
-                borderColor: palette.glassBorder,
-              },
+              styles.searchInput,
+              { color: palette.text, fontFamily, fontSize: scaleFont(14.5) },
             ]}
-          >
-            <Search size={17} color={palette.textSecondary} />
-            <TextInput
-              style={[
-                styles.searchInput,
-                { color: palette.text, fontFamily, fontSize: scaleFont(14.5) },
-              ]}
-              placeholder="Search Rhema members by name..."
-              placeholderTextColor={palette.inputPlaceholder}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoCorrect={false}
-            />
-            {searchQuery.length > 0 ? (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <X size={16} color={palette.textSecondary} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
+            placeholder="Search Rhema members by name..."
+            placeholderTextColor={palette.inputPlaceholder}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            autoCorrect={false}
+          />
+          {searchQuery.length > 0 ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <X size={16} color={palette.textSecondary} />
+            </TouchableOpacity>
+          ) : null}
         </View>
-      ) : null}
+      </View>
 
       {e2eeState.status === 'needs_pin_unlock' ? (
         <TouchableOpacity
@@ -457,7 +441,7 @@ export default function RhemaChatsScreen({ navigation }: any) {
         keyExtractor={(item) => item.roomId}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingBottom: Math.max(insets.bottom + 98, 108),
+          paddingBottom: Math.max(insets.bottom + 24, 32),
         }}
         ListHeaderComponent={
           <>
@@ -675,13 +659,6 @@ export default function RhemaChatsScreen({ navigation }: any) {
         }
       />
 
-      {/* Floating Bottom '+' Action Button */}
-      <FloatingBottomDock
-        onPressPlus={handlePressPlus}
-        bottomInset={insets.bottom}
-        palette={palette}
-      />
-
       {/* Top Overflow Menu */}
       <Modal
         visible={menuOpen}
@@ -767,66 +744,6 @@ export default function RhemaChatsScreen({ navigation }: any) {
               <Text style={[styles.menuItemText, { color: palette.text, fontFamily }]}>
                 Chat Encryption & PIN
               </Text>
-            </TouchableOpacity>
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* Admin '+' Chooser Modal */}
-      <Modal
-        visible={plusChooserOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPlusChooserOpen(false)}
-      >
-        <Pressable style={styles.bottomSheetBackdrop} onPress={() => setPlusChooserOpen(false)}>
-          <View
-            style={[
-              styles.bottomSheet,
-              { backgroundColor: palette.surface, borderColor: palette.glassBorder },
-            ]}
-          >
-            <Text style={[styles.sheetTitle, { color: palette.text, fontFamily }]}>
-              Start New Conversation
-            </Text>
-            <TouchableOpacity
-              style={styles.sheetAction}
-              onPress={() => {
-                setPlusChooserOpen(false);
-                navigation.navigate('NewChatDirectory');
-              }}
-            >
-              <View style={[styles.sheetIcon, { backgroundColor: `${palette.accent}22` }]}>
-                <UserPlus size={20} color={palette.accent} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.sheetActionTitle, { color: palette.text, fontFamily }]}>
-                  New 1-to-1 Chat
-                </Text>
-                <Text style={[styles.sheetActionSub, { color: palette.textSecondary }]}>
-                  Search any Rhema Church member
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.sheetAction}
-              onPress={() => {
-                setPlusChooserOpen(false);
-                navigation.navigate('CreateGroup');
-              }}
-            >
-              <View style={[styles.sheetIcon, { backgroundColor: 'rgba(34,197,94,0.18)' }]}>
-                <UsersRound size={20} color="#22C55E" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.sheetActionTitle, { color: palette.text, fontFamily }]}>
-                  Create Church Group
-                </Text>
-                <Text style={[styles.sheetActionSub, { color: palette.textSecondary }]}>
-                  Worship, Songs, Prayer, Media, Youth & Teams
-                </Text>
-              </View>
             </TouchableOpacity>
           </View>
         </Pressable>
@@ -978,6 +895,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  backIconBtn: {
+    paddingRight: 10,
+    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   circleIconBtn: {
     width: 38,
     height: 38,
@@ -994,7 +917,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 22,
-    borderWidth: 1,
+    borderWidth: 1.25,
     paddingHorizontal: 14,
     height: 44,
     gap: 10,

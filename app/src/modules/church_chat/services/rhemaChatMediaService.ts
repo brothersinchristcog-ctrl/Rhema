@@ -2,6 +2,8 @@ import { Alert } from 'react-native';
 import storage from '@react-native-firebase/storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as MediaLibrary from 'expo-media-library';
 import { Audio } from 'expo-av';
 import { RHEMA_CHURCH_ID, RHEMA_ROOT_COLLECTION } from '../../../constants/ChurchConfig';
 import { ChatMediaAttachment } from '../types/chat';
@@ -110,9 +112,11 @@ export const rhemaChatMediaService = {
       playsInSilentModeIOS: true,
     });
 
-    const { recording } = await Audio.Recording.createAsync(
-      Audio.RecordingOptionsPresets.HIGH_QUALITY
-    );
+    const { recording } = await Audio.Recording.createAsync({
+      ...Audio.RecordingOptionsPresets.HIGH_QUALITY,
+      isMeteringEnabled: true,
+    });
+    recording.setProgressUpdateInterval(90);
     return recording;
   },
 
@@ -196,5 +200,30 @@ export const rhemaChatMediaService = {
     const ref = storage().ref(path);
     await ref.putFile(localUri, { contentType: 'image/jpeg' });
     return await ref.getDownloadURL();
+  },
+
+  async saveImageToGallery(url: string): Promise<boolean> {
+    if (!url) return false;
+    try {
+      const perm = await MediaLibrary.requestPermissionsAsync(true);
+      if (!perm.granted) {
+        Alert.alert(
+          'Permission Required',
+          'Please allow storage access to save photos to your gallery.'
+        );
+        return false;
+      }
+      let localUri = url;
+      if (url.startsWith('http://') || url.startsWith('https://')) {
+        const dest = `${FileSystem.cacheDirectory}rhema_photo_${Date.now()}.jpg`;
+        const res = await FileSystem.downloadAsync(url, dest);
+        localUri = res.uri;
+      }
+      await MediaLibrary.saveToLibraryAsync(localUri);
+      return true;
+    } catch (err: any) {
+      Alert.alert('Download Failed', err?.message || 'Unable to save photo to gallery.');
+      return false;
+    }
   },
 };

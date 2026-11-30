@@ -1,9 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { BellOff, Check, CheckCheck, Star } from 'lucide-react-native';
+import { BellOff, Star } from 'lucide-react-native';
 import { ChatThemePalette } from '../constants/chatTheme';
 import { ChatInboxItem } from '../types/chat';
 import AvatarWithStatus from './AvatarWithStatus';
+import ChatDeliveryTicks from './ChatDeliveryTicks';
 
 export function formatRelativeInboxTime(ms: number): string {
   if (!ms) return '';
@@ -125,13 +126,18 @@ const ChatListRow = React.memo(function ChatListRow({
             <>
               {isMineLast ? (
                 <View style={styles.tickWrap}>
-                  {item.lastMessageRead ? (
-                    <CheckCheck size={14} color={palette.tickRead} strokeWidth={2.4} />
-                  ) : item.lastMessageDelivered ? (
-                    <CheckCheck size={14} color={palette.textSecondary} strokeWidth={2.2} />
-                  ) : (
-                    <Check size={14} color={palette.textSecondary} strokeWidth={2.2} />
-                  )}
+                  <ChatDeliveryTicks
+                    status={
+                      item.lastMessageRead
+                        ? 'read'
+                        : item.lastMessageDelivered
+                        ? 'delivered'
+                        : 'sent'
+                    }
+                    isDark={palette.isDark}
+                    inInbox
+                    size={11}
+                  />
                 </View>
               ) : null}
               <Text

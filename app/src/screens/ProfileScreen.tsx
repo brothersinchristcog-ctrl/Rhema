@@ -21,6 +21,7 @@ import {
   Animated,
   KeyboardAvoidingView,
   Easing,
+  InteractionManager,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { CachedImage } from '../components/CachedImage';
@@ -557,8 +558,11 @@ export default function ProfileScreen({
   };
 
     useEffect(() => {
-      fetchProfileData();
-      checkBiometrics();
+      const task = InteractionManager.runAfterInteractions(() => {
+        fetchProfileData();
+        checkBiometrics();
+      });
+      return () => task.cancel();
     }, [user]);
 
     useEffect(() => {
@@ -1189,6 +1193,7 @@ export default function ProfileScreen({
       )}
 
       {/* ── My Home Location Modal (Care Cell & Pastoral Visits) ── */}
+      {isLocationModalVisible ? (
       <Modal
         visible={isLocationModalVisible}
         animationType="slide"
@@ -1482,8 +1487,10 @@ export default function ProfileScreen({
           </ModalSafeAreaView>
         </SafeAreaProvider>
       </Modal>
+      ) : null}
 
       {/* ── Edit Profile Screen (Full Screen, Theme-Styled) ── */}
+      {isEditModalVisible ? (
       <Modal
         visible={isEditModalVisible}
         animationType="slide"
@@ -2184,8 +2191,10 @@ export default function ProfileScreen({
           </Modal>
         </SafeAreaView>
       </Modal>
+      ) : null}
 
       {/* ── Language Selection Modal ── */}
+      {isLanguageModalVisible ? (
       <Modal
         visible={isLanguageModalVisible}
         transparent
@@ -2248,8 +2257,10 @@ export default function ProfileScreen({
           </View>
         </View>
       </Modal>
+      ) : null}
 
       {/* ── Notification Preferences Modal ── */}
+      {isNotifyModalVisible ? (
       <Modal
         visible={isNotifyModalVisible}
         transparent
@@ -2317,8 +2328,10 @@ export default function ProfileScreen({
           </View>
         </View>
       </Modal>
+      ) : null}
 
       {/* Success Modal */}
+      {successModalVisible ? (
       <Modal visible={successModalVisible} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
           <View style={{ backgroundColor: '#fff', borderRadius: 24, padding: 32, width: '100%', alignItems: 'center', elevation: 10, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 20 }}>
@@ -2338,8 +2351,10 @@ export default function ProfileScreen({
           </View>
         </View>
       </Modal>
+      ) : null}
 
       {/* Info / Coming Soon Modal */}
+      {infoModalVisible ? (
       <Modal visible={infoModalVisible} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
           <View style={{ backgroundColor: '#fff', borderRadius: 24, padding: 32, width: '100%', alignItems: 'center', elevation: 10, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 20 }}>
@@ -2359,8 +2374,10 @@ export default function ProfileScreen({
           </View>
         </View>
       </Modal>
+      ) : null}
 
       {/* Confirm Modal */}
+      {confirmModalVisible ? (
       <Modal visible={confirmModalVisible} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
           <View style={{ backgroundColor: '#fff', borderRadius: 24, padding: 32, width: '100%', alignItems: 'center', elevation: 10, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 20 }}>
@@ -2394,6 +2411,7 @@ export default function ProfileScreen({
           </View>
         </View>
       </Modal>
+      ) : null}
       </>
       )}
     </View>

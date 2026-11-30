@@ -16,7 +16,7 @@ import { ChurchProvider, useChurch } from '../context/ChurchContext';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
 import { LanguageProvider, useLanguage } from '../context/LanguageContext';
 import { QuizLanguageProvider } from '../context/QuizLanguageContext';
-import { ProfileDrawerProvider, useProfileDrawer } from '../context/ProfileDrawerContext';
+import { ProfileDrawerProvider } from '../context/ProfileDrawerContext';
 import ProfileDrawerOverlay from '../components/ProfileDrawerOverlay';
 import Theme from '../theme/Theme';
 import NotificationService from '../services/NotificationService';
@@ -57,6 +57,7 @@ function getGuardedAdminScreen(
 
 // Eagerly import only SplashScreen for immediate 1st frame; auth & tab screens load lazily via getComponent
 import SplashScreen from '../screens/auth/SplashScreen';
+import FloatingChatFab from '../modules/church_chat/components/FloatingChatFab';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -746,7 +747,6 @@ function TabNavigatorContent() {
   const { activeChurch } = useChurch();
   const { language, t } = useLanguage();
   const { colors } = useTheme();
-  const profileDrawer = useProfileDrawer();
 
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
@@ -754,6 +754,26 @@ function TabNavigatorContent() {
 
   const isGuest = user?.isAnonymous;
   const isActualAdmin = isSuperAdminMember(member, isPlatformSuperAdmin) || String(member?.userType || '').toUpperCase().includes('ADMIN');
+  const [activeTabName, setActiveTabName] = useState<string>('Home');
+
+  useEffect(() => {
+    setActiveTabName('Home');
+  }, [language]);
+
+  const handleOpenChurchChat = () => {
+    if (isGuest) {
+      Alert.alert(
+        'Sign In Required',
+        'Please sign in to access this feature.',
+        [
+          { text: 'Later', style: 'cancel' },
+          { text: 'Sign In', onPress: () => signOut() }
+        ]
+      );
+      return;
+    }
+    navigation.navigate('ChurchChat');
+  };
 
   const handleFeatureInteraction = (e: any) => {
     if (isGuest) {
@@ -783,6 +803,15 @@ function TabNavigatorContent() {
         key={language}
         tabBar={(props) => <CustomTabBar key={language} {...props} />}
         screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.background } }}
+        screenListeners={{
+          state: (e: any) => {
+            const navState = e?.data?.state;
+            const currentRouteName = navState?.routes?.[navState?.index ?? 0]?.name;
+            if (currentRouteName) {
+              setActiveTabName(currentRouteName);
+            }
+          },
+        }}
       >
         <Tab.Screen
           name="Home"
@@ -818,20 +847,22 @@ function TabNavigatorContent() {
         />
       </Tab.Navigator>
 
-      {isActualAdmin && viewMode === 'member' && (
-        <DraggableAdminPill onPress={() => {
+      <FloatingChatFab
+        churchId={activeChurch?.id || 'rhema'}
+        userId={user?.uid}
+        isGuest={Boolean(isGuest)}
+        visible={activeTabName === 'Home'}
+        onPress={handleOpenChurchChat}
+        showAdminView={Boolean(isActualAdmin && viewMode === 'member')}
+        adminViewLabel={t('nav.adminView') || 'Admin View'}
+        messagesLabel="Messages"
+        onPressAdminView={() => {
           setViewMode('admin');
           navigation.navigate('AdminRoot');
-        }} />
-      )}
+        }}
+      />
 
-      {profileDrawer && (
-        <ProfileDrawerOverlay
-          visible={profileDrawer.isOpen}
-          onClose={profileDrawer.closeDrawer}
-          navigation={navigation}
-        />
-      )}
+      <ProfileDrawerOverlay navigation={navigation} />
     </>
   );
 }
@@ -2037,68 +2068,3 @@ const lockStyles = StyleSheet.create({
     fontWeight: '700'
   }
 });
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-
-function DraggableAdminPill({ onPress }: { onPress: () => void }) {
-  const { t } = useLanguage();
-  const pan = React.useRef(new Animated.ValueXY({
-    x: SCREEN_WIDTH - 150,
-    y: SCREEN_HEIGHT - (Platform.OS === 'ios' ? 240 : 230)
-  })).current;
-
-  const panResponder = React.useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
-      },
-      onPanResponderGrant: () => {
-        pan.extractOffset();
-      },
-      onPanResponderMove: Animated.event(
-        [null, { dx: pan.x, dy: pan.y }],
-        { useNativeDriver: false }
-      ),
-      onPanResponderRelease: () => {
-        pan.flattenOffset();
-      }
-    })
-  ).current;
-
-  return (
-    <Animated.View
-      {...panResponder.panHandlers}
-      style={[
-        pan.getLayout(),
-        {
-          position: 'absolute',
-          zIndex: 999,
-        }
-      ]}
-    >
-      <TouchableOpacity
-        onPress={onPress}
-        activeOpacity={0.8}
-        style={{
-          backgroundColor: '#1a2d5a',
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-          borderRadius: 30,
-          borderWidth: 1,
-          borderColor: 'rgba(252, 211, 77, 0.5)',
-          gap: 8,
-          elevation: 10,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 6 },
-          shadowOpacity: 0.35,
-          shadowRadius: 10,
-        }}
-      >
-        <ShieldCheck size={18} color="#FCD34D" />
-        <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800', letterSpacing: 0.5 }}>{t('nav.adminView')}</Text>
-      </TouchableOpacity>
-    </Animated.View>
-  );
-}

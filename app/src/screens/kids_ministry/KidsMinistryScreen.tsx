@@ -740,13 +740,22 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
       />
 
       {/* ── MODERN CHILD-FRIENDLY TOP HEADER ── */}
-      <View style={[styles.modernTopBar, { backgroundColor: theme.headerBg }]}>
+      <View
+        style={[
+          styles.modernTopBar,
+          { backgroundColor: theme.headerBg },
+          activeTab !== 'home' && {
+            borderBottomWidth: 1,
+            borderBottomColor: theme.border,
+          },
+        ]}
+      >
         <TouchableOpacity
-          style={[styles.backBtn, { backgroundColor: theme.backBtnBg, borderWidth: 1, borderColor: theme.border }]}
+          style={styles.backBtnBare}
           onPress={() => (activeTab !== 'home' ? setActiveTab('home') : setShowSplash(true))}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
-          <ArrowLeft size={19} color={theme.backBtnIcon} strokeWidth={2.5} />
+          <ArrowLeft size={22} color={theme.textPrimary} strokeWidth={2.4} />
         </TouchableOpacity>
 
         {activeTab === 'home' ? (
@@ -754,21 +763,17 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
             <TouchableOpacity
               style={[
                 styles.greetingProfileTrigger,
-                children.length > 1 && {
+                {
                   backgroundColor: theme.cardBg,
-                  borderWidth: 1,
                   borderColor: theme.border,
-                  paddingRight: 10,
                 },
               ]}
               onPress={() => {
-                if (children.length > 1) {
-                  setShowChildPicker(prev => !prev);
-                }
+                setShowChildPicker(prev => !prev);
               }}
-              activeOpacity={children.length > 1 ? 0.75 : 1}
+              activeOpacity={0.82}
             >
-              <View style={[styles.greetingAvatarCircle, { borderColor: theme.coralPrimary }]}>
+              <View style={[styles.greetingAvatarCircle, { borderColor: theme.border, backgroundColor: theme.innerCardBg }]}>
                 {activeChild.photoUrl ? (
                   <CachedImage
                     source={{ uri: activeChild.photoUrl }}
@@ -776,59 +781,85 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
                     resizeMode="cover"
                   />
                 ) : (
-                  <Text style={{ fontSize: 18, fontWeight: '800', color: '#7C3AED' }}>
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: theme.textPrimary }}>
                     {(activeChild.firstName || activeChild.fullName || 'K').charAt(0).toUpperCase()}
                   </Text>
                 )}
               </View>
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={{ flex: 1, justifyContent: 'center' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Text
                     style={[styles.greetingNameText, { color: theme.textPrimary }]}
                     numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.82}
                   >
-                    Hi, {activeChild.firstName || activeChild.fullName} 👋
+                    Hi, {activeChild.firstName || activeChild.fullName}
                   </Text>
-                  {children.length > 1 && (
-                    showChildPicker ? (
-                      <ChevronUp size={16} color={theme.coralPrimary} strokeWidth={2.8} />
-                    ) : (
-                      <ChevronDown size={16} color={theme.coralPrimary} strokeWidth={2.8} />
-                    )
-                  )}
+                  <Text style={styles.waveEmojiText}> 👋</Text>
                 </View>
                 <Text
                   style={[styles.greetingSubText, { color: theme.textSecondary }]}
-                  numberOfLines={2}
+                  numberOfLines={1}
                 >
                   Age {activeChild.age} · {assignedClass?.name || activeChild.assignedClassName || 'Sunday School'}
                 </Text>
+              </View>
+
+              {/* Dedicated Down Arrow / Dropdown Pill on the right */}
+              <View
+                style={[
+                  styles.dropdownChevronPill,
+                  {
+                    backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
+                {children.length > 1 && (
+                  <Text
+                    style={[
+                      styles.dropdownChildCountText,
+                      { color: theme.textSecondary },
+                    ]}
+                  >
+                    {children.length}
+                  </Text>
+                )}
+                {showChildPicker ? (
+                  <ChevronUp size={14} color={theme.textPrimary} strokeWidth={2.6} />
+                ) : (
+                  <ChevronDown
+                    size={14}
+                    color={theme.textSecondary}
+                    strokeWidth={2.6}
+                  />
+                )}
               </View>
             </TouchableOpacity>
           ) : (
             <Text style={[styles.appTitleSerif, { color: theme.textPrimary, flex: 1 }]}>Rhema Kids</Text>
           )
         ) : (
-          <View style={{ flex: 1, paddingHorizontal: 4 }}>
-            <Text style={[styles.subpageHeaderTitle, { color: theme.textPrimary }]} numberOfLines={1}>
-              {activeTab === 'classroom'
-                ? assignedClass?.name || activeChild?.assignedClassName || 'Classroom Details'
-                : 'Bible Learning'}
-            </Text>
-            {activeChild ? (
-              <Text style={[styles.greetingSubText, { color: theme.textSecondary }]} numberOfLines={1}>
-                {activeChild.fullName} · Age {activeChild.age}
+          <>
+            <View style={{ flex: 1, paddingHorizontal: 4, alignItems: 'center' }}>
+              <Text style={[styles.subpageHeaderTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+                {activeTab === 'classroom'
+                  ? assignedClass?.name || activeChild?.assignedClassName || 'Classroom Details'
+                  : 'Bible Learning'}
               </Text>
-            ) : null}
-          </View>
+              {activeChild ? (
+                <Text style={[styles.greetingSubText, { color: theme.textSecondary }]} numberOfLines={1}>
+                  {activeChild.fullName} · Age {activeChild.age}
+                </Text>
+              ) : null}
+            </View>
+            <View style={{ width: 38 }} />
+          </>
         )}
       </View>
 
-      {/* ── MULTIPLE CHILDREN DROPDOWN SELECTION PANEL ── */}
+      {/* ── PREMIUM CHILDREN DROPDOWN SELECTION PANEL ── */}
       <Modal
-        visible={showChildPicker && children.length > 1}
+        visible={showChildPicker && children.length > 0}
         transparent
         animationType="fade"
         onRequestClose={() => setShowChildPicker(false)}
@@ -843,76 +874,186 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
               styles.childPickerSheet,
               {
                 backgroundColor: theme.dropdownBg,
-                borderColor: theme.border,
+                borderColor: theme.isDark ? '#334155' : '#E2E8F0',
                 marginTop: insets.top + 64,
               },
             ]}
+            onStartShouldSetResponder={() => true}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-              <Text style={[styles.dropdownHeader, { color: theme.textSecondary, marginBottom: 0 }]}>
-                SELECT CHILD PROFILE
-              </Text>
+            {/* Top Grabber Indicator */}
+            <View style={[styles.childPickerGrabber, { backgroundColor: theme.isDark ? '#475569' : '#CBD5E1' }]} />
+
+            {/* Header: Title + Add Kid */}
+            <View style={styles.childPickerHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={[styles.childPickerHeaderIcon, { backgroundColor: theme.innerCardBg }]}>
+                  <Users size={16} color={theme.textPrimary} strokeWidth={2.4} />
+                </View>
+                <View>
+                  <Text style={[styles.childPickerTitle, { color: theme.textPrimary }]}>
+                    Family Profiles
+                  </Text>
+                  <Text style={[styles.childPickerSubtitle, { color: theme.textSecondary }]}>
+                    Switch active profile or enroll
+                  </Text>
+                </View>
+              </View>
+
               <TouchableOpacity
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                style={[styles.childPickerAddBtn, { backgroundColor: theme.isDark ? '#F8FAFC' : '#0F172A' }]}
                 onPress={() => {
                   setShowChildPicker(false);
                   setShowEnrollModal(true);
                 }}
+                activeOpacity={0.85}
               >
-                <Plus size={13} color={theme.purpleAccent} strokeWidth={2.6} />
-                <Text style={{ fontSize: 12, fontWeight: '800', color: theme.purpleAccent }}>
-                  Add Kid
-                </Text>
+                <Plus size={13} color={theme.isDark ? '#0F172A' : '#FFFFFF'} strokeWidth={3} />
+                <Text style={[styles.childPickerAddBtnText, { color: theme.isDark ? '#0F172A' : '#FFFFFF' }]}>Add Kid</Text>
               </TouchableOpacity>
             </View>
 
-            {children.map((k, idx) => {
-              const selected = idx === safeSelectedChildIndex;
-              return (
-                <TouchableOpacity
-                  key={k.id}
-                  style={[
-                    styles.childModalRow,
-                    {
-                      backgroundColor: selected ? theme.childChipActiveBg : theme.innerCardBg,
-                      borderColor: selected ? theme.purpleAccent : theme.border,
-                    },
-                  ]}
-                  onPress={() => {
-                    setSelectedChildIndex(idx);
-                    setShowChildPicker(false);
-                  }}
-                  activeOpacity={0.85}
-                >
-                  <View style={styles.childModalAvatar}>
-                    {k.photoUrl ? (
-                      <CachedImage
-                        source={{ uri: k.photoUrl }}
-                        style={{ width: '100%', height: '100%' }}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <Text style={{ fontSize: 18, fontWeight: '800', color: '#7C3AED' }}>
-                        {(k.firstName || k.fullName || 'K').charAt(0).toUpperCase()}
-                      </Text>
-                    )}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.childModalName, { color: theme.textPrimary }]} numberOfLines={1}>
-                      {k.fullName}
-                    </Text>
-                    <Text style={[styles.childModalMeta, { color: theme.textSecondary }]} numberOfLines={1}>
-                      Age {k.age} · {k.assignedClassName || 'Sunday School'}
-                    </Text>
-                  </View>
-                  {selected && (
-                    <View style={styles.childModalCheck}>
-                      <Check size={13} color="#FFFFFF" strokeWidth={3} />
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
+            {/* Child Cards List */}
+            <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+              <View style={{ gap: 9 }}>
+                {children.map((k, idx) => {
+                  const selected = idx === safeSelectedChildIndex;
+                  return (
+                    <TouchableOpacity
+                      key={k.id || idx}
+                      style={[
+                        styles.childModalRow,
+                        {
+                          backgroundColor: selected
+                            ? (theme.isDark ? '#1F293D' : '#F8FAFC')
+                            : (theme.isDark ? '#161C2E' : '#FFFFFF'),
+                          borderColor: selected
+                            ? (theme.isDark ? '#475569' : '#CBD5E1')
+                            : theme.border,
+                          borderWidth: 1.2,
+                        },
+                      ]}
+                      onPress={() => {
+                        setSelectedChildIndex(idx);
+                        setShowChildPicker(false);
+                      }}
+                      activeOpacity={0.85}
+                    >
+                      {/* Avatar */}
+                      <View
+                        style={[
+                          styles.childModalAvatar,
+                          {
+                            backgroundColor: theme.innerCardBg,
+                            borderColor: selected ? (theme.isDark ? '#475569' : '#CBD5E1') : theme.border,
+                            borderWidth: 1.5,
+                          },
+                        ]}
+                      >
+                        {k.photoUrl ? (
+                          <CachedImage
+                            source={{ uri: k.photoUrl }}
+                            style={{ width: '100%', height: '100%' }}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <Text style={{ fontSize: 18, fontWeight: '800', color: theme.textPrimary }}>
+                            {(k.firstName || k.fullName || 'K').charAt(0).toUpperCase()}
+                          </Text>
+                        )}
+                      </View>
+
+                      {/* Details */}
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text
+                            style={[
+                              styles.childModalName,
+                              { color: theme.textPrimary },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {k.fullName}
+                          </Text>
+                          {selected && (
+                            <View style={[styles.activePillBadge, { backgroundColor: theme.isDark ? '#334155' : '#0F172A' }]}>
+                              <Text style={styles.activePillBadgeText}>ACTIVE</Text>
+                            </View>
+                          )}
+                        </View>
+
+                        {/* Badges / Meta row */}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+                          <View
+                            style={[
+                              styles.childMetaPill,
+                              {
+                                backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                                borderColor: theme.border,
+                                borderWidth: 1,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.childMetaPillText, { color: theme.textSecondary }]}>
+                              Age {k.age}
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.childMetaPill,
+                              {
+                                backgroundColor: theme.isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                                borderColor: theme.border,
+                                borderWidth: 1,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.childMetaPillText, { color: theme.textSecondary }]}>
+                              {k.assignedClassName || 'Sunday School'}
+                            </Text>
+                          </View>
+                          {k.childId ? (
+                            <Text style={[styles.childBadgeIdText, { color: theme.textMuted }]}>
+                              {k.childId}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+
+                      {/* Right Indicator / Check */}
+                      <View
+                        style={[
+                          styles.childModalCheckContainer,
+                          selected
+                            ? {
+                                backgroundColor: theme.isDark ? '#F8FAFC' : '#0F172A',
+                                borderColor: theme.isDark ? '#F8FAFC' : '#0F172A',
+                              }
+                            : {
+                                backgroundColor: 'transparent',
+                                borderColor: theme.isDark ? '#4A5568' : '#CBD5E1',
+                              },
+                        ]}
+                      >
+                        {selected && (
+                          <Check
+                            size={12}
+                            color={theme.isDark ? '#0F172A' : '#FFFFFF'}
+                            strokeWidth={3.2}
+                          />
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            {/* Subtle Footer Note */}
+            <View style={[styles.childPickerFooter, { borderTopColor: theme.isDark ? '#283149' : '#F1F5F9' }]}>
+              <Text style={[styles.childPickerFooterText, { color: theme.textMuted }]}>
+                ✨ Quizzes, attendance & badges update for selected child
+              </Text>
+            </View>
           </View>
         </TouchableOpacity>
       </Modal>
@@ -1669,22 +1810,6 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
           {/* ==================================================== */}
           {activeTab === 'classroom' && (
             <>
-              <View style={styles.subpageBackRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.subpageBackBtn,
-                    { backgroundColor: theme.cardBg, borderColor: theme.border },
-                  ]}
-                  onPress={() => setActiveTab('home')}
-                  activeOpacity={0.82}
-                >
-                  <ArrowLeft size={16} color={theme.textPrimary} strokeWidth={2.5} />
-                  <Text style={[styles.subpageBackText, { color: theme.textPrimary }]}>
-                    Back to Home
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
               <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
                 <View style={styles.classHeaderRow}>
                   <View style={{ flex: 1 }}>
@@ -1693,15 +1818,13 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
                       {assignedClass?.name || activeChild?.assignedClassName || 'Sunday School'}
                     </Text>
                   </View>
-                  <View style={styles.tierPill}>
-                    <Text style={styles.tierPillText}>
-                      {assignedClass
-                        ? assignedClass.tier === 'mixed'
-                          ? 'Mixed Age · All Ages'
-                          : `Ages ${assignedClass.ageRange.min}–${assignedClass.ageRange.max}`
-                        : `Age ${activeChild?.age}`}
-                    </Text>
-                  </View>
+                  <Text style={[styles.tierPillText, { color: theme.isDark ? '#93C5FD' : '#2563EB' }]}>
+                    {assignedClass
+                      ? assignedClass.tier === 'mixed'
+                        ? 'Mixed Age · All Ages'
+                        : `Ages ${assignedClass.ageRange.min}–${assignedClass.ageRange.max}`
+                      : `Age ${activeChild?.age}`}
+                  </Text>
                 </View>
 
                 <Text style={[styles.classAgeRange, { color: theme.textSecondary }]}>
@@ -1855,12 +1978,12 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
                 return (
                   <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
                     <View style={styles.homeworkHeader}>
-                      <View style={{ flex: 1, marginRight: 8 }}>
+                      <View style={{ flex: 1 }}>
                         <Text style={[styles.cardTitleMedium, { color: theme.textPrimary }]}>
                           This Week's Homework & Goals
                         </Text>
                         {hwLesson ? (
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: theme.goldAccent, marginTop: 2 }}>
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.goldAccent, marginTop: 3 }} numberOfLines={2}>
                             {hwLesson.type === 'custom'
                               ? hwLesson.title
                               : `Week ${hwLesson.weekNumber}: ${hwLesson.title}`}
@@ -1873,12 +1996,20 @@ export default function KidsMinistryScreen({ navigation, route }: any) {
                         </View>
                       ) : hwLesson ? (
                         <TouchableOpacity
+                          style={styles.viewLessonLinkBtn}
                           onPress={() => {
                             setSelectedLessonDate(activeLessonInfo.activeDate);
                             setSelectedLessonForModal(hwLesson);
                           }}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          activeOpacity={0.75}
                         >
-                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.goldAccent }}>
+                          <Text
+                            style={[
+                              styles.viewLessonLinkText,
+                              { color: theme.isDark ? '#60A5FA' : '#2563EB' },
+                            ]}
+                          >
                             View Lesson &rsaquo;
                           </Text>
                         </TouchableOpacity>
@@ -2101,6 +2232,12 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#18181B',
+  },
+  backBtnBare: {
+    padding: 6,
+    marginRight: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   backBtn: {
     width: 36,
@@ -2594,17 +2731,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  tierPill: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
   tierPillText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#93C5FD',
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    letterSpacing: 0.2,
   },
   teacherContactBox: {
     backgroundColor: '#09090B',
@@ -2642,8 +2772,17 @@ const styles = StyleSheet.create({
   },
   homeworkHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  viewLessonLinkBtn: {
+    flexShrink: 0,
+    paddingTop: 2,
+  },
+  viewLessonLinkText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   donePill: {
     backgroundColor: 'rgba(52, 211, 153, 0.15)',
@@ -3492,14 +3631,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 5,
-    paddingHorizontal: 6,
-    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    paddingRight: 10,
+    borderRadius: 20,
+    borderWidth: 1,
   },
   greetingAvatarCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 2,
     backgroundColor: '#EDE9FE',
     alignItems: 'center',
@@ -3512,11 +3653,27 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     flexShrink: 1,
   },
+  waveEmojiText: {
+    fontSize: 15,
+  },
   greetingSubText: {
     fontSize: 11.5,
     fontWeight: '600',
     lineHeight: 15,
-    marginTop: 1,
+    marginTop: 1.5,
+  },
+  dropdownChevronPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  dropdownChildCountText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   subpageHeaderTitle: {
     fontSize: 16,
@@ -3542,53 +3699,125 @@ const styles = StyleSheet.create({
   },
   childPickerBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.35)',
-    paddingHorizontal: 18,
+    backgroundColor: 'rgba(11, 15, 25, 0.65)',
+    paddingHorizontal: 16,
   },
   childPickerSheet: {
-    borderRadius: 22,
+    borderRadius: 24,
     padding: 16,
-    borderWidth: 1,
-    gap: 8,
+    paddingBottom: 12,
+    borderWidth: 1.5,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.16,
-    shadowRadius: 20,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
+    elevation: 16,
+  },
+  childPickerGrabber: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  childPickerHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  childPickerHeaderIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  childPickerTitle: {
+    fontSize: 15.5,
+    fontWeight: '800',
+  },
+  childPickerSubtitle: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  childPickerAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+  },
+  childPickerAddBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   childModalRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 10,
-    borderRadius: 16,
-    borderWidth: 1.5,
+    padding: 12,
+    borderRadius: 18,
   },
   childModalAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#EFE9FE',
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   childModalName: {
-    fontSize: 14.5,
+    fontSize: 15,
     fontWeight: '800',
   },
-  childModalMeta: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    marginTop: 1,
+  activePillBadge: {
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
   },
-  childModalCheck: {
+  activePillBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  childMetaPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+  },
+  childMetaPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  childBadgeIdText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+  },
+  childModalCheckContainer: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#7C3AED',
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  childPickerFooter: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    marginTop: 10,
+    alignItems: 'center',
+  },
+  childPickerFooterText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   kidsQuoteCard: {
     borderRadius: 22,

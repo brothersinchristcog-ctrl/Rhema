@@ -1,12 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Dimensions,
+  FlatList,
   Image,
+  Linking,
   Modal,
   Platform,
   Pressable,
   ScrollView,
+  SectionList,
   StatusBar,
   StyleSheet,
   Switch,
@@ -16,17 +20,25 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   BellOff,
   Camera,
   Check,
+  ChevronRight,
+  CornerUpRight,
+  Download,
   Edit3,
+  ExternalLink,
   FileText,
+  Headphones,
+  Image as ImageIcon,
+  Link as LinkIcon,
   LogOut,
-  Shield,
+  Play,
+  Search,
   UserPlus,
+  Video as VideoIcon,
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../../context/AuthContext';
@@ -40,8 +52,60 @@ import { rhemaChatService } from '../services/rhemaChatService';
 import { rhemaDirectoryService } from '../services/rhemaDirectoryService';
 import { rhemaGroupService } from '../services/rhemaGroupService';
 import { rhemaChatMediaService } from '../services/rhemaChatMediaService';
-import { ChatMessage, ChatRoomDetails, ChurchMemberContact } from '../types/chat';
+import {
+  ChatMediaAttachment,
+  ChatMessage,
+  ChatRoomDetails,
+  ChurchMemberContact,
+} from '../types/chat';
 import AvatarWithStatus from '../components/AvatarWithStatus';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+type MediaTab = 'photo' | 'video' | 'doc' | 'link';
+
+interface MediaGalleryItem {
+  id: string;
+  url: string;
+  fileName?: string;
+  mimeType?: string;
+  type: MediaTab;
+  createdAt: number;
+  senderName: string;
+  durationMs?: number;
+  sourceMsg: ChatMessage;
+}
+
+function formatMonthHeader(ms: number): string {
+  if (!ms) return 'RECENT';
+  return new Date(ms).toLocaleDateString('en-US', { month: 'long' }).toUpperCase();
+}
+
+function formatViewerDate(ms: number): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const datePart = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  const h24 = d.getHours();
+  const min = String(d.getMinutes()).padStart(2, '0');
+  const period = h24 >= 12 ? 'pm' : 'am';
+  return `${datePart}, ${h24 % 12 || 12}:${min} ${period}`;
+}
+
+function formatAudioDuration(ms?: number): string {
+  if (!ms || ms <= 0) return '0:00';
+  const total = Math.floor(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function chunkIntoRows<T>(arr: T[], size: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    rows.push(arr.slice(i, i + size));
+  }
+  return rows;
+}
 
 export default function GroupInfoScreen({ navigation, route }: any) {
   const insets = useSafeAreaInsets();
@@ -64,6 +128,10 @@ export default function GroupInfoScreen({ navigation, route }: any) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isMuted, setIsMuted] = useState(false);
 
+  const [showCompactHeader, setShowCompactHeader] = useState(false);
+  const [memberSearchOpen, setMemberSearchOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState('');
+
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
@@ -73,8 +141,14 @@ export default function GroupInfoScreen({ navigation, route }: any) {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addSelection, setAddSelection] = useState<Record<string, boolean>>({});
   const [selectedParticipant, setSelectedParticipant] = useState<ChurchMemberContact | null>(null);
-  const [mediaTab, setMediaTab] = useState<'media' | 'docs'>('media');
+
+  const [allMediaOpen, setAllMediaOpen] = useState(false);
+  const [mediaTab, setMediaTab] = useState<MediaTab>('photo');
   const [docViewer, setDocViewer] = useState<InAppDocumentViewerDoc | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [previewHeaderVisible, setPreviewHeaderVisible] = useState(true);
+  const [saveToastVisible, setSaveToastVisible] = useState(false);
+  const saveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const unsubRoom = rhemaChatService.subscribeRoomDetails(churchId, roomId, (details) => {
@@ -125,7 +199,7 @@ export default function GroupInfoScreen({ navigation, route }: any) {
         if (uid === myUid) {
           return {
             uid,
-            name: `${myName} (You)`,
+            name: 'You',
             photoUrl: myPhoto,
             userType: member?.userType || 'Member',
             isAdmin: Boolean(room?.admins?.[uid]),
@@ -142,33 +216,142 @@ export default function GroupInfoScreen({ navigation, route }: any) {
         );
       })
       .sort((a, b) => {
+        if (a.uid === myUid) return -1;
+        if (b.uid === myUid) return 1;
         const aAdm = room?.admins?.[a.uid] ? 1 : 0;
         const bAdm = room?.admins?.[b.uid] ? 1 : 0;
         if (aAdm !== bAdm) return bAdm - aAdm;
         return a.name.localeCompare(b.name);
       });
-  }, [participantUids, directory, myUid, myName, myPhoto, member?.userType, room?.admins]);
+  }, [participantUids, directory, myUid, myPhoto, member?.userType, room?.admins]);
+
+  const filteredParticipants = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return participantContacts;
+    return participantContacts.filter((p) => p.name.toLowerCase().includes(q));
+  }, [participantContacts, memberSearch]);
 
   const nonMemberContacts = useMemo(
     () => directory.filter((m) => !room?.participants?.[m.uid]),
     [directory, room?.participants]
   );
 
-  const sharedMedia = useMemo(
-    () =>
-      messages
-        .filter((m) => !m.deletedForEveryone && (m.type === 'image' || m.type === 'image_group'))
-        .flatMap((m) => m.media || []),
-    [messages]
+  const { stripItems, allGalleryItems } = useMemo(() => {
+    const strip: {
+      id: string;
+      attachment: ChatMediaAttachment;
+      msgType: ChatMessage['type'];
+      msg: ChatMessage;
+    }[] = [];
+    const gallery: MediaGalleryItem[] = [];
+    const urlRegex = /https?:\/\/[^\s<>"{}|\\^`[\]]+/gi;
+
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.deletedForEveryone) continue;
+      const isMine = m.senderUid === myUid;
+      const senderLabel = isMine ? 'You' : m.senderName || 'Rhema Member';
+
+      if (
+        m.media?.length &&
+        (m.type === 'image' ||
+          m.type === 'image_group' ||
+          m.type === 'video' ||
+          m.type === 'audio' ||
+          m.type === 'document')
+      ) {
+        m.media.forEach((att, idx) => {
+          strip.push({ id: `${m.id}_${idx}`, attachment: att, msgType: m.type, msg: m });
+          if (m.type !== 'audio') {
+            const itemType: MediaTab =
+              m.type === 'video' ? 'video' : m.type === 'document' ? 'doc' : 'photo';
+            gallery.push({
+              id: `${m.id}_${idx}`,
+              url: att.url,
+              fileName: att.fileName,
+              mimeType: att.mimeType,
+              type: itemType,
+              createdAt: m.createdAt,
+              senderName: senderLabel,
+              durationMs: att.durationMs,
+              sourceMsg: m,
+            });
+          }
+        });
+      }
+
+      if (m.text) {
+        const matches = m.text.match(urlRegex);
+        if (matches) {
+          matches.forEach((url, idx) => {
+            gallery.push({
+              id: `${m.id}_link_${idx}`,
+              url,
+              fileName: url,
+              type: 'link',
+              createdAt: m.createdAt,
+              senderName: senderLabel,
+              sourceMsg: m,
+            });
+          });
+        }
+      }
+    }
+    return { stripItems: strip, allGalleryItems: gallery };
+  }, [messages, myUid]);
+
+  const activeMediaSections = useMemo(() => {
+    const filtered = allGalleryItems.filter((item) => item.type === mediaTab);
+    const groups = new Map<string, MediaGalleryItem[]>();
+    filtered.forEach((item) => {
+      const month = formatMonthHeader(item.createdAt);
+      const list = groups.get(month) || [];
+      list.push(item);
+      groups.set(month, list);
+    });
+    return Array.from(groups.entries()).map(([title, items]) => ({
+      title,
+      data:
+        mediaTab === 'photo' || mediaTab === 'video'
+          ? chunkIntoRows(items, 3).map((row, idx) => ({ key: `${title}_${idx}`, row }))
+          : items.map((item) => ({ key: item.id, row: [item] })),
+    }));
+  }, [allGalleryItems, mediaTab]);
+
+  const photoGalleryItems = useMemo(
+    () => allGalleryItems.filter((item) => item.type === 'photo'),
+    [allGalleryItems]
   );
 
-  const sharedDocs = useMemo(
-    () =>
-      messages
-        .filter((m) => !m.deletedForEveryone && m.type === 'document')
-        .flatMap((m) => m.media || []),
-    [messages]
-  );
+  const openPhotoPreviewById = (id: string) => {
+    const idx = photoGalleryItems.findIndex((p) => p.id === id);
+    setPreviewHeaderVisible(true);
+    setPreviewIndex(idx >= 0 ? idx : 0);
+  };
+
+  const activePreviewItem =
+    previewIndex !== null ? photoGalleryItems[previewIndex] || null : null;
+
+  const handleOpenMemberChat = async (peer: ChurchMemberContact) => {
+    if (!myUid || peer.uid === myUid) return;
+    try {
+      const directRoomId = await rhemaChatService.ensureDirectRoom(
+        churchId,
+        { uid: myUid, name: myName, photoUrl: myPhoto },
+        peer
+      );
+      navigation.navigate('RhemaChatRoom', {
+        roomId: directRoomId,
+        roomType: 'direct',
+        title: peer.name,
+        avatarUrl: peer.photoUrl,
+        peerUid: peer.uid,
+        peerPhone: peer.phone || '',
+      });
+    } catch (err: any) {
+      Alert.alert('Chat Error', err?.message || 'Unable to open chat with member.');
+    }
+  };
 
   const handleSaveInfo = async () => {
     if (!editName.trim() || !room) return;
@@ -256,333 +439,219 @@ export default function GroupInfoScreen({ navigation, route }: any) {
   };
 
   const topPad = Math.max(insets.top + 6, Platform.OS === 'ios' ? 50 : 32);
+  const surfaceBg = palette.isDark ? '#111B21' : '#FFFFFF';
+  const dividerColor = palette.isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9';
+  const actionCircleBg = palette.isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9';
 
   if (!room) {
     return (
-      <LinearGradient colors={palette.bgGradient} style={styles.center}>
+      <View style={[styles.center, { backgroundColor: surfaceBg }]}>
         <ActivityIndicator size="large" color={palette.accent} />
-      </LinearGradient>
+      </View>
     );
   }
 
   return (
-    <LinearGradient colors={palette.bgGradient} style={styles.root}>
+    <View style={[styles.root, { backgroundColor: surfaceBg }]}>
       <StatusBar
         barStyle={palette.isDark ? 'light-content' : 'dark-content'}
         backgroundColor="transparent"
         translucent
       />
 
+      {/* Top Header */}
       <View style={[styles.header, { paddingTop: topPad }]}>
         <TouchableOpacity
-          style={[
-            styles.circleBtn,
-            { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
-          ]}
+          style={styles.iconBtn}
           onPress={() => navigation.goBack()}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <ArrowLeft size={19} color={palette.text} />
+          <ArrowLeft size={22} color={palette.text} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: palette.text, fontFamily }]}>Group Info</Text>
-        {canEditInfo ? (
-          <TouchableOpacity
-            style={[
-              styles.circleBtn,
-              { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
-            ]}
-            onPress={() => setEditModalOpen(true)}
-          >
-            <Edit3 size={17} color={palette.text} />
-          </TouchableOpacity>
+        {showCompactHeader ? (
+          <View style={styles.compactTitleWrap}>
+            <AvatarWithStatus
+              uri={room.meta.avatarUrl}
+              name={room.meta.name}
+              size={30}
+              isGroup
+            />
+            <Text
+              style={[styles.compactTitle, { color: palette.text, fontFamily }]}
+              numberOfLines={1}
+            >
+              {room.meta.name}
+            </Text>
+          </View>
         ) : (
-          <View style={{ width: 38 }} />
+          <View style={{ flex: 1 }} />
         )}
+        {canEditInfo ? (
+          <TouchableOpacity style={styles.iconBtn} onPress={() => setEditModalOpen(true)}>
+            <Edit3 size={19} color={palette.text} />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
+      {/* Scrollable Stacked Sections */}
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          setShowCompactHeader(e.nativeEvent.contentOffset.y > 190);
+        }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
       >
-        {/* Profile Header Card */}
-        <View
-          style={[
-            styles.card,
-            styles.centerCard,
-            { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
-          ]}
-        >
+        {/* 0: Centered Group Profile Header */}
+        <View style={styles.profileSection}>
           <AvatarWithStatus
             uri={room.meta.avatarUrl}
             name={room.meta.name}
-            size={84}
+            size={112}
             isGroup
-            dotBorderColor={palette.bg}
+            dotBorderColor={surfaceBg}
           />
           <Text
             style={[
               styles.groupName,
-              { color: palette.text, fontFamily, fontSize: scaleFont(21) },
+              { color: palette.text, fontFamily, fontSize: scaleFont(23) },
             ]}
           >
             {room.meta.name}
           </Text>
-          <Text style={[styles.groupMeta, { color: palette.textSecondary }]}>
+          <Text style={[styles.groupMeta, { color: palette.textSecondary, fontFamily }]}>
             {room.meta.category === 'team' ? 'Ministry Team' : 'Group'} · {participantUids.length}{' '}
-            participants
+            members
           </Text>
           {room.meta.description ? (
             <Text style={[styles.groupDesc, { color: palette.textSecondary, fontFamily }]}>
               {room.meta.description}
             </Text>
+          ) : canEditInfo ? (
+            <TouchableOpacity onPress={() => setEditModalOpen(true)} activeOpacity={0.7}>
+              <Text style={[styles.addDescLink, { fontFamily }]}>Add group description</Text>
+            </TouchableOpacity>
           ) : null}
-        </View>
 
-        {/* Mute Toggle */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
-          ]}
-        >
-          <View style={styles.switchRow}>
-            <View style={styles.switchLeft}>
-              <BellOff size={18} color={palette.text} />
-              <Text style={[styles.rowTxt, { color: palette.text, fontFamily }]}>
-                Mute Notifications
-              </Text>
-            </View>
-            <Switch
-              value={isMuted}
-              onValueChange={(val) =>
-                rhemaChatService.setInboxFlag(churchId, myUid, roomId, { isMuted: val })
+          <View style={styles.actionsRow}>
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() =>
+                navigation.navigate('RhemaChatRoom', {
+                  roomId,
+                  roomType: 'group',
+                  title: room.meta.name,
+                  avatarUrl: room.meta.avatarUrl,
+                  openSearch: true,
+                })
               }
-              trackColor={{ false: '#3F3F46', true: palette.accent }}
-            />
-          </View>
-        </View>
-
-        {/* Admin Group Permissions */}
-        {amAdmin ? (
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
-            ]}
-          >
-            <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
-              GROUP PERMISSIONS (ADMIN)
-            </Text>
-
-            <View style={styles.permRow}>
-              <Text style={[styles.permTxt, { color: palette.text, fontFamily }]}>
-                Only Admins Can Send Messages
-              </Text>
-              <Switch
-                value={room.meta.onlyAdminsCanSend}
-                onValueChange={(v) =>
-                  rhemaGroupService.updateGroupPermissions({
-                    churchId,
-                    roomId,
-                    actorUid: myUid,
-                    actorName: myName,
-                    roomTitle: room.meta.name,
-                    roomAvatar: room.meta.avatarUrl,
-                    category: room.meta.category,
-                    participantUids,
-                    onlyAdminsCanSend: v,
-                    onlyAdminsCanEditInfo: room.meta.onlyAdminsCanEditInfo,
-                    onlyAdminsCanAddMembers: room.meta.onlyAdminsCanAddMembers,
-                  })
-                }
-                trackColor={{ false: '#3F3F46', true: palette.accent }}
-              />
-            </View>
-
-            <View style={styles.permRow}>
-              <Text style={[styles.permTxt, { color: palette.text, fontFamily }]}>
-                Only Admins Can Edit Group Info
-              </Text>
-              <Switch
-                value={room.meta.onlyAdminsCanEditInfo}
-                onValueChange={(v) =>
-                  rhemaGroupService.updateGroupPermissions({
-                    churchId,
-                    roomId,
-                    actorUid: myUid,
-                    actorName: myName,
-                    roomTitle: room.meta.name,
-                    roomAvatar: room.meta.avatarUrl,
-                    category: room.meta.category,
-                    participantUids,
-                    onlyAdminsCanSend: room.meta.onlyAdminsCanSend,
-                    onlyAdminsCanEditInfo: v,
-                    onlyAdminsCanAddMembers: room.meta.onlyAdminsCanAddMembers,
-                  })
-                }
-                trackColor={{ false: '#3F3F46', true: palette.accent }}
-              />
-            </View>
-
-            <View style={styles.permRow}>
-              <Text style={[styles.permTxt, { color: palette.text, fontFamily }]}>
-                Only Admins Can Add Members
-              </Text>
-              <Switch
-                value={room.meta.onlyAdminsCanAddMembers}
-                onValueChange={(v) =>
-                  rhemaGroupService.updateGroupPermissions({
-                    churchId,
-                    roomId,
-                    actorUid: myUid,
-                    actorName: myName,
-                    roomTitle: room.meta.name,
-                    roomAvatar: room.meta.avatarUrl,
-                    category: room.meta.category,
-                    participantUids,
-                    onlyAdminsCanSend: room.meta.onlyAdminsCanSend,
-                    onlyAdminsCanEditInfo: room.meta.onlyAdminsCanEditInfo,
-                    onlyAdminsCanAddMembers: v,
-                  })
-                }
-                trackColor={{ false: '#3F3F46', true: palette.accent }}
-              />
-            </View>
-          </View>
-        ) : null}
-
-        {/* Shared Media & Docs */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
-          ]}
-        >
-          <View style={styles.mediaTabs}>
-            <TouchableOpacity
-              style={[
-                styles.mediaTab,
-                mediaTab === 'media' && { backgroundColor: palette.accent },
-              ]}
-              onPress={() => setMediaTab('media')}
+              activeOpacity={0.78}
             >
-              <Text
-                style={{
-                  color: mediaTab === 'media' ? '#FFFFFF' : palette.textSecondary,
-                  fontWeight: '700',
-                  fontSize: 13,
-                }}
-              >
-                Photos ({sharedMedia.length})
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.mediaTab,
-                mediaTab === 'docs' && { backgroundColor: palette.accent },
-              ]}
-              onPress={() => setMediaTab('docs')}
-            >
-              <Text
-                style={{
-                  color: mediaTab === 'docs' ? '#FFFFFF' : palette.textSecondary,
-                  fontWeight: '700',
-                  fontSize: 13,
-                }}
-              >
-                Documents ({sharedDocs.length})
+              <View style={[styles.actionCircle, { backgroundColor: actionCircleBg }]}>
+                <Search size={20} color={palette.text} />
+              </View>
+              <Text style={[styles.actionLabel, { color: palette.text, fontFamily }]}>
+                Search
               </Text>
             </TouchableOpacity>
           </View>
-
-          {mediaTab === 'media' ? (
-            sharedMedia.length === 0 ? (
-              <Text style={{ color: palette.textMuted, fontSize: 13 }}>No photos shared yet</Text>
-            ) : (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {sharedMedia.slice(0, 16).map((m, idx) => (
-                  <Image key={idx} source={{ uri: m.url }} style={styles.mediaThumb} />
-                ))}
-              </ScrollView>
-            )
-          ) : sharedDocs.length === 0 ? (
-            <Text style={{ color: palette.textMuted, fontSize: 13 }}>No documents shared yet</Text>
-          ) : (
-            sharedDocs.slice(0, 8).map((d, idx) => (
-              <TouchableOpacity
-                key={idx}
-                style={styles.docItem}
-                onPress={() =>
-                  setDocViewer({
-                    url: d.url,
-                    name: d.fileName || 'Document',
-                    mimeType: d.mimeType,
-                  })
-                }
-              >
-                <FileText size={16} color={palette.accent} />
-                <Text style={{ color: palette.text, flex: 1 }} numberOfLines={1}>
-                  {d.fileName || 'Document'}
-                </Text>
-              </TouchableOpacity>
-            ))
-          )}
         </View>
 
-        {/* Participants List */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.glassBg, borderColor: palette.glassBorder },
-          ]}
-        >
-          <View style={styles.partHeader}>
-            <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
-              PARTICIPANTS ({participantContacts.length})
+        {/* Divider */}
+        <View style={[styles.sectionDivider, { backgroundColor: dividerColor }]} />
+
+        {/* Section 1 — Members */}
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sideHeading, { color: palette.text, fontFamily }]}>
+            Members
+          </Text>
+          <View style={styles.membersHeader}>
+            <Text style={[styles.membersCount, { color: palette.textSecondary, fontFamily }]}>
+              {participantContacts.length} members
             </Text>
-            {canAddMembers ? (
+            <View style={styles.membersHeaderActions}>
+              {canAddMembers ? (
+                <TouchableOpacity onPress={() => setAddModalOpen(true)} style={styles.smallIconBtn}>
+                  <UserPlus size={19} color={palette.textSecondary} />
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity
-                style={[styles.addBtn, { backgroundColor: `${palette.accent}24` }]}
-                onPress={() => setAddModalOpen(true)}
+                onPress={() => {
+                  setMemberSearchOpen((v) => !v);
+                  if (memberSearchOpen) setMemberSearch('');
+                }}
+                style={styles.smallIconBtn}
               >
-                <UserPlus size={14} color={palette.accent} />
-                <Text style={{ color: palette.accent, fontWeight: '700', fontSize: 12 }}>
-                  Add
-                </Text>
+                <Search size={19} color={palette.textSecondary} />
               </TouchableOpacity>
-            ) : null}
+            </View>
           </View>
 
-          {participantContacts.map((p) => {
+          {memberSearchOpen ? (
+            <View style={styles.memberSearchWrap}>
+              <TextInput
+                style={[
+                  styles.memberSearchInput,
+                  { backgroundColor: actionCircleBg, color: palette.text, fontFamily },
+                ]}
+                placeholder="Search members..."
+                placeholderTextColor={palette.inputPlaceholder}
+                value={memberSearch}
+                onChangeText={setMemberSearch}
+                autoFocus
+              />
+            </View>
+          ) : null}
+
+          {filteredParticipants.map((p) => {
             const isGroupAdmin = Boolean(room.admins?.[p.uid]);
+            const isMe = p.uid === myUid;
             return (
               <TouchableOpacity
                 key={p.uid}
                 style={styles.partRow}
                 onPress={() => {
-                  if (p.uid !== myUid && amAdmin) {
-                    setSelectedParticipant(p);
-                  }
+                  if (!isMe) handleOpenMemberChat(p);
                 }}
-                activeOpacity={p.uid !== myUid && amAdmin ? 0.78 : 1}
+                onLongPress={() => {
+                  if (!isMe && amAdmin) setSelectedParticipant(p);
+                }}
+                activeOpacity={isMe ? 1 : 0.75}
               >
                 <AvatarWithStatus
                   uri={p.photoUrl}
                   name={p.name}
-                  size={42}
-                  dotBorderColor={palette.bg}
+                  size={46}
+                  dotBorderColor={surfaceBg}
                 />
                 <View style={{ flex: 1, marginLeft: 12 }}>
                   <Text style={[styles.partName, { color: palette.text, fontFamily }]}>
                     {p.name}
                   </Text>
-                  <Text style={[styles.partSub, { color: palette.textSecondary }]}>
+                  <Text
+                    style={[styles.partSub, { color: palette.textSecondary, fontFamily }]}
+                    numberOfLines={1}
+                  >
                     {p.city || p.userType || 'Rhema Member'}
                   </Text>
                 </View>
                 {isGroupAdmin ? (
-                  <View style={[styles.adminPill, { backgroundColor: `${palette.accent}24` }]}>
-                    <Shield size={11} color={palette.accent} />
-                    <Text style={[styles.adminPillTxt, { color: palette.accent }]}>
+                  <View
+                    style={[
+                      styles.adminPill,
+                      {
+                        backgroundColor: palette.isDark
+                          ? 'rgba(22,163,74,0.22)'
+                          : '#DCFCE7',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.adminPillTxt,
+                        { color: palette.isDark ? '#4ADE80' : '#15803D' },
+                      ]}
+                    >
                       Group Admin
                     </Text>
                   </View>
@@ -592,21 +661,394 @@ export default function GroupInfoScreen({ navigation, route }: any) {
           })}
         </View>
 
-        {/* Leave Group */}
-        <TouchableOpacity
-          style={[
-            styles.leaveBtn,
-            { backgroundColor: 'rgba(239,68,68,0.14)', borderColor: 'rgba(239,68,68,0.35)' },
-          ]}
-          onPress={handleLeaveGroup}
-          activeOpacity={0.82}
-        >
-          <LogOut size={18} color={palette.danger} />
-          <Text style={[styles.leaveTxt, { color: palette.danger, fontFamily }]}>
-            Leave Group
+        <View style={[styles.sectionDivider, { backgroundColor: dividerColor }]} />
+
+        {/* Section 2 — Media */}
+        <View style={styles.mediaSection}>
+          <Text style={[styles.sideHeading, { color: palette.text, fontFamily, marginBottom: 6 }]}>
+            Media
           </Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.mediaHeader}
+            onPress={() => setAllMediaOpen(true)}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.mediaTitle, { color: palette.textSecondary, fontFamily }]}>
+              Media, links and docs
+            </Text>
+            <View style={styles.mediaHeaderRight}>
+              <Text style={[styles.mediaCount, { color: palette.textSecondary, fontFamily }]}>
+                {allGalleryItems.length}
+              </Text>
+              <ChevronRight size={17} color={palette.textSecondary} />
+            </View>
+          </TouchableOpacity>
+
+          {stripItems.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.mediaStrip}
+            >
+              {stripItems.slice(0, 20).map((item) => {
+                const isImage = item.msgType === 'image' || item.msgType === 'image_group';
+                const isAudio = item.msgType === 'audio';
+                const isVideo = item.msgType === 'video';
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[styles.mediaThumbBox, { backgroundColor: actionCircleBg }]}
+                    onPress={() => {
+                      if (isImage && item.attachment.url) {
+                        openPhotoPreviewById(item.id);
+                      } else if (item.msgType === 'document' && item.attachment.url) {
+                        setDocViewer({
+                          url: item.attachment.url,
+                          name: item.attachment.fileName || 'Document',
+                          mimeType: item.attachment.mimeType,
+                        });
+                      } else if (item.attachment.url) {
+                        Linking.openURL(item.attachment.url).catch(() => {});
+                      }
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    {isImage ? (
+                      <Image
+                        source={{ uri: item.attachment.url }}
+                        style={styles.mediaThumbImg}
+                        resizeMode="cover"
+                      />
+                    ) : isAudio ? (
+                      <View style={styles.audioThumbTile}>
+                        <Headphones size={34} color="#FFFFFF" />
+                        <Text style={styles.audioThumbDur}>
+                          {formatAudioDuration(item.attachment.durationMs)}
+                        </Text>
+                      </View>
+                    ) : isVideo ? (
+                      <View style={styles.videoThumbTile}>
+                        <Play size={24} color="#FFFFFF" fill="#FFFFFF" />
+                      </View>
+                    ) : (
+                      <View style={styles.docThumbTile}>
+                        <FileText size={24} color={palette.accent} />
+                        <Text
+                          style={[styles.docThumbLabel, { color: palette.textSecondary }]}
+                          numberOfLines={1}
+                        >
+                          {item.attachment.fileName || 'Doc'}
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          ) : (
+            <Text style={[styles.emptyTxt, { color: palette.textMuted }]}>
+              No shared media yet
+            </Text>
+          )}
+        </View>
+
+        <View style={[styles.sectionDivider, { backgroundColor: dividerColor }]} />
+
+        {/* Section 3 — Settings (only original settings: Mute, Admin Permissions, Leave Group) */}
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sideHeading, { color: palette.text, fontFamily }]}>
+            Settings
+          </Text>
+
+          <View style={styles.settingRow}>
+            <View style={styles.switchLeft}>
+              <BellOff size={19} color={palette.textSecondary} />
+              <Text style={[styles.rowTxt, { color: palette.text, fontFamily }]}>
+                Mute Notifications
+              </Text>
+            </View>
+            <Switch
+              value={isMuted}
+              onValueChange={(val) =>
+                rhemaChatService.setInboxFlag(churchId, myUid, roomId, { isMuted: val })
+              }
+              trackColor={{ false: '#CBD5E1', true: palette.accent }}
+            />
+          </View>
+
+          {amAdmin ? (
+            <View style={[styles.permSection, { borderTopColor: dividerColor }]}>
+              <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
+                GROUP PERMISSIONS (ADMIN)
+              </Text>
+
+              <View style={styles.permRow}>
+                <Text style={[styles.permTxt, { color: palette.text, fontFamily }]}>
+                  Only Admins Can Send Messages
+                </Text>
+                <Switch
+                  value={room.meta.onlyAdminsCanSend}
+                  onValueChange={(v) =>
+                    rhemaGroupService.updateGroupPermissions({
+                      churchId,
+                      roomId,
+                      actorUid: myUid,
+                      actorName: myName,
+                      roomTitle: room.meta.name,
+                      roomAvatar: room.meta.avatarUrl,
+                      category: room.meta.category,
+                      participantUids,
+                      onlyAdminsCanSend: v,
+                      onlyAdminsCanEditInfo: room.meta.onlyAdminsCanEditInfo,
+                      onlyAdminsCanAddMembers: room.meta.onlyAdminsCanAddMembers,
+                    })
+                  }
+                  trackColor={{ false: '#CBD5E1', true: palette.accent }}
+                />
+              </View>
+
+              <View style={styles.permRow}>
+                <Text style={[styles.permTxt, { color: palette.text, fontFamily }]}>
+                  Only Admins Can Edit Group Info
+                </Text>
+                <Switch
+                  value={room.meta.onlyAdminsCanEditInfo}
+                  onValueChange={(v) =>
+                    rhemaGroupService.updateGroupPermissions({
+                      churchId,
+                      roomId,
+                      actorUid: myUid,
+                      actorName: myName,
+                      roomTitle: room.meta.name,
+                      roomAvatar: room.meta.avatarUrl,
+                      category: room.meta.category,
+                      participantUids,
+                      onlyAdminsCanSend: room.meta.onlyAdminsCanSend,
+                      onlyAdminsCanEditInfo: v,
+                      onlyAdminsCanAddMembers: room.meta.onlyAdminsCanAddMembers,
+                    })
+                  }
+                  trackColor={{ false: '#CBD5E1', true: palette.accent }}
+                />
+              </View>
+
+              <View style={styles.permRow}>
+                <Text style={[styles.permTxt, { color: palette.text, fontFamily }]}>
+                  Only Admins Can Add Members
+                </Text>
+                <Switch
+                  value={room.meta.onlyAdminsCanAddMembers}
+                  onValueChange={(v) =>
+                    rhemaGroupService.updateGroupPermissions({
+                      churchId,
+                      roomId,
+                      actorUid: myUid,
+                      actorName: myName,
+                      roomTitle: room.meta.name,
+                      roomAvatar: room.meta.avatarUrl,
+                      category: room.meta.category,
+                      participantUids,
+                      onlyAdminsCanSend: room.meta.onlyAdminsCanSend,
+                      onlyAdminsCanEditInfo: room.meta.onlyAdminsCanEditInfo,
+                      onlyAdminsCanAddMembers: v,
+                    })
+                  }
+                  trackColor={{ false: '#CBD5E1', true: palette.accent }}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          <TouchableOpacity
+            style={[styles.leaveRow, { borderTopColor: dividerColor }]}
+            onPress={handleLeaveGroup}
+            activeOpacity={0.75}
+          >
+            <LogOut size={19} color={palette.danger} />
+            <Text style={[styles.leaveTxt, { color: palette.danger, fontFamily }]}>
+              Leave Group
+            </Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
+
+      {/* All Media Modal (Photos, Videos, Docs, Links) */}
+      <Modal
+        visible={allMediaOpen}
+        animationType="slide"
+        onRequestClose={() => setAllMediaOpen(false)}
+      >
+        <View style={[styles.allMediaRoot, { backgroundColor: surfaceBg }]}>
+          <View style={[styles.allMediaHeader, { paddingTop: topPad }]}>
+            <TouchableOpacity
+              onPress={() => setAllMediaOpen(false)}
+              style={styles.iconBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <ArrowLeft size={22} color={palette.text} />
+            </TouchableOpacity>
+            <Text style={[styles.allMediaTitle, { color: palette.text, fontFamily }]}>
+              All media
+            </Text>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.tabsScroll}
+            contentContainerStyle={styles.tabsRow}
+          >
+            {(
+              [
+                { key: 'photo', label: 'Photos', Icon: ImageIcon },
+                { key: 'video', label: 'Videos', Icon: VideoIcon },
+                { key: 'doc', label: 'Docs', Icon: FileText },
+                { key: 'link', label: 'Links', Icon: LinkIcon },
+              ] as { key: MediaTab; label: string; Icon: any }[]
+            ).map((tab) => {
+              const active = mediaTab === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  style={[
+                    styles.mediaTabPill,
+                    {
+                      backgroundColor: active
+                        ? palette.isDark
+                          ? 'rgba(22, 163, 74, 0.28)'
+                          : '#DCFCE7'
+                        : actionCircleBg,
+                      borderColor: active
+                        ? '#16A34A'
+                        : palette.isDark
+                        ? 'rgba(255,255,255,0.12)'
+                        : '#E2E8F0',
+                    },
+                  ]}
+                  onPress={() => setMediaTab(tab.key)}
+                  activeOpacity={0.8}
+                >
+                  <tab.Icon
+                    size={15}
+                    color={active ? (palette.isDark ? '#4ADE80' : '#15803D') : palette.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.mediaTabLabel,
+                      {
+                        color: active ? (palette.isDark ? '#4ADE80' : '#15803D') : palette.text,
+                        fontFamily,
+                      },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          <SectionList
+            sections={activeMediaSections}
+            keyExtractor={(item) => item.key}
+            stickySectionHeadersEnabled={false}
+            contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+            ListEmptyComponent={
+              <View style={styles.emptyTabBox}>
+                <Text style={[styles.emptyTabTxt, { color: palette.textMuted, fontFamily }]}>
+                  No{' '}
+                  {mediaTab === 'photo'
+                    ? 'photos'
+                    : mediaTab === 'video'
+                    ? 'videos'
+                    : mediaTab === 'doc'
+                    ? 'documents'
+                    : 'links'}{' '}
+                  shared yet
+                </Text>
+              </View>
+            }
+            renderSectionHeader={({ section }) => (
+              <Text style={[styles.monthHeader, { color: palette.textSecondary, fontFamily }]}>
+                {section.title}
+              </Text>
+            )}
+            renderItem={({ item }) => {
+              if (mediaTab === 'photo' || mediaTab === 'video') {
+                return (
+                  <View style={styles.gridRow}>
+                    {item.row.map((media) => (
+                      <TouchableOpacity
+                        key={media.id}
+                        style={[styles.gridCell, { backgroundColor: actionCircleBg }]}
+                        onPress={() => {
+                          if (media.type === 'photo') {
+                            openPhotoPreviewById(media.id);
+                          } else {
+                            Linking.openURL(media.url).catch(() => {});
+                          }
+                        }}
+                        activeOpacity={0.85}
+                      >
+                        {media.type === 'photo' ? (
+                          <Image
+                            source={{ uri: media.url }}
+                            style={styles.gridImg}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={styles.gridVideoPlaceholder}>
+                            <Play size={22} color="#FFFFFF" fill="#FFFFFF" />
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                );
+              }
+
+              const single = item.row[0];
+              return (
+                <TouchableOpacity
+                  style={[styles.docLinkRow, { borderBottomColor: dividerColor }]}
+                  onPress={() => {
+                    if (single.type === 'doc') {
+                      setAllMediaOpen(false);
+                      setDocViewer({
+                        url: single.url,
+                        name: single.fileName || 'Document',
+                        mimeType: single.mimeType,
+                      });
+                    } else {
+                      Linking.openURL(single.url).catch(() => {});
+                    }
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <View style={[styles.docLinkIcon, { backgroundColor: actionCircleBg }]}>
+                    {single.type === 'doc' ? (
+                      <FileText size={18} color={palette.accent} />
+                    ) : (
+                      <ExternalLink size={18} color={palette.accent} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[styles.docLinkTitle, { color: palette.text, fontFamily }]}
+                      numberOfLines={1}
+                    >
+                      {single.fileName || single.url}
+                    </Text>
+                    <Text style={[styles.docLinkDate, { color: palette.textSecondary }]}>
+                      {formatViewerDate(single.createdAt)}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            }}
+          />
+        </View>
+      </Modal>
 
       {/* Edit Group Info Modal */}
       <Modal
@@ -647,7 +1089,11 @@ export default function GroupInfoScreen({ navigation, route }: any) {
             <TextInput
               style={[
                 styles.modalInput,
-                { color: palette.text, borderColor: palette.glassBorder, backgroundColor: palette.inputBg },
+                {
+                  color: palette.text,
+                  borderColor: palette.glassBorder,
+                  backgroundColor: palette.inputBg,
+                },
               ]}
               placeholder="Group name"
               placeholderTextColor={palette.inputPlaceholder}
@@ -732,7 +1178,9 @@ export default function GroupInfoScreen({ navigation, route }: any) {
                       }
                     >
                       <AvatarWithStatus uri={m.photoUrl} name={m.name} size={40} />
-                      <Text style={{ color: palette.text, flex: 1, marginLeft: 12, fontWeight: '600' }}>
+                      <Text
+                        style={{ color: palette.text, flex: 1, marginLeft: 12, fontWeight: '600' }}
+                      >
                         {m.name}
                       </Text>
                       <View
@@ -753,7 +1201,10 @@ export default function GroupInfoScreen({ navigation, route }: any) {
             </ScrollView>
 
             <TouchableOpacity
-              style={[styles.saveBtn, { backgroundColor: palette.accent, marginTop: 12, alignItems: 'center' }]}
+              style={[
+                styles.saveBtn,
+                { backgroundColor: palette.accent, marginTop: 12, alignItems: 'center' },
+              ]}
               onPress={handleAddSelectedMembers}
             >
               <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Add Selected Members</Text>
@@ -762,7 +1213,7 @@ export default function GroupInfoScreen({ navigation, route }: any) {
         </View>
       </Modal>
 
-      {/* Participant Admin Action Modal */}
+      {/* Participant Admin Action Modal (long-press) */}
       <Modal
         visible={Boolean(selectedParticipant)}
         transparent
@@ -782,7 +1233,7 @@ export default function GroupInfoScreen({ navigation, route }: any) {
               </Text>
 
               <TouchableOpacity
-                style={styles.actionItem}
+                style={styles.actionItemRow}
                 onPress={() => {
                   const isTargetAdmin = Boolean(room.admins?.[selectedParticipant.uid]);
                   const p = selectedParticipant;
@@ -811,7 +1262,7 @@ export default function GroupInfoScreen({ navigation, route }: any) {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.actionItem}
+                style={styles.actionItemRow}
                 onPress={() => {
                   const p = selectedParticipant;
                   setSelectedParticipant(null);
@@ -847,12 +1298,104 @@ export default function GroupInfoScreen({ navigation, route }: any) {
         </Pressable>
       </Modal>
 
+      {/* Fullscreen Swipeable Photo Preview (tap image to toggle top header) */}
+      <Modal
+        visible={previewIndex !== null && photoGalleryItems.length > 0}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewIndex(null)}
+      >
+        <View style={styles.previewOverlay}>
+          {previewHeaderVisible && activePreviewItem ? (
+            <View style={[styles.previewTopBar, { paddingTop: topPad }]}>
+              <TouchableOpacity onPress={() => setPreviewIndex(null)} style={styles.iconBtn}>
+                <ArrowLeft size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={styles.previewSender} numberOfLines={1}>
+                  {activePreviewItem.senderName}
+                </Text>
+                <Text style={styles.previewDate} numberOfLines={1}>
+                  {formatViewerDate(activePreviewItem.createdAt)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={async () => {
+                  const ok = await rhemaChatMediaService.saveImageToGallery(activePreviewItem.url);
+                  if (ok) {
+                    if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
+                    setSaveToastVisible(true);
+                    saveToastTimerRef.current = setTimeout(() => setSaveToastVisible(false), 2200);
+                  }
+                }}
+                style={styles.iconBtn}
+              >
+                <Download size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  const msg = activePreviewItem.sourceMsg;
+                  setPreviewIndex(null);
+                  setAllMediaOpen(false);
+                  navigation.navigate('ForwardMessage', { message: msg });
+                }}
+                style={[styles.iconBtn, { marginLeft: 6 }]}
+              >
+                <CornerUpRight size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {previewIndex !== null ? (
+            <FlatList
+              data={photoGalleryItems}
+              keyExtractor={(item) => item.id}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              initialScrollIndex={previewIndex}
+              getItemLayout={(_, index) => ({
+                length: SCREEN_WIDTH,
+                offset: SCREEN_WIDTH * index,
+                index,
+              })}
+              onMomentumScrollEnd={(e) => {
+                const nextIdx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+                if (nextIdx >= 0 && nextIdx < photoGalleryItems.length) {
+                  setPreviewIndex(nextIdx);
+                }
+              }}
+              renderItem={({ item }) => (
+                <Pressable
+                  style={styles.previewSlide}
+                  onPress={() => setPreviewHeaderVisible((v) => !v)}
+                >
+                  <Image source={{ uri: item.url }} style={styles.previewImg} resizeMode="contain" />
+                </Pressable>
+              )}
+            />
+          ) : null}
+
+          {saveToastVisible ? (
+            <View
+              pointerEvents="none"
+              style={[styles.saveToastPill, { bottom: Math.max(insets.bottom + 28, 42) }]}
+            >
+              <View style={styles.saveToastIcon}>
+                <Check size={13} color="#FFFFFF" strokeWidth={3} />
+              </View>
+              <Text style={styles.saveToastTxt}>Image saved to gallery</Text>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
       <InAppDocumentViewerModal
         visible={Boolean(docViewer)}
         doc={docViewer}
         onClose={() => setDocViewer(null)}
       />
-    </LinearGradient>
+    </View>
   );
 }
 
@@ -862,75 +1405,299 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 10,
+    paddingHorizontal: 14,
+    paddingBottom: 8,
   },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
+  iconBtn: {
+    padding: 6,
+  },
+  compactTitleWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginLeft: 8,
+  },
+  compactTitle: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  profileSection: {
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 20,
+  },
+  groupName: { fontWeight: '700', marginTop: 12, textAlign: 'center' },
+  groupMeta: { fontSize: 14.5, marginTop: 4 },
+  groupDesc: { fontSize: 13.5, textAlign: 'center', marginTop: 8, lineHeight: 19 },
+  addDescLink: {
+    color: '#16A34A',
+    fontSize: 14.5,
+    fontWeight: '600',
+    marginTop: 10,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
+  actionItem: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  actionCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: { fontSize: 18, fontWeight: '800' },
-  card: {
-    borderRadius: 22,
-    borderWidth: 1,
-    padding: 16,
-    marginBottom: 14,
+  actionLabel: {
+    fontSize: 12.5,
+    fontWeight: '500',
   },
-  centerCard: { alignItems: 'center' },
-  groupName: { fontWeight: '800', marginTop: 12, textAlign: 'center' },
-  groupMeta: { fontSize: 13, marginTop: 4 },
-  groupDesc: { fontSize: 13.5, textAlign: 'center', marginTop: 10, lineHeight: 19 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  switchLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  rowTxt: { fontSize: 15, fontWeight: '600' },
-  sectionLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginBottom: 10 },
+  sectionDivider: {
+    height: 8,
+    width: '100%',
+  },
+  sideHeading: {
+    fontSize: 16,
+    fontWeight: '700',
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 4,
+  },
+  sectionBlock: {
+    paddingTop: 8,
+    paddingBottom: 8,
+  },
+  membersHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+  },
+  membersCount: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  membersHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  smallIconBtn: {
+    padding: 4,
+  },
+  memberSearchWrap: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+  },
+  memberSearchInput: {
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    height: 38,
+    fontSize: 14,
+  },
+  partRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  partName: { fontSize: 15.5, fontWeight: '600' },
+  partSub: { fontSize: 13, marginTop: 2 },
+  adminPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  adminPillTxt: { fontSize: 11.5, fontWeight: '600' },
+  mediaSection: {
+    paddingVertical: 14,
+  },
+  mediaHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    marginBottom: 12,
+  },
+  mediaTitle: {
+    fontSize: 14.5,
+    fontWeight: '500',
+  },
+  mediaHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  mediaCount: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  mediaStrip: {
+    paddingHorizontal: 18,
+    gap: 6,
+  },
+  mediaThumbBox: {
+    width: 96,
+    height: 96,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  mediaThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  audioThumbTile: {
+    flex: 1,
+    backgroundColor: '#F59E0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  audioThumbDur: {
+    position: 'absolute',
+    right: 6,
+    bottom: 5,
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  videoThumbTile: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  docThumbTile: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    gap: 4,
+  },
+  docThumbLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  emptyTxt: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    fontSize: 13.5,
+  },
+  settingsHeading: {
+    fontSize: 14,
+    fontWeight: '600',
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
+  switchLeft: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  rowTxt: { fontSize: 15.5, fontWeight: '500' },
+  permSection: {
+    borderTopWidth: 1,
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 6,
+  },
+  sectionLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    marginBottom: 8,
+  },
   permRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 7,
+    paddingVertical: 8,
   },
-  permTxt: { fontSize: 14, fontWeight: '500', flex: 1, marginRight: 10 },
-  mediaTabs: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  mediaTab: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 14 },
-  mediaThumb: { width: 78, height: 78, borderRadius: 12, backgroundColor: '#1E293B' },
-  docItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  partHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
-  addBtn: {
+  permTxt: { fontSize: 14.5, fontWeight: '500', flex: 1, paddingRight: 10 },
+  leaveRow: {
+    borderTopWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    marginTop: 6,
   },
-  partRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9 },
-  partName: { fontSize: 14.5, fontWeight: '700' },
-  partSub: { fontSize: 12, marginTop: 1 },
-  adminPill: {
+  leaveTxt: { fontSize: 15.5, fontWeight: '700' },
+  allMediaRoot: { flex: 1 },
+  allMediaHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 12,
   },
-  adminPillTxt: { fontSize: 11, fontWeight: '700' },
-  leaveBtn: {
+  allMediaTitle: { fontSize: 20, fontWeight: '700' },
+  tabsScroll: { maxHeight: 46, marginBottom: 6 },
+  tabsRow: { paddingHorizontal: 14, gap: 8, alignItems: 'center' },
+  mediaTabPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 18,
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
     borderWidth: 1,
   },
-  leaveTxt: { fontSize: 15, fontWeight: '700' },
+  mediaTabLabel: { fontSize: 13.5, fontWeight: '600' },
+  monthHeader: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    paddingHorizontal: 12,
+    paddingTop: 14,
+    paddingBottom: 8,
+  },
+  gridRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 2,
+    gap: 2,
+    marginBottom: 2,
+  },
+  gridCell: { width: '33%', aspectRatio: 1, overflow: 'hidden' },
+  gridImg: { width: '100%', height: '100%' },
+  gridVideoPlaceholder: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  docLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  docLinkIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  docLinkTitle: { fontSize: 14.5, fontWeight: '600' },
+  docLinkDate: { fontSize: 12, marginTop: 2 },
+  emptyTabBox: { paddingTop: 80, alignItems: 'center' },
+  emptyTabTxt: { fontSize: 14 },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.6)',
@@ -941,41 +1708,50 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 1,
     padding: 20,
-    gap: 12,
   },
-  modalTitle: { fontSize: 17, fontWeight: '800', marginBottom: 4 },
-  editAvatarBtn: { alignSelf: 'center', position: 'relative' },
+  modalTitle: { fontSize: 17, fontWeight: '800', marginBottom: 14 },
+  editAvatarBtn: { alignSelf: 'center', position: 'relative', marginBottom: 16 },
   camBadge: {
     position: 'absolute',
     right: 0,
     bottom: 0,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalInput: {
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14.5,
+    marginBottom: 12,
   },
-  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12 },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+    marginTop: 4,
+  },
   cancelBtn: { paddingHorizontal: 14, paddingVertical: 10 },
-  saveBtn: { paddingHorizontal: 18, paddingVertical: 11, borderRadius: 14 },
+  saveBtn: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12 },
   addModalRoot: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: 'rgba(0,0,0,0.55)',
     justifyContent: 'flex-end',
-    padding: 16,
   },
-  addModalSheet: { borderRadius: 24, borderWidth: 1, padding: 18, marginBottom: 10 },
+  addModalSheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderWidth: 1,
+    padding: 20,
+  },
   addHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 12,
   },
   checkBox: {
@@ -986,5 +1762,65 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionItem: { paddingVertical: 12 },
+  actionItemRow: { paddingVertical: 12 },
+  previewOverlay: {
+    flex: 1,
+    backgroundColor: '#000000',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  previewTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  previewSender: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  previewDate: { color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1 },
+  previewSlide: {
+    width: SCREEN_WIDTH,
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  previewImg: {
+    width: '100%',
+    height: '82%',
+  },
+  saveToastPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 24,
+    zIndex: 30,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  saveToastIcon: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveToastTxt: {
+    color: '#111827',
+    fontSize: 14,
+    fontWeight: '600',
+  },
 });

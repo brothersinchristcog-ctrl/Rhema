@@ -13,9 +13,33 @@ import {
   Switch,
   Platform,
   StatusBar,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
-import { X, Camera, Image as ImageIcon, AlertTriangle, ShieldCheck, UserCheck, Plus, Check, Calendar } from 'lucide-react-native';
+import Svg, {
+  Rect,
+  Circle,
+  Path,
+  Ellipse,
+  Polygon,
+  G,
+  Defs,
+  LinearGradient as SvgLinearGradient,
+  Stop,
+} from 'react-native-svg';
+import {
+  ArrowLeft,
+  Camera,
+  Image as ImageIcon,
+  AlertTriangle,
+  ShieldCheck,
+  UserCheck,
+  User,
+  Star,
+  Plus,
+  Check,
+  Calendar,
+} from 'lucide-react-native';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
 import * as ImagePicker from 'expo-image-picker';
 import storage from '@react-native-firebase/storage';
@@ -78,18 +102,10 @@ function buildDefaultGuardians(member: any, existingFamilyMembers: any[] = []): 
 }
 
 function formatDisplayDate(dateStr: string): string {
-  if (!dateStr) return 'Select Date of Birth (DD-MM-YYYY)';
+  if (!dateStr) return 'DD-MM-YYYY';
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     const [year, month, day] = dateStr.split('-');
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthName = months[parseInt(month, 10) - 1] || month;
-    return `${day}-${month}-${year}  (${day} ${monthName} ${year})`;
-  }
-  if (/^\d{2}-\d{2}-\d{4}$/.test(dateStr)) {
-    const [day, month, year] = dateStr.split('-');
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthName = months[parseInt(month, 10) - 1] || month;
-    return `${day}-${month}-${year}  (${day} ${monthName} ${year})`;
+    return `${day}-${month}-${year}`;
   }
   return dateStr;
 }
@@ -113,16 +129,22 @@ export default function EnrollChildModal({
     borderColor,
     barStyle,
   } = useAdminTheme();
+  const { width: windowWidth } = useWindowDimensions();
   const amberAccent = isDark ? '#FBBF24' : '#D97706';
-  const primaryActionBg = isDark ? '#FFFFFF' : '#0F172A';
+  const coralAccent = '#FB7142';
+  const navyAccent = isDark ? '#FFFFFF' : '#1E1B4B';
+  const navyAccentText = isDark ? '#0F172A' : '#FFFFFF';
+  const primaryActionBg = isDark ? '#FFFFFF' : '#1E1B4B';
   const primaryActionText = isDark ? '#000000' : '#FFFFFF';
+  const softFieldBg = isDark ? secondarySurface : '#F4F5FA';
   const [submitting, setSubmitting] = useState(false);
   const [selectedPhotoUri, setSelectedPhotoUri] = useState<string | null>(null);
+  const [selectedFamilyIndex, setSelectedFamilyIndex] = useState<number | null>(null);
 
   // Form State
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [dob, setDob] = useState('2018-05-15'); // YYYY-MM-DD
+  const [dob, setDob] = useState(''); // YYYY-MM-DD (user selects or auto-fills from household)
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [gender, setGender] = useState<'male' | 'female'>('male');
   const [allergiesList, setAllergiesList] = useState<string[]>([]);
@@ -361,150 +383,350 @@ export default function EnrollChildModal({
     }
   };
 
+  const familyChildren = existingFamilyMembers.filter((c: any) =>
+    ['Son', 'Daughter', 'Child', 'Grandson', 'Granddaughter'].includes(
+      c.relation || c.Relation || ''
+    )
+  );
+
+  const heroBgColor = isDark ? '#1E293B' : '#C8E7FD';
+  const sheetBg = isDark ? screenBg : '#FFFFFF';
+
+  const ageGroupDisplay = selectedClassObj
+    ? selectedClassObj.tier === 'mixed'
+      ? 'All'
+      : `${selectedClassObj.ageRange.min}–${selectedClassObj.ageRange.max}`
+    : recommendedTier.ageRange.replace(/[^0-9–-]/g, '') || '6–8';
+
+  const roomDisplay = selectedClassObj
+    ? (selectedClassObj.roomNumber || '201').replace(/^Room\s*/i, '')
+    : (recommendedTier.roomDefault || '201').replace(/^Room\s*/i, '');
+
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" transparent={false} onRequestClose={onClose}>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-        <SafeAreaView style={[styles.container, { backgroundColor: screenBg, paddingTop: 0 }]} edges={['top', 'bottom']}>
-          <StatusBar barStyle={barStyle} backgroundColor={screenBg} />
-          {/* Header */}
-          <View style={[styles.headerRow, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
-            <TouchableOpacity
-              onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: secondarySurface, borderColor, borderWidth: isDark ? 0 : 1 }]}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <X size={20} color={primaryText} />
-            </TouchableOpacity>
-            <View style={styles.headerTitles}>
-              <Text style={[styles.titleSerif, { color: primaryText }]}>Enroll in Sunday School</Text>
-              <Text style={[styles.subtitle, { color: secondaryText }]}>Child Profile & Safeguarding Setup</Text>
-            </View>
-            <View style={{ width: 36 }} />
-          </View>
+        <SafeAreaView style={[styles.container, { backgroundColor: heroBgColor, paddingTop: 0 }]} edges={['top', 'bottom']}>
+          <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={heroBgColor} />
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-            {/* Quick Pre-fill from Existing Household if any exist */}
-            {existingFamilyMembers.length > 0 && (
-              <View style={[styles.sectionCard, { backgroundColor: cardSurface, borderColor }]}>
-                <Text style={[styles.sectionLabel, { color: amberAccent }]}>DETECTED IN YOUR HOUSEHOLD</Text>
-                <Text style={[styles.helpText, { color: secondaryText }]}>Tap a child to auto-fill details:</Text>
-                <View style={styles.pillRow}>
-                  {existingFamilyMembers
-                    .filter((c: any) =>
-                      ['Son', 'Daughter', 'Child', 'Grandson', 'Granddaughter'].includes(
-                        c.relation || c.Relation || ''
-                      )
-                    )
-                    .map((c: any, idx: number) => {
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+            style={{ backgroundColor: sheetBg }}
+            contentContainerStyle={styles.scrollRoot}
+          >
+            {/* ── ILLUSTRATED HERO BANNER ── */}
+            <View style={[styles.heroIllustrationWrap, { backgroundColor: isDark ? '#0F172A' : '#C8E7FD', width: windowWidth }]}>
+              <Svg width={windowWidth} height={272} viewBox="0 0 390 272" preserveAspectRatio="xMidYMax meet" style={StyleSheet.absoluteFill} pointerEvents="none">
+                <Defs>
+                  <SvgLinearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor={isDark ? '#1E293B' : '#BDE1FC'} />
+                    <Stop offset="1" stopColor={isDark ? '#0F172A' : '#E2F2FE'} />
+                  </SvgLinearGradient>
+                </Defs>
+                <Rect width="390" height="272" fill="url(#skyGrad)" />
+
+                {/* Sun + Halo */}
+                <Circle cx="336" cy="36" r="40" fill="rgba(253, 224, 71, 0.35)" />
+                <Circle cx="336" cy="36" r="27" fill="#FCD34D" />
+
+                {/* Clouds */}
+                <Path d="M 118 40 Q 118 26 132 26 Q 140 14 155 18 Q 168 16 172 28 Q 182 30 180 40 Z" fill="rgba(255,255,255,0.92)" />
+                <Path d="M 288 86 Q 288 76 298 76 Q 305 68 316 72 Q 326 72 328 82 Q 334 84 332 86 Z" fill="rgba(255,255,255,0.85)" />
+
+                {/* Birds */}
+                <Path d="M 200 32 Q 204 26 208 32 Q 212 26 216 32" stroke="#1E3A8A" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+                <Path d="M 214 23 Q 217 18 220 23 Q 223 18 226 23" stroke="#1E3A8A" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+
+                {/* Back Rolling Hill */}
+                <Path d="M 0 198 Q 110 164 230 190 Q 315 206 390 180 L 390 272 L 0 272 Z" fill="#86EFAC" />
+
+                {/* Church on Right */}
+                <G transform="translate(226, 62)">
+                  {/* Cross */}
+                  <Rect x="44" y="0" width="4" height="22" rx="1.5" fill="#FACC15" />
+                  <Rect x="38" y="6" width="16" height="4" rx="1.5" fill="#FACC15" />
+                  {/* Steeple Roof */}
+                  <Polygon points="46,19 29,48 63,48" fill="#EA580C" />
+                  {/* Tower */}
+                  <Rect x="32" y="48" width="28" height="40" fill="#FFFBEB" />
+                  <Circle cx="46" cy="64" r="5" fill="#1E1B4B" />
+                  {/* Main Roof & Side Wings */}
+                  <Polygon points="46,66 12,92 80,92" fill="#EA580C" />
+                  <Rect x="16" y="92" width="60" height="44" fill="#FFFBEB" />
+                  <Polygon points="0,104 16,96 16,104" fill="#EA580C" />
+                  <Rect x="2" y="104" width="14" height="32" fill="#FEF3C7" />
+                  <Polygon points="92,104 76,96 76,104" fill="#EA580C" />
+                  <Rect x="76" y="104" width="14" height="32" fill="#FEF3C7" />
+                  {/* Door & Windows */}
+                  <Path d="M 38 136 L 38 118 A 8 8 0 0 1 54 118 L 54 136 Z" fill="#1E1B4B" />
+                  <Path d="M 22 124 L 22 114 A 4 4 0 0 1 30 114 L 30 124 Z" fill="#FDBA74" />
+                  <Path d="M 62 124 L 62 114 A 4 4 0 0 1 70 114 L 70 124 Z" fill="#FDBA74" />
+                </G>
+
+                {/* Tree on Left (below title block) */}
+                <G transform="translate(14, 138)">
+                  <Rect x="24" y="42" width="10" height="34" rx="3" fill="#92400E" />
+                  <Circle cx="29" cy="28" r="22" fill="#22C55E" />
+                  <Circle cx="15" cy="38" r="15" fill="#16A34A" />
+                  <Circle cx="43" cy="38" r="15" fill="#4ADE80" />
+                </G>
+
+                {/* Front Green Hill */}
+                <Path d="M 0 212 Q 95 194 195 210 Q 295 226 390 198 L 390 272 L 0 272 Z" fill="#4ADE80" />
+
+                {/* 4 Full-Body Happy Kids standing on the hill */}
+                {/* Kid 1 (Orange shirt + blue shorts) */}
+                <G transform="translate(82, 160)">
+                  <Rect x="9" y="50" width="6" height="14" rx="3" fill="#1E3A8A" />
+                  <Rect x="19" y="50" width="6" height="14" rx="3" fill="#1E3A8A" />
+                  <Rect x="6" y="27" width="22" height="26" rx="8" fill="#FB923C" />
+                  <Circle cx="17" cy="15" r="12" fill="#FDBA74" />
+                  <Path d="M 5 14 A 12 12 0 0 1 29 14 Q 23 7 17 9 Q 11 7 5 14 Z" fill="#431407" />
+                  <Circle cx="13" cy="15" r="1.4" fill="#1E1B4B" />
+                  <Circle cx="21" cy="15" r="1.4" fill="#1E1B4B" />
+                  <Path d="M 13 20 Q 17 23 21 20" stroke="#1E1B4B" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                </G>
+                {/* Kid 2 (Blue shirt + dark pants) */}
+                <G transform="translate(120, 158)">
+                  <Rect x="9" y="52" width="6" height="14" rx="3" fill="#1E293B" />
+                  <Rect x="19" y="52" width="6" height="14" rx="3" fill="#1E293B" />
+                  <Rect x="6" y="27" width="22" height="28" rx="8" fill="#3B82F6" />
+                  <Circle cx="17" cy="15" r="12" fill="#D97706" />
+                  <Path d="M 5 13 A 12 12 0 0 1 29 13 Z" fill="#1E1B4B" />
+                  <Circle cx="13" cy="15" r="1.4" fill="#1E1B4B" />
+                  <Circle cx="21" cy="15" r="1.4" fill="#1E1B4B" />
+                  <Path d="M 13 20 Q 17 23 21 20" stroke="#1E1B4B" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                </G>
+                {/* Kid 3 (Yellow shirt + brown pants) */}
+                <G transform="translate(158, 160)">
+                  <Rect x="9" y="50" width="6" height="14" rx="3" fill="#334155" />
+                  <Rect x="19" y="50" width="6" height="14" rx="3" fill="#334155" />
+                  <Rect x="6" y="27" width="22" height="26" rx="8" fill="#FACC15" />
+                  <Circle cx="17" cy="15" r="12" fill="#92400E" />
+                  <Path d="M 5 13 A 12 12 0 0 1 29 13 Z" fill="#18181B" />
+                  <Circle cx="13" cy="15" r="1.4" fill="#FFFFFF" />
+                  <Circle cx="21" cy="15" r="1.4" fill="#FFFFFF" />
+                  <Path d="M 13 20 Q 17 23 21 20" stroke="#FFFFFF" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                </G>
+                {/* Kid 4 (Pink dress/shirt) */}
+                <G transform="translate(196, 162)">
+                  <Rect x="9" y="50" width="5.5" height="13" rx="2.5" fill="#FDE68A" />
+                  <Rect x="19.5" y="50" width="5.5" height="13" rx="2.5" fill="#FDE68A" />
+                  <Path d="M 7 27 L 27 27 L 31 51 L 3 51 Z" fill="#EC4899" />
+                  <Circle cx="17" cy="15" r="12" fill="#FDE68A" />
+                  <Path d="M 5 13 A 12 12 0 0 1 29 13 Q 23 6 17 8 Q 11 6 5 13 Z" fill="#F59E0B" />
+                  <Circle cx="13" cy="15" r="1.4" fill="#1E1B4B" />
+                  <Circle cx="21" cy="15" r="1.4" fill="#1E1B4B" />
+                  <Path d="M 13 20 Q 17 23 21 20" stroke="#1E1B4B" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                </G>
+              </Svg>
+
+              {/* Top-left Back Arrow Button */}
+              <TouchableOpacity
+                onPress={onClose}
+                style={[
+                  styles.heroBackBtn,
+                  { backgroundColor: isDark ? 'rgba(15, 23, 42, 0.88)' : '#FFFFFF' },
+                ]}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                activeOpacity={0.85}
+              >
+                <ArrowLeft size={20} color={isDark ? '#FFFFFF' : '#1E1B4B'} strokeWidth={2.5} />
+              </TouchableOpacity>
+
+              {/* Hero Title & Subtitle */}
+              <View style={styles.heroTitleBlock}>
+                <Text style={[styles.heroTitleBig, { color: isDark ? '#F8FAFC' : '#1E1B4B' }]}>
+                  Enroll in{'\n'}Sunday School
+                </Text>
+                <Text style={[styles.heroSubtitleSmall, { color: isDark ? '#CBD5E1' : '#334155' }]}>
+                  Child profile & safeguarding setup
+                </Text>
+              </View>
+            </View>
+
+            {/* ── WHITE ROUNDED FORM SHEET ── */}
+            <View style={[styles.formSheet, { backgroundColor: sheetBg }]}>
+              {/* Horizontal Child Photo Row */}
+              <View style={styles.photoRowContainer}>
+                <TouchableOpacity
+                  style={styles.avatarWrap}
+                  onPress={promptPhotoSource}
+                  activeOpacity={0.86}
+                >
+                  <View
+                    style={[
+                      styles.avatarCircle,
+                      {
+                        backgroundColor: softFieldBg,
+                        borderColor: isDark ? borderColor : '#CBD5E1',
+                      },
+                    ]}
+                  >
+                    {selectedPhotoUri ? (
+                      <Image source={{ uri: selectedPhotoUri }} style={styles.avatarImg} />
+                    ) : (
+                      <User size={34} color={isDark ? '#94A3B8' : '#94A3B8'} strokeWidth={1.6} />
+                    )}
+                  </View>
+                  <View style={styles.avatarCamBadge}>
+                    <Camera size={13} color="#FFFFFF" strokeWidth={2.4} />
+                  </View>
+                </TouchableOpacity>
+
+                <View style={styles.photoInfoCol}>
+                  <Text style={[styles.photoTitle, { color: primaryText }]}>Child photo</Text>
+                  <Text style={[styles.photoHintText, { color: secondaryText }]}>
+                    Synced with Household Card & Face Check-In
+                  </Text>
+                  <View style={styles.photoBtnsRow}>
+                    <TouchableOpacity
+                      style={[styles.photoActionPill, { backgroundColor: isDark ? secondarySurface : '#FFFFFF', borderColor }]}
+                      onPress={handlePickPhoto}
+                      activeOpacity={0.8}
+                    >
+                      <ImageIcon size={14} color={primaryText} />
+                      <Text style={[styles.photoActionText, { color: primaryText }]}>Gallery</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.photoActionPill, { backgroundColor: isDark ? secondarySurface : '#FFFFFF', borderColor }]}
+                      onPress={handleTakePhoto}
+                      activeOpacity={0.8}
+                    >
+                      <Camera size={14} color={primaryText} />
+                      <Text style={[styles.photoActionText, { color: primaryText }]}>Camera</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+
+              {/* Quick Pre-fill from Existing Household if any exist */}
+              {familyChildren.length > 0 && (
+                <View style={styles.householdBlock}>
+                  <Text style={styles.householdEyebrow}>FOUND IN YOUR HOUSEHOLD</Text>
+                  <Text style={[styles.householdSub, { color: secondaryText }]}>
+                    Tap a child to fill in their details
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.householdCardsRow}
+                  >
+                    {familyChildren.map((c: any, idx: number) => {
                       const cName = c.FirstName || c.firstName || c.Name || 'Child';
+                      const cRel = c.relation || c.Relation || 'Child';
+                      const initial = cName.charAt(0).toUpperCase();
+                      const isPicked = selectedFamilyIndex === idx;
                       return (
                         <TouchableOpacity
                           key={idx}
-                          style={[styles.prefillChip, { backgroundColor: secondarySurface, borderColor }]}
-                          onPress={() => handleSelectExistingContact(c)}
+                          style={[
+                            styles.householdCard,
+                            {
+                              backgroundColor: isPicked
+                                ? isDark ? 'rgba(251, 113, 66, 0.14)' : '#FFF7F2'
+                                : isDark ? cardSurface : '#FFFFFF',
+                              borderColor: isPicked ? coralAccent : borderColor,
+                            },
+                          ]}
+                          onPress={() => {
+                            setSelectedFamilyIndex(idx);
+                            handleSelectExistingContact(c);
+                          }}
+                          activeOpacity={0.84}
                         >
-                          <Text style={[styles.prefillChipText, { color: primaryText }]}>
-                            🧒 {cName} ({c.relation || c.Relation})
-                          </Text>
+                          <View
+                            style={[
+                              styles.householdAvatarCircle,
+                              {
+                                backgroundColor: isPicked
+                                  ? coralAccent
+                                  : isDark ? secondarySurface : '#E8EAF6',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.householdAvatarInitial,
+                                { color: isPicked ? '#FFFFFF' : primaryText },
+                              ]}
+                            >
+                              {initial}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.householdCardName, { color: primaryText }]} numberOfLines={1}>
+                              {cName}
+                            </Text>
+                            <Text style={[styles.householdCardRel, { color: secondaryText }]} numberOfLines={1}>
+                              {cRel}
+                            </Text>
+                          </View>
                         </TouchableOpacity>
                       );
                     })}
+                  </ScrollView>
                 </View>
-              </View>
-            )}
+              )}
 
-            {/* Photo Capture for Face Scan */}
-            <View style={styles.photoContainer}>
-              <TouchableOpacity
-                style={[styles.avatarCircle, { backgroundColor: cardSurface, borderColor: amberAccent }]}
-                onPress={promptPhotoSource}
-              >
-                {selectedPhotoUri ? (
-                  <Image source={{ uri: selectedPhotoUri }} style={styles.avatarImg} />
-                ) : (
-                  <View style={styles.avatarPlaceholder}>
-                    <Camera size={28} color={amberAccent} />
-                    <Text style={[styles.avatarText, { color: amberAccent }]}>Add Photo</Text>
+              {/* ── SECTION 1: CHILD IDENTITY ── */}
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeaderWithBar}>
+                  <View style={styles.orangeVerticalBar} />
+                  <Text style={[styles.sectionHeaderTitle, { color: primaryText }]}>Child identity</Text>
+                </View>
+
+                <View style={styles.rowTwo}>
+                  <View style={[styles.softInputBox, { backgroundColor: softFieldBg }]}>
+                    <Text style={[styles.softInputLabel, { color: secondaryText }]}>First name *</Text>
+                    <TextInput
+                      style={[styles.softInputValue, { color: primaryText }]}
+                      value={firstName}
+                      onChangeText={setFirstName}
+                      placeholder="e.g. John"
+                      placeholderTextColor={secondaryText}
+                    />
                   </View>
-                )}
-              </TouchableOpacity>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
-                <TouchableOpacity
-                  style={[styles.prefillChip, { backgroundColor: secondarySurface, borderColor }]}
-                  onPress={handlePickPhoto}
-                >
-                  <ImageIcon size={13} color="#2563EB" />
-                  <Text style={[styles.prefillChipText, { marginLeft: 5, color: primaryText }]}>Gallery</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.prefillChip, { backgroundColor: secondarySurface, borderColor }]}
-                  onPress={handleTakePhoto}
-                >
-                  <Camera size={13} color={amberAccent} />
-                  <Text style={[styles.prefillChipText, { marginLeft: 5, color: primaryText }]}>Camera</Text>
-                </TouchableOpacity>
-              </View>
-              <Text style={[styles.photoHint, { color: secondaryText }]}>
-                Synced with Household Card & Face Check-In
-              </Text>
-            </View>
-
-            {/* Child Identity Details */}
-            <View style={[styles.sectionCard, { backgroundColor: cardSurface, borderColor }]}>
-              <Text style={[styles.sectionLabel, { color: amberAccent }]}>1. CHILD IDENTITY</Text>
-
-              <View style={styles.rowTwo}>
-                <View style={styles.halfInput}>
-                  <Text style={[styles.inputLabel, { color: secondaryText }]}>First Name *</Text>
-                  <TextInput
-                    style={[styles.textInput, { backgroundColor: secondarySurface, borderColor, color: primaryText }]}
-                    value={firstName}
-                    onChangeText={setFirstName}
-                    placeholder="e.g. Samuel"
-                    placeholderTextColor={secondaryText}
-                  />
+                  <View style={[styles.softInputBox, { backgroundColor: softFieldBg }]}>
+                    <Text style={[styles.softInputLabel, { color: secondaryText }]}>Last name</Text>
+                    <TextInput
+                      style={[styles.softInputValue, { color: primaryText }]}
+                      value={lastName}
+                      onChangeText={setLastName}
+                      placeholder="e.g. Raj"
+                      placeholderTextColor={secondaryText}
+                    />
+                  </View>
                 </View>
-                <View style={styles.halfInput}>
-                  <Text style={[styles.inputLabel, { color: secondaryText }]}>Last Name</Text>
-                  <TextInput
-                    style={[styles.textInput, { backgroundColor: secondarySurface, borderColor, color: primaryText }]}
-                    value={lastName}
-                    onChangeText={setLastName}
-                    placeholder="e.g. Raj"
-                    placeholderTextColor={secondaryText}
-                  />
-                </View>
-              </View>
 
-              {/* DOB & Gender */}
-              <View style={styles.rowTwo}>
-                <View style={styles.halfInput}>
-                  <Text style={[styles.inputLabel, { color: secondaryText }]}>Date of Birth (DD-MM-YYYY)</Text>
+                <View style={styles.rowTwo}>
                   <TouchableOpacity
-                    style={[styles.datePickerBtn, { backgroundColor: secondarySurface, borderColor }]}
+                    style={[styles.softDobBox, { backgroundColor: softFieldBg }]}
                     onPress={() => setShowDatePicker(true)}
                     activeOpacity={0.8}
                   >
-                    <Calendar size={16} color={amberAccent} style={{ marginRight: 8 }} />
-                    <Text style={[styles.datePickerText, { color: primaryText }]}>{formatDisplayDate(dob)}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.softInputLabel, { color: secondaryText }]}>Date of birth</Text>
+                      <Text style={[styles.softDobValue, { color: primaryText }]} numberOfLines={1}>
+                        {formatDisplayDate(dob)}
+                      </Text>
+                    </View>
+                    <Calendar size={18} color={coralAccent} />
                   </TouchableOpacity>
-                </View>
-                <View style={styles.halfInput}>
-                  <Text style={[styles.inputLabel, { color: secondaryText }]}>Gender</Text>
-                  <View style={styles.genderRow}>
+
+                  <View style={[styles.genderSegmentWrap, { backgroundColor: softFieldBg }]}>
                     <TouchableOpacity
                       style={[
-                        styles.genderBtn,
-                        { backgroundColor: secondarySurface, borderColor },
-                        gender === 'male' && styles.genderBtnActive,
+                        styles.genderSegmentBtn,
+                        gender === 'male' && { backgroundColor: navyAccent },
                       ]}
                       onPress={() => setGender('male')}
+                      activeOpacity={0.85}
                     >
                       <Text
                         style={[
-                          styles.genderBtnText,
-                          { color: secondaryText },
-                          gender === 'male' && { color: amberAccent, fontWeight: '700' },
+                          styles.genderSegmentText,
+                          { color: gender === 'male' ? navyAccentText : secondaryText },
                         ]}
                       >
                         Boy
@@ -512,17 +734,16 @@ export default function EnrollChildModal({
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[
-                        styles.genderBtn,
-                        { backgroundColor: secondarySurface, borderColor },
-                        gender === 'female' && styles.genderBtnActive,
+                        styles.genderSegmentBtn,
+                        gender === 'female' && { backgroundColor: navyAccent },
                       ]}
                       onPress={() => setGender('female')}
+                      activeOpacity={0.85}
                     >
                       <Text
                         style={[
-                          styles.genderBtnText,
-                          { color: secondaryText },
-                          gender === 'female' && { color: amberAccent, fontWeight: '700' },
+                          styles.genderSegmentText,
+                          { color: gender === 'female' ? navyAccentText : secondaryText },
                         ]}
                       >
                         Girl
@@ -532,292 +753,339 @@ export default function EnrollChildModal({
                 </View>
               </View>
 
-              {/* Auto-Assigned Class Card + Eligible Classroom Selector (including Mixed Age Group) */}
-              <View style={styles.tierPreviewCard}>
-                <View style={styles.tierInfo}>
-                  <Text style={[styles.tierLabel, { color: isDark ? '#A7F3D0' : '#059669' }]}>
-                    {selectedClassObj ? 'Selected Sunday School Class:' : 'Recommended Sunday School Class:'}
-                  </Text>
-                  <Text style={[styles.tierName, { color: primaryText }]}>
-                    {selectedClassObj?.name || recommendedTier.displayName}
-                  </Text>
-                  <Text style={[styles.tierAge, { color: secondaryText }]}>
-                    Age: {calculatedAge} years ·{' '}
-                    {selectedClassObj
-                      ? selectedClassObj.tier === 'mixed'
-                        ? `Mixed Age Group (All Ages) · ${selectedClassObj.roomNumber}`
-                        : `Ages ${selectedClassObj.ageRange.min}–${selectedClassObj.ageRange.max} · ${selectedClassObj.roomNumber}`
-                      : `${recommendedTier.ageRange} · ${recommendedTier.roomDefault}`}
-                  </Text>
-                  <Text style={[styles.tierExplainer, { color: isDark ? '#6EE7B7' : '#047857' }]}>
+              {/* ── SECTION 2: SUNDAY SCHOOL CLASS (TICKET CARD) ── */}
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeaderWithBar}>
+                  <View style={styles.orangeVerticalBar} />
+                  <Text style={[styles.sectionHeaderTitle, { color: primaryText }]}>Sunday school class</Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.classTicketCard,
+                    { backgroundColor: isDark ? cardSurface : '#FFF4EC' },
+                  ]}
+                >
+                  {/* Top Row */}
+                  <View style={styles.classTicketTopRow}>
+                    <View style={styles.classStarCircle}>
+                      <Star size={20} color="#1E1B4B" fill="#1E1B4B" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.classTicketEyebrow, { color: secondaryText }]}>
+                        {selectedClassObj ? 'Selected class' : 'Recommended class'}
+                      </Text>
+                      <Text style={[styles.classTicketName, { color: primaryText }]} numberOfLines={1}>
+                        {selectedClassObj?.name || recommendedTier.displayName}
+                      </Text>
+                    </View>
+                    <ShieldCheck size={24} color="#15803D" fill="#15803D" stroke="#FFFFFF" strokeWidth={2} />
+                  </View>
+
+                  {/* Ticket Dashed Divider with side notches */}
+                  <View style={styles.ticketDividerRow}>
+                    <View style={[styles.ticketNotchLeft, { backgroundColor: sheetBg }]} />
+                    <View style={styles.ticketDashedLine} />
+                    <View style={[styles.ticketNotchRight, { backgroundColor: sheetBg }]} />
+                  </View>
+
+                  {/* 3-Column Metrics */}
+                  <View style={styles.ticketStatsRow}>
+                    <View style={styles.ticketStatCol}>
+                      <Text style={[styles.ticketStatVal, { color: primaryText }]}>{ageGroupDisplay}</Text>
+                      <Text style={[styles.ticketStatLabel, { color: secondaryText }]}>Age group</Text>
+                    </View>
+                    <View style={styles.ticketStatCol}>
+                      <Text style={[styles.ticketStatVal, { color: primaryText }]} numberOfLines={1}>{roomDisplay}</Text>
+                      <Text style={[styles.ticketStatLabel, { color: secondaryText }]}>Room</Text>
+                    </View>
+                    <View style={styles.ticketStatCol}>
+                      <Text style={[styles.ticketStatVal, { color: primaryText }]}>
+                        {dob ? `${calculatedAge} yrs` : '—'}
+                      </Text>
+                      <Text style={[styles.ticketStatLabel, { color: secondaryText }]} numberOfLines={1}>
+                        {firstName.trim() ? `${firstName.trim()}'s age` : "Child's age"}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={[styles.ticketFooterNote, { color: secondaryText }]}>
                     {eligibleClasses.length > 1
                       ? 'Tap a classroom below to choose (Mixed Age Group accepts all ages).'
-                      : `Auto-grouped by age (${calculatedAge} yrs) so your child is in the right class & curriculum.`}
+                      : 'Auto-grouped by age so your child is in the right class and curriculum.'}
                   </Text>
                 </View>
-                <ShieldCheck size={26} color="#10B981" />
+
+                {eligibleClasses.length > 0 && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8, paddingTop: 2 }}
+                  >
+                    {eligibleClasses.map(cls => {
+                      const isSel = selectedClassObj?.id === cls.id;
+                      return (
+                        <TouchableOpacity
+                          key={cls.id}
+                          style={[
+                            styles.prefillChip,
+                            { backgroundColor: softFieldBg, borderColor },
+                            isSel && { backgroundColor: navyAccent, borderColor: navyAccent },
+                          ]}
+                          onPress={() => setSelectedClassId(cls.id)}
+                        >
+                          <Text
+                            style={[
+                              styles.prefillChipText,
+                              { color: primaryText },
+                              isSel && { color: navyAccentText, fontWeight: '800' },
+                            ]}
+                          >
+                            {cls.name} {cls.tier === 'mixed' ? '· Mixed (All Ages)' : ''}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
               </View>
 
-              {eligibleClasses.length > 0 && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8, paddingTop: 4 }}
-                >
-                  {eligibleClasses.map(cls => {
-                    const isSel = selectedClassObj?.id === cls.id;
+              {/* ── SECTION 3: MEDICAL & ALLERGY ALERTS ── */}
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeaderBetween}>
+                  <View style={styles.sectionHeaderWithBar}>
+                    <View style={styles.orangeVerticalBar} />
+                    <Text style={[styles.sectionHeaderTitle, { color: primaryText }]}>Medical & allergy alerts</Text>
+                  </View>
+                  <AlertTriangle size={16} color="#EF4444" />
+                </View>
+                <Text style={[styles.helpText, { color: secondaryText }]}>
+                  Informs teachers to safeguard your child during snacks & playtime (optional).
+                </Text>
+
+                {/* Allergy Chips */}
+                <View style={styles.chipsWrap}>
+                  {COMMON_ALLERGIES.map(allergy => {
+                    const isSelected = allergiesList.includes(allergy);
                     return (
                       <TouchableOpacity
-                        key={cls.id}
+                        key={allergy}
                         style={[
-                          styles.prefillChip,
-                          { backgroundColor: secondarySurface, borderColor },
-                          isSel && { backgroundColor: '#FBBF24', borderColor: '#FBBF24' },
+                          styles.allergyChip,
+                          { backgroundColor: softFieldBg, borderColor: isSelected ? '#EF4444' : 'transparent' },
+                          isSelected && styles.allergyChipActive,
                         ]}
-                        onPress={() => setSelectedClassId(cls.id)}
+                        onPress={() => toggleAllergy(allergy)}
                       >
                         <Text
                           style={[
-                            styles.prefillChipText,
-                            { color: primaryText },
-                            isSel && { color: '#000000', fontWeight: '800' },
+                            styles.allergyChipText,
+                            { color: secondaryText },
+                            isSelected && { color: isDark ? '#FCA5A5' : '#DC2626', fontWeight: '700' },
                           ]}
                         >
-                          {cls.name} {cls.tier === 'mixed' ? '· Mixed (All Ages)' : ''}
+                          {isSelected ? '✓ ' : ''}{allergy}
                         </Text>
                       </TouchableOpacity>
                     );
                   })}
-                </ScrollView>
-              )}
-            </View>
-
-            {/* Medical & Allergies */}
-            <View style={[styles.sectionCard, { backgroundColor: cardSurface, borderColor }]}>
-              <View style={styles.sectionLabelRow}>
-                <Text style={[styles.sectionLabel, { color: amberAccent }]}>2. MEDICAL & ALLERGY ALERTS (OPTIONAL)</Text>
-                <AlertTriangle size={14} color="#EF4444" />
-              </View>
-              <Text style={[styles.helpText, { color: secondaryText }]}>
-                Informs teachers to safeguard your child during snacks & playtime (e.g. food allergies, asthma inhaler). Leave blank if none.
-              </Text>
-
-              {/* Allergy Chips */}
-              <View style={styles.chipsWrap}>
-                {COMMON_ALLERGIES.map(allergy => {
-                  const isSelected = allergiesList.includes(allergy);
-                  return (
-                    <TouchableOpacity
-                      key={allergy}
-                      style={[
-                        styles.allergyChip,
-                        { backgroundColor: secondarySurface, borderColor },
-                        isSelected && styles.allergyChipActive,
-                      ]}
-                      onPress={() => toggleAllergy(allergy)}
-                    >
-                      <Text
-                        style={[
-                          styles.allergyChipText,
-                          { color: secondaryText },
-                          isSelected && { color: isDark ? '#FCA5A5' : '#DC2626', fontWeight: '700' },
-                        ]}
-                      >
-                        {isSelected ? '✓ ' : ''}{allergy}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {/* Custom Allergy input */}
-              <View style={styles.customAllergyRow}>
-                <TextInput
-                  style={[styles.textInput, { flex: 1, backgroundColor: secondarySurface, borderColor, color: primaryText }]}
-                  value={customAllergy}
-                  onChangeText={setCustomAllergy}
-                  placeholder="Other allergy / medication..."
-                  placeholderTextColor={secondaryText}
-                />
-                <TouchableOpacity
-                  style={[styles.addChipBtn, { backgroundColor: primaryActionBg }]}
-                  onPress={addCustomAllergy}
-                >
-                  <Plus size={16} color={primaryActionText} />
-                </TouchableOpacity>
-              </View>
-
-              <View style={{ marginTop: 10 }}>
-                <Text style={[styles.inputLabel, { color: secondaryText }]}>Medical Notes / Inhaler Details (Optional)</Text>
-                <TextInput
-                  style={[styles.textInput, { height: 60, backgroundColor: secondarySurface, borderColor, color: primaryText }]}
-                  value={medicalNotes}
-                  onChangeText={setMedicalNotes}
-                  placeholder="e.g. Carries inhaler in bag / Asthmatic"
-                  placeholderTextColor={secondaryText}
-                  multiline
-                />
-              </View>
-            </View>
-
-            {/* Authorized Pickup Persons */}
-            <View style={[styles.sectionCard, { backgroundColor: cardSurface, borderColor }]}>
-              <Text style={[styles.sectionLabel, { color: amberAccent }]}>3. AUTHORIZED PICKUP PERSONS</Text>
-              <Text style={[styles.helpText, { color: secondaryText }]}>
-                Child will only be released to these verified individuals:
-              </Text>
-
-              {guardians.map((g, idx) => (
-                <View key={idx} style={[styles.guardianRow, { backgroundColor: secondarySurface, borderColor }]}>
-                  <View style={styles.guardianAvatar}>
-                    <UserCheck size={18} color="#10B981" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.guardianName, { color: primaryText }]}>{g.name} ({g.relationship})</Text>
-                    <Text style={[styles.guardianPhone, { color: secondaryText }]}>{g.phone || 'Phone on file'}</Text>
-                  </View>
-                  <View style={styles.authorizedBadge}>
-                    <Text style={styles.authorizedBadgeText}>Authorized</Text>
-                  </View>
                 </View>
-              ))}
 
-              {!showAddGuardian ? (
-                <TouchableOpacity style={styles.addGuardianBtn} onPress={() => setShowAddGuardian(true)}>
-                  <Plus size={16} color={amberAccent} />
-                  <Text style={[styles.addGuardianBtnText, { color: amberAccent }]}>
-                    Add Another Pickup Relative (Grandparent, Uncle)
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={[styles.addGuardianBox, { backgroundColor: secondarySurface, borderColor }]}>
-                  <Text style={[styles.inputLabel, { color: secondaryText }]}>Relative Name</Text>
+                {/* Custom Allergy input */}
+                <View style={styles.customAllergyRow}>
                   <TextInput
-                    style={[styles.textInput, { backgroundColor: cardSurface, borderColor, color: primaryText }]}
-                    value={newGuardianName}
-                    onChangeText={setNewGuardianName}
-                    placeholder="e.g. Grandfather David"
+                    style={[styles.textInput, { flex: 1, backgroundColor: softFieldBg, borderColor: 'transparent', color: primaryText }]}
+                    value={customAllergy}
+                    onChangeText={setCustomAllergy}
+                    placeholder="Other allergy / medication..."
                     placeholderTextColor={secondaryText}
                   />
-                  <View style={styles.rowTwo}>
-                    <View style={styles.halfInput}>
-                      <Text style={[styles.inputLabel, { color: secondaryText }]}>Relationship</Text>
-                      <TextInput
-                        style={[styles.textInput, { backgroundColor: cardSurface, borderColor, color: primaryText }]}
-                        value={newGuardianRelation}
-                        onChangeText={setNewGuardianRelation}
-                        placeholder="e.g. Grandfather"
-                        placeholderTextColor={secondaryText}
-                      />
-                    </View>
-                    <View style={styles.halfInput}>
-                      <Text style={[styles.inputLabel, { color: secondaryText }]}>Phone Number</Text>
-                      <TextInput
-                        style={[styles.textInput, { backgroundColor: cardSurface, borderColor, color: primaryText }]}
-                        value={newGuardianPhone}
-                        onChangeText={setNewGuardianPhone}
-                        placeholder="+91..."
-                        placeholderTextColor={secondaryText}
-                        keyboardType="phone-pad"
-                      />
-                    </View>
-                  </View>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                    <TouchableOpacity
-                      style={[styles.saveGuardianBtn, { backgroundColor: primaryActionBg }]}
-                      onPress={handleAddGuardian}
-                    >
-                      <Text style={[styles.saveGuardianBtnText, { color: primaryActionText }]}>Save Relative</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.cancelGuardianBtn, { backgroundColor: cardSurface, borderWidth: 1, borderColor }]}
-                      onPress={() => setShowAddGuardian(false)}
-                    >
-                      <Text style={[styles.cancelGuardianBtnText, { color: primaryText }]}>Cancel</Text>
-                    </TouchableOpacity>
-                  </View>
+                  <TouchableOpacity
+                    style={[styles.addChipBtn, { backgroundColor: primaryActionBg }]}
+                    onPress={addCustomAllergy}
+                  >
+                    <Plus size={16} color={primaryActionText} />
+                  </TouchableOpacity>
                 </View>
-              )}
-            </View>
 
-            {/* Step 4: Parent Consent & Release Permissions */}
-            <View style={[styles.sectionCard, { backgroundColor: cardSurface, borderColor }]}>
-              <Text style={[styles.sectionLabel, { color: amberAccent }]}>4. RELEASE CONSENT & TEACHER INSTRUCTIONS</Text>
-              <Text style={[styles.helpText, { color: secondaryText }]}>
-                Teachers follow these permissions before releasing your child:
-              </Text>
-
-              <View style={[styles.guardianRow, { backgroundColor: secondarySurface, borderColor }]}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={[styles.guardianName, { color: primaryText }]}>
-                    Leave classroom independently
-                  </Text>
-                  <Text style={[styles.guardianPhone, { color: secondaryText }]}>
-                    Keep OFF if pickup person must meet teacher
-                  </Text>
+                <View style={[styles.softInputBox, { backgroundColor: softFieldBg }]}>
+                  <Text style={[styles.softInputLabel, { color: secondaryText }]}>Medical notes / inhaler details (optional)</Text>
+                  <TextInput
+                    style={[styles.softInputValue, { color: primaryText, minHeight: 42 }]}
+                    value={medicalNotes}
+                    onChangeText={setMedicalNotes}
+                    placeholder="e.g. Carries inhaler in bag / Asthmatic"
+                    placeholderTextColor={secondaryText}
+                    multiline
+                  />
                 </View>
-                <Switch
-                  value={canLeaveClassIndependently}
-                  onValueChange={setCanLeaveClassIndependently}
-                  trackColor={{ false: '#CBD5E1', true: '#10B981' }}
-                  thumbColor="#FFFFFF"
-                />
               </View>
 
-              <View style={[styles.guardianRow, { backgroundColor: secondarySurface, borderColor }]}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={[styles.guardianName, { color: primaryText }]}>
-                    Leave church premises independently
-                  </Text>
-                  <Text style={[styles.guardianPhone, { color: secondaryText }]}>
-                    Keep OFF so only approved guardians can pick up
-                  </Text>
+              {/* ── SECTION 4: AUTHORIZED PICKUP PERSONS ── */}
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeaderWithBar}>
+                  <View style={styles.orangeVerticalBar} />
+                  <Text style={[styles.sectionHeaderTitle, { color: primaryText }]}>Authorized pickup persons</Text>
                 </View>
-                <Switch
-                  value={canLeavePremisesIndependently}
-                  onValueChange={setCanLeavePremisesIndependently}
-                  trackColor={{ false: '#CBD5E1', true: '#F59E0B' }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-
-              <View style={{ marginTop: 4 }}>
-                <Text style={[styles.inputLabel, { color: secondaryText }]}>
-                  Instructions for Teachers (Optional)
+                <Text style={[styles.helpText, { color: secondaryText }]}>
+                  Child will only be released to these verified individuals:
                 </Text>
-                <TextInput
-                  style={[styles.textInput, { height: 62, backgroundColor: secondarySurface, borderColor, color: primaryText }]}
-                  value={teacherInstructions}
-                  onChangeText={setTeacherInstructions}
-                  placeholder="e.g. Please hand over only to Father or Grandmother"
-                  placeholderTextColor={secondaryText}
-                  multiline
-                />
-              </View>
-            </View>
 
-            {/* Submit Action */}
-            <TouchableOpacity
-              style={[
-                styles.submitBtn,
-                { backgroundColor: primaryActionBg, shadowColor: '#000000' },
-                submitting && { opacity: 0.7 },
-              ]}
-              onPress={handleSubmit}
-              disabled={submitting}
-              activeOpacity={0.88}
-            >
-              {submitting ? (
-                <ActivityIndicator size="small" color={primaryActionText} />
-              ) : (
-                <>
-                  <Text style={[styles.submitBtnText, { color: primaryActionText }]}>
-                    Complete Registration & Activate Pass
+                {guardians.map((g, idx) => (
+                  <View key={idx} style={[styles.guardianRow, { backgroundColor: softFieldBg, borderColor: 'transparent' }]}>
+                    <View style={styles.guardianAvatar}>
+                      <UserCheck size={17} color="#10B981" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.guardianName, { color: primaryText }]}>{g.name} ({g.relationship})</Text>
+                      <Text style={[styles.guardianPhone, { color: secondaryText }]}>{g.phone || 'Phone on file'}</Text>
+                    </View>
+                    <View style={styles.authorizedBadge}>
+                      <Text style={styles.authorizedBadgeText}>Authorized</Text>
+                    </View>
+                  </View>
+                ))}
+
+                {!showAddGuardian ? (
+                  <TouchableOpacity style={styles.addGuardianBtn} onPress={() => setShowAddGuardian(true)}>
+                    <Plus size={16} color={coralAccent} />
+                    <Text style={[styles.addGuardianBtnText, { color: coralAccent }]}>
+                      Add Another Pickup Relative (Grandparent, Uncle)
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={[styles.addGuardianBox, { backgroundColor: softFieldBg, borderColor }]}>
+                    <Text style={[styles.inputLabel, { color: secondaryText }]}>Relative Name</Text>
+                    <TextInput
+                      style={[styles.textInput, { backgroundColor: cardSurface, borderColor, color: primaryText }]}
+                      value={newGuardianName}
+                      onChangeText={setNewGuardianName}
+                      placeholder="e.g. Grandfather David"
+                      placeholderTextColor={secondaryText}
+                    />
+                    <View style={styles.rowTwo}>
+                      <View style={styles.halfInput}>
+                        <Text style={[styles.inputLabel, { color: secondaryText }]}>Relationship</Text>
+                        <TextInput
+                          style={[styles.textInput, { backgroundColor: cardSurface, borderColor, color: primaryText }]}
+                          value={newGuardianRelation}
+                          onChangeText={setNewGuardianRelation}
+                          placeholder="e.g. Grandfather"
+                          placeholderTextColor={secondaryText}
+                        />
+                      </View>
+                      <View style={styles.halfInput}>
+                        <Text style={[styles.inputLabel, { color: secondaryText }]}>Phone Number</Text>
+                        <TextInput
+                          style={[styles.textInput, { backgroundColor: cardSurface, borderColor, color: primaryText }]}
+                          value={newGuardianPhone}
+                          onChangeText={setNewGuardianPhone}
+                          placeholder="+91..."
+                          placeholderTextColor={secondaryText}
+                          keyboardType="phone-pad"
+                        />
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                      <TouchableOpacity
+                        style={[styles.saveGuardianBtn, { backgroundColor: primaryActionBg }]}
+                        onPress={handleAddGuardian}
+                      >
+                        <Text style={[styles.saveGuardianBtnText, { color: primaryActionText }]}>Save Relative</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.cancelGuardianBtn, { backgroundColor: cardSurface, borderWidth: 1, borderColor }]}
+                        onPress={() => setShowAddGuardian(false)}
+                      >
+                        <Text style={[styles.cancelGuardianBtnText, { color: primaryText }]}>Cancel</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+              </View>
+
+              {/* ── SECTION 5: RELEASE CONSENT & TEACHER INSTRUCTIONS ── */}
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeaderWithBar}>
+                  <View style={styles.orangeVerticalBar} />
+                  <Text style={[styles.sectionHeaderTitle, { color: primaryText }]}>Release consent & instructions</Text>
+                </View>
+                <Text style={[styles.helpText, { color: secondaryText }]}>
+                  Teachers follow these permissions before releasing your child:
+                </Text>
+
+                <View style={[styles.guardianRow, { backgroundColor: softFieldBg, borderColor: 'transparent' }]}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={[styles.guardianName, { color: primaryText }]}>
+                      Leave classroom independently
+                    </Text>
+                    <Text style={[styles.guardianPhone, { color: secondaryText }]}>
+                      Keep OFF if pickup person must meet teacher
+                    </Text>
+                  </View>
+                  <Switch
+                    value={canLeaveClassIndependently}
+                    onValueChange={setCanLeaveClassIndependently}
+                    trackColor={{ false: '#CBD5E1', true: '#10B981' }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+
+                <View style={[styles.guardianRow, { backgroundColor: softFieldBg, borderColor: 'transparent' }]}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={[styles.guardianName, { color: primaryText }]}>
+                      Leave church premises independently
+                    </Text>
+                    <Text style={[styles.guardianPhone, { color: secondaryText }]}>
+                      Keep OFF so only approved guardians can pick up
+                    </Text>
+                  </View>
+                  <Switch
+                    value={canLeavePremisesIndependently}
+                    onValueChange={setCanLeavePremisesIndependently}
+                    trackColor={{ false: '#CBD5E1', true: '#F59E0B' }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+
+                <View style={[styles.softInputBox, { backgroundColor: softFieldBg }]}>
+                  <Text style={[styles.softInputLabel, { color: secondaryText }]}>
+                    Instructions for teachers (optional)
                   </Text>
-                  <Check size={18} color={primaryActionText} strokeWidth={3} />
-                </>
-              )}
-            </TouchableOpacity>
+                  <TextInput
+                    style={[styles.softInputValue, { color: primaryText, minHeight: 46 }]}
+                    value={teacherInstructions}
+                    onChangeText={setTeacherInstructions}
+                    placeholder="e.g. Please hand over only to Father or Grandmother"
+                    placeholderTextColor={secondaryText}
+                    multiline
+                  />
+                </View>
+              </View>
+
+              {/* Submit Action */}
+              <TouchableOpacity
+                style={[
+                  styles.submitBtn,
+                  { backgroundColor: primaryActionBg, shadowColor: '#000000' },
+                  submitting && { opacity: 0.7 },
+                ]}
+                onPress={handleSubmit}
+                disabled={submitting}
+                activeOpacity={0.88}
+              >
+                {submitting ? (
+                  <ActivityIndicator size="small" color={primaryActionText} />
+                ) : (
+                  <>
+                    <Text style={[styles.submitBtnText, { color: primaryActionText }]}>
+                      Complete Registration & Activate Pass
+                    </Text>
+                    <Check size={18} color={primaryActionText} strokeWidth={3} />
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
           </ScrollView>
 
           <DateTimePickerModal
@@ -843,59 +1111,310 @@ export default function EnrollChildModal({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
-    paddingTop: Platform.OS === 'ios' ? 44 : 20,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  scrollRoot: {
+    flexGrow: 1,
+  },
+  heroIllustrationWrap: {
+    height: 272,
+    position: 'relative',
+    overflow: 'hidden',
     paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#27272A',
+    paddingTop: 12,
   },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#18181B',
+  heroBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  headerTitles: {
+  heroTitleBlock: {
+    marginTop: 14,
+  },
+  heroTitleBig: {
+    fontSize: 24,
+    fontWeight: '900',
+    lineHeight: 29,
+    letterSpacing: -0.4,
+  },
+  heroSubtitleSmall: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginTop: 5,
+  },
+  formSheet: {
+    marginTop: -24,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 46,
+    gap: 20,
+  },
+  photoRowContainer: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  titleSerif: {
-    fontSize: 17,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  subtitle: {
-    fontSize: 11,
-    color: '#9CA3AF',
-    marginTop: 2,
-  },
-  scroll: {
-    padding: 20,
-    paddingBottom: 50,
     gap: 16,
   },
-  photoContainer: {
-    alignItems: 'center',
-    marginVertical: 4,
+  avatarWrap: {
+    position: 'relative',
+    width: 82,
+    height: 82,
   },
   avatarCircle: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: '#18181B',
-    borderWidth: 2,
-    borderColor: '#FBBF24',
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  avatarCamBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FB7142',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  photoInfoCol: {
+    flex: 1,
+    gap: 4,
+  },
+  photoTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  photoHintText: {
+    fontSize: 11.5,
+    lineHeight: 16,
+  },
+  photoBtnsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  photoActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  photoActionText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  householdBlock: {
+    gap: 4,
+  },
+  householdEyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    color: '#C26D2D',
+  },
+  householdSub: {
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  householdCardsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingRight: 8,
+  },
+  householdCard: {
+    minWidth: 152,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    borderWidth: 1.2,
+  },
+  householdAvatarCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  householdAvatarInitial: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  householdCardName: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  householdCardRel: {
+    fontSize: 11.5,
+    marginTop: 1,
+  },
+  sectionBlock: {
+    gap: 12,
+  },
+  sectionHeaderWithBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionHeaderBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  orangeVerticalBar: {
+    width: 4,
+    height: 18,
+    borderRadius: 2,
+    backgroundColor: '#FB7142',
+  },
+  sectionHeaderTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  softInputBox: {
+    flex: 1,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    justifyContent: 'center',
+  },
+  softInputLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  softInputValue: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    padding: 0,
+    margin: 0,
+  },
+  softDobBox: {
+    flex: 1,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  softDobValue: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  genderSegmentWrap: {
+    flex: 1,
+    borderRadius: 16,
+    padding: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  genderSegmentBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  genderSegmentText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  classTicketCard: {
+    borderRadius: 22,
+    padding: 16,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  classTicketTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  classStarCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#FB7142',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  classTicketEyebrow: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  classTicketName: {
+    fontSize: 17.5,
+    fontWeight: '900',
+    marginTop: 1,
+  },
+  ticketDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 14,
+    marginHorizontal: -16,
+  },
+  ticketNotchLeft: {
+    width: 10,
+    height: 18,
+    borderTopRightRadius: 9,
+    borderBottomRightRadius: 9,
+  },
+  ticketNotchRight: {
+    width: 10,
+    height: 18,
+    borderTopLeftRadius: 9,
+    borderBottomLeftRadius: 9,
+  },
+  ticketDashedLine: {
+    flex: 1,
+    height: 1,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(251, 113, 66, 0.28)',
+    marginHorizontal: 6,
+  },
+  ticketStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingVertical: 2,
+  },
+  ticketStatCol: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  ticketStatVal: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  ticketStatLabel: {
+    fontSize: 11,
+    marginTop: 2,
+    fontWeight: '500',
+  },
+  ticketFooterNote: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 12,
   },
   avatarImg: {
     width: '100%',

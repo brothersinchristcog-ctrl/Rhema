@@ -25,11 +25,60 @@ import {
   ChurchMemberContact,
 } from '../types/chat';
 import { getChatRtdb, setRtdb as set, updateRtdb as update } from './rtdbClient';
+import {
+  getInstantMemory,
+  makeScopedCacheKey,
+  readInstantCache,
+  writeInstantCache,
+} from '../../../utils/instantCache';
 
 let _presenceCleanup: (() => void) | null = null;
 let _presenceKey: string | null = null;
 const _inFlightDeliveryKeys = new Set<string>();
+const _inFlightRoomPrefetches = new Set<string>();
 const _ensuredParticipantsCache = new Set<string>();
+const _decryptedCipherCache = new Map<string, { text: string; encrypted: boolean }>();
+
+export function makeRoomMessagesCacheKey(
+  churchId?: string | null,
+  uid?: string | null,
+  roomId?: string | null
+): string {
+  return makeScopedCacheKey('church_chat_room_msgs_v1', churchId || RHEMA_CHURCH_ID, uid, roomId);
+}
+
+export function makeRoomDetailsCacheKey(
+  churchId?: string | null,
+  uid?: string | null,
+  roomId?: string | null
+): string {
+  return makeScopedCacheKey(
+    'church_chat_room_details_v1',
+    churchId || RHEMA_CHURCH_ID,
+    uid,
+    roomId
+  );
+}
+
+async function decryptStringFast(
+  ctx: { scope: 'church'; rtdb: ReturnType<typeof getChatRtdb>; churchId: string; roomId: string },
+  myUid: string,
+  rawText: string
+): Promise<{ text: string; encrypted: boolean; lockedReason?: string }> {
+  if (!rawText) return { text: '', encrypted: false };
+  const memoKey = `${ctx.churchId}:${ctx.roomId}:${myUid}:${rawText}`;
+  const hit = _decryptedCipherCache.get(memoKey);
+  if (hit) return hit;
+
+  const dec = await roomKeyManager.decryptString(ctx, myUid, rawText);
+  if (!dec.lockedReason) {
+    if (_decryptedCipherCache.size > 3000) {
+      _decryptedCipherCache.clear();
+    }
+    _decryptedCipherCache.set(memoKey, { text: dec.text, encrypted: dec.encrypted });
+  }
+  return dec;
+}
 
 function ackChurchInboxDeliveries(
   cid: string,
@@ -215,6 +264,20 @@ export const rhemaChatService = {
       activeRoomId: roomId,
       lastSeen: serverTimestamp(),
     }).catch(() => {});
+  },
+
+  async getRoomParticipantUids(
+    churchId: string = RHEMA_CHURCH_ID,
+    roomId: string
+  ): Promise<string[]> {
+    if (!roomId) return [];
+    const cid = churchId || RHEMA_CHURCH_ID;
+    const db = getChatRtdb();
+    const snap = await get(ref(db, `rhema_chat/${cid}/rooms/${roomId}/participants`)).catch(
+      () => null
+    );
+    const val = snap?.val() || {};
+    return Object.keys(val).filter((uid) => Boolean(val[uid]));
   },
 
   subscribePresence(
@@ -446,7 +509,7 @@ export const rhemaChatService = {
               const rawText = String(m.text || '');
               const decText = m.deletedForEveryone
                 ? { text: '', encrypted: false }
-                : await roomKeyManager.decryptString(ctx, myUid, rawText);
+                : await decryptStringFast(ctx, myUid, rawText);
               if (decText.lockedReason) foundLocked = true;
 
               let replyTo = m.replyTo || null;
@@ -455,7 +518,7 @@ export const rhemaChatService = {
                 typeof replyTo.snippet === 'string' &&
                 e2eeService.isEncryptedPayload(replyTo.snippet)
               ) {
-                const decReply = await roomKeyManager.decryptString(ctx, myUid, replyTo.snippet);
+                const decReply = await decryptStringFast(ctx, myUid, replyTo.snippet);
                 replyTo = { ...replyTo, snippet: decReply.text };
               }
 
@@ -484,6 +547,9 @@ export const rhemaChatService = {
 
       if (disposed || currentSeq !== seq) return;
       hasLockedMessages = foundLocked;
+      if (!foundLocked) {
+        writeInstantCache(makeRoomMessagesCacheKey(cid, myUid, roomId), list).catch(() => {});
+      }
       onChange(list);
     };
 
@@ -522,6 +588,107 @@ export const rhemaChatService = {
       unsubReqs();
       unsubState();
     };
+  },
+
+  async prefetchRoomMessages(
+    churchId: string = RHEMA_CHURCH_ID,
+    roomId: string,
+    myUid: string,
+    expectedLastMsgId?: string,
+    limitCount = 80
+  ): Promise<void> {
+    if (!roomId || !myUid) return;
+    const cid = churchId || RHEMA_CHURCH_ID;
+    const cacheKey = makeRoomMessagesCacheKey(cid, myUid, roomId);
+    const mem = getInstantMemory<ChatMessage[]>(cacheKey);
+    if (
+      mem &&
+      mem.length > 0 &&
+      (!expectedLastMsgId || mem[mem.length - 1]?.id === expectedLastMsgId)
+    ) {
+      return;
+    }
+
+    const inflightKey = `${cid}:${myUid}:${roomId}`;
+    if (_inFlightRoomPrefetches.has(inflightKey)) return;
+    _inFlightRoomPrefetches.add(inflightKey);
+
+    try {
+      if (!mem) {
+        const disk = await readInstantCache<ChatMessage[]>(cacheKey);
+        if (
+          disk?.data &&
+          disk.data.length > 0 &&
+          (!expectedLastMsgId || disk.data[disk.data.length - 1]?.id === expectedLastMsgId)
+        ) {
+          return;
+        }
+      }
+
+      const db = getChatRtdb();
+      const ctx = { scope: 'church' as const, rtdb: db, churchId: cid, roomId };
+      const snap = await get(
+        query(
+          ref(db, `rhema_chat/${cid}/rooms/${roomId}/messages`),
+          orderByChild('createdAt'),
+          limitToLast(limitCount)
+        )
+      );
+      const obj = snap.val() || {};
+      let foundLocked = false;
+      const list: ChatMessage[] = (
+        await Promise.all(
+          Object.keys(obj)
+            .filter((key) => !obj[key]?.deletedFor?.[myUid])
+            .map(async (key) => {
+              const m = obj[key] || {};
+              const rawText = String(m.text || '');
+              const decText = m.deletedForEveryone
+                ? { text: '', encrypted: false }
+                : await decryptStringFast(ctx, myUid, rawText);
+              if (decText.lockedReason) foundLocked = true;
+
+              let replyTo = m.replyTo || null;
+              if (
+                replyTo &&
+                typeof replyTo.snippet === 'string' &&
+                e2eeService.isEncryptedPayload(replyTo.snippet)
+              ) {
+                const decReply = await decryptStringFast(ctx, myUid, replyTo.snippet);
+                replyTo = { ...replyTo, snippet: decReply.text };
+              }
+
+              return {
+                id: String(m.id || key),
+                senderUid: String(m.senderUid || ''),
+                senderName: String(m.senderName || 'Member'),
+                senderAvatar: m.senderAvatar || null,
+                type: (m.type || 'text') as ChatMessageType,
+                text: decText.text,
+                encrypted: decText.encrypted || Boolean(m.encrypted),
+                media: Array.isArray(m.media) ? m.media : undefined,
+                replyTo,
+                forwarded: Boolean(m.forwarded),
+                reactions: m.reactions || {},
+                deliveredTo: m.deliveredTo || {},
+                readBy: m.readBy || {},
+                deletedFor: m.deletedFor || {},
+                deletedForEveryone: Boolean(m.deletedForEveryone),
+                systemEvent: m.systemEvent || null,
+                createdAt: typeof m.createdAt === 'number' ? m.createdAt : Date.now(),
+              };
+            })
+        )
+      ).sort((a, b) => a.createdAt - b.createdAt);
+
+      if (!foundLocked) {
+        await writeInstantCache(cacheKey, list);
+      }
+    } catch {
+      // Non-fatal background warm prefetch
+    } finally {
+      _inFlightRoomPrefetches.delete(inflightKey);
+    }
   },
 
   subscribeTyping(
