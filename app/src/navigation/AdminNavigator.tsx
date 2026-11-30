@@ -420,7 +420,7 @@ export default function AdminNavigator({ navigation, route }: any) {
     <AdminTabContext.Provider value={tabContextValue}>
       <View style={[styles.container, { backgroundColor: isSuperAdminTab ? '#0a0f1e' : screenBg }]}>
         {!isSuperAdminTab && (
-          <SafeAreaView edges={['top']} style={{ backgroundColor: isSuperAdminTab ? '#0a0f1e' : (isHomeActive ? (isDark ? '#2D180C' : '#FFC59E') : screenBg) }} />
+          <SafeAreaView edges={['top']} style={{ backgroundColor: isSuperAdminTab ? '#0a0f1e' : (isHomeActive ? (isDark ? '#0B0C10' : '#FFFFFF') : screenBg) }} />
         )}
         
         {isImpersonating && (

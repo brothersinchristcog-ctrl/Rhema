@@ -34,7 +34,7 @@ const ICON_FONT_FAMILIES = /ionicons|material|feather|font-?awesome|glyph|entypo
 
 // Decorative script/cursive fonts (like signature Pacifico greeting in HomeScreen)
 // These should NEVER be overridden by the global font style picker
-const PRESERVED_DECORATIVE_FONTS = /pacifico|snell|alexbrush|borel|caveat|damion|sacramento|satisfy|yellowtail|applehello|dancingscript|mrdafoe/i;
+const PRESERVED_DECORATIVE_FONTS = /pacifico|snell|alexbrush|greatvibes|cinzel|playfair|borel|caveat|damion|sacramento|satisfy|yellowtail|applehello|dancingscript|mrdafoe/i;
 
 export const setGlobalFontScale = (scale: number) => {
   currentScale = scale;

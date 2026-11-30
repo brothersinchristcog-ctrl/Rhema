@@ -1,56 +1,32 @@
 import React, { useContext, useMemo, useRef, useLayoutEffect, useState, useEffect, useCallback } from 'react';
-import { 
-  StyleSheet, 
-  View, 
-  Text, 
-  ScrollView, 
-  TouchableOpacity, 
-  useWindowDimensions, 
-  StatusBar, 
-  Platform, 
+import {
+  StyleSheet,
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  useWindowDimensions,
+  StatusBar,
+  Platform,
   Image,
   Alert,
   ActivityIndicator,
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { 
-  LogOut, 
-  Smartphone, 
-  Shield,
-  HeartHandshake,
+import Svg, {
+  Defs,
+  LinearGradient as SvgLinearGradient,
+  RadialGradient,
+  Stop,
+  Rect,
+  Text as SvgText,
+} from 'react-native-svg';
+import {
+  LogOut,
+  Smartphone,
   ChevronRight,
-  Users,
-  CheckCircle2,
-  Clock,
-  BookOpen,
-  Sparkles,
-  Mic,
-  Music,
-  Award,
-  ClipboardCheck,
   Heart,
-  Flame,
-  Droplets,
-  UserCheck,
-  CalendarDays,
-  CalendarClock,
-  CalendarCheck,
-  Briefcase,
-  Coins,
-  Wallet,
-  Gift,
-  Bell,
-  MessageCircle,
-  Image as ImageIcon,
-  Video,
-  Building2,
-  Sliders,
-  Headset,
-  HelpCircle,
-  Crown,
-  UserPlus,
-  Trash2,
 } from 'lucide-react-native';
 import { useChurch } from '../../context/ChurchContext';
 import { AdminTabContext } from '../../context/AdminTabContext';
@@ -65,100 +41,134 @@ import {
   writeInstantCache,
 } from '../../utils/instantCache';
 
-// ── Modern Vector Icon Configuration for Each Tab ──
-const TAB_ICONS: Record<string, { icon: any; color: string }> = {
-  // Ministry & Word
-  'Promises': { icon: BookOpen, color: '#0D9488' },
-  'Daily Verses': { icon: Sparkles, color: '#D97706' },
-  'Sermons': { icon: Mic, color: '#4F46E5' },
-  'Songs': { icon: Music, color: '#E11D48' },
-  'Bible Quiz': { icon: Award, color: '#CA8A04' },
-  'Kids Ministry': { icon: Crown, color: '#F59E0B' },
+const SERIF_FONT = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
 
-  // People & Fellowship
-  'Members': { icon: Users, color: '#0284C7' },
-  'Attendance': { icon: ClipboardCheck, color: '#059669' },
-  'Prayers': { icon: Heart, color: '#E11D48' },
-  'Testimonies': { icon: Flame, color: '#9333EA' },
-  'Care Cells': { icon: HeartHandshake, color: '#EA580C' },
-  'Baptism': { icon: Droplets, color: '#06B6D4' },
-  'Volunteer Management': { icon: UserCheck, color: '#6366F1' },
-  'Approvals': { icon: UserCheck, color: '#10B981' },
+interface SectionConfig {
+  id: string;
+  title: string;
+  tabNames: string[];
+  accent: string;
+  accentDark: string;
+  gradientLight: readonly [string, string, string];
+  gradientDark: readonly [string, string, string];
+  watermarkLight: string;
+  watermarkDark: string;
+  dividerLight: string;
+  dividerDark: string;
+}
 
-  // Services & Events
-  'Events': { icon: CalendarDays, color: '#EA580C' },
-  'Schedule': { icon: CalendarClock, color: '#D97706' },
-  'Service Roster': { icon: CalendarCheck, color: '#0F766E' },
-  'Pastor Event': { icon: Briefcase, color: '#7C3AED' },
-
-  // Finance & Celebrations
-  'Donations': { icon: Coins, color: '#10B981' },
-  'Expense': { icon: Wallet, color: '#F43F5E' },
-  'Celebrations': { icon: Gift, color: '#D946EF' },
-
-  // Media & Communications
-  'Notifications': { icon: Bell, color: '#F59E0B' },
-  'WhatsApp': { icon: MessageCircle, color: '#25D366' },
-  'Gallery': { icon: ImageIcon, color: '#0EA5E9' },
-  'Online Meetings': { icon: Video, color: '#3B82F6' },
-
-  // Church Management
-  'Church Branches': { icon: Building2, color: '#475569' },
-  'Church Settings': { icon: Sliders, color: '#64748B' },
-  'Support Team': { icon: Headset, color: '#0284C7' },
-  'App Admin': { icon: Shield, color: '#F59E0B' },
-};
-
-// ── Categorized Sections (Grouped Cleanly) ──
-const SECTIONS = [
+// ── Categorized Editorial Sections with Exact Color Palettes ──
+const SECTIONS: SectionConfig[] = [
   {
     id: 'ministry',
     title: 'Ministry & Word',
     tabNames: ['Promises', 'Daily Verses', 'Sermons', 'Songs', 'Bible Quiz', 'Kids Ministry'],
+    accent: '#0D9488',
+    accentDark: '#2DD4BF',
+    gradientLight: ['#D5F5F0', '#EFFCF9', '#FFFFFF'],
+    gradientDark: ['#0F2927', '#0D1B1A', '#0B0C10'],
+    watermarkLight: 'rgba(13, 148, 136, 0.22)',
+    watermarkDark: 'rgba(45, 212, 191, 0.14)',
+    dividerLight: 'rgba(13, 148, 136, 0.13)',
+    dividerDark: 'rgba(45, 212, 191, 0.14)',
   },
   {
     id: 'people',
-    title: 'People & Fellowship',
+    title: 'People &\nFellowship',
     tabNames: ['Members', 'Attendance', 'Prayers', 'Testimonies', 'Care Cells', 'Baptism', 'Volunteer Management', 'Approvals'],
+    accent: '#7C3AED',
+    accentDark: '#A78BFA',
+    gradientLight: ['#ECE6FF', '#F6F3FF', '#FFFFFF'],
+    gradientDark: ['#1E1633', '#151224', '#0B0C10'],
+    watermarkLight: 'rgba(124, 58, 237, 0.18)',
+    watermarkDark: 'rgba(167, 139, 250, 0.14)',
+    dividerLight: 'rgba(124, 58, 237, 0.12)',
+    dividerDark: 'rgba(167, 139, 250, 0.14)',
   },
   {
     id: 'events',
     title: 'Services & Events',
     tabNames: ['Events', 'Schedule', 'Service Roster', 'Pastor Event'],
+    accent: '#D97706',
+    accentDark: '#FBBF24',
+    gradientLight: ['#FDEBD3', '#FEF6EB', '#FFFFFF'],
+    gradientDark: ['#2B1E0E', '#1C150D', '#0B0C10'],
+    watermarkLight: 'rgba(217, 119, 6, 0.20)',
+    watermarkDark: 'rgba(251, 191, 36, 0.14)',
+    dividerLight: 'rgba(217, 119, 6, 0.14)',
+    dividerDark: 'rgba(251, 191, 36, 0.14)',
   },
   {
     id: 'finance',
-    title: 'Finance & Celebrations',
+    title: 'Finance &\nCelebrations',
     tabNames: ['Donations', 'Expense', 'Celebrations'],
+    accent: '#059669',
+    accentDark: '#34D399',
+    gradientLight: ['#D7F5E5', '#EEFBF4', '#FFFFFF'],
+    gradientDark: ['#0F291E', '#0D1C16', '#0B0C10'],
+    watermarkLight: 'rgba(5, 150, 105, 0.20)',
+    watermarkDark: 'rgba(52, 211, 153, 0.14)',
+    dividerLight: 'rgba(5, 150, 105, 0.13)',
+    dividerDark: 'rgba(52, 211, 153, 0.14)',
   },
   {
     id: 'media',
-    title: 'Media & Communications',
+    title: 'Media &\nCommunications',
     tabNames: ['Notifications', 'WhatsApp', 'Gallery', 'Online Meetings'],
+    accent: '#2563EB',
+    accentDark: '#60A5FA',
+    gradientLight: ['#DCEBFF', '#F0F7FF', '#FFFFFF'],
+    gradientDark: ['#111F38', '#0E1626', '#0B0C10'],
+    watermarkLight: 'rgba(37, 99, 235, 0.18)',
+    watermarkDark: 'rgba(96, 165, 250, 0.14)',
+    dividerLight: 'rgba(37, 99, 235, 0.12)',
+    dividerDark: 'rgba(96, 165, 250, 0.14)',
   },
   {
     id: 'system',
-    title: 'Church Management',
+    title: 'Church\nManagement',
     tabNames: ['Church Branches', 'Church Settings', 'Support Team', 'App Admin'],
+    accent: '#475569',
+    accentDark: '#94A3B8',
+    gradientLight: ['#E5EBF1', '#F3F6F9', '#FFFFFF'],
+    gradientDark: ['#1B2028', '#13161C', '#0B0C10'],
+    watermarkLight: 'rgba(71, 85, 105, 0.16)',
+    watermarkDark: 'rgba(148, 163, 184, 0.14)',
+    dividerLight: 'rgba(71, 85, 105, 0.13)',
+    dividerDark: 'rgba(148, 163, 184, 0.15)',
   },
 ];
 
+const FALLBACK_SECTION_STYLE: Omit<SectionConfig, 'id' | 'title' | 'tabNames'> = {
+  accent: '#BE185D',
+  accentDark: '#F472B6',
+  gradientLight: ['#FCE7F3', '#FDF2F8', '#FFFFFF'],
+  gradientDark: ['#2B1222', '#1C0F18', '#0B0C10'],
+  watermarkLight: 'rgba(190, 24, 93, 0.17)',
+  watermarkDark: 'rgba(244, 114, 182, 0.14)',
+  dividerLight: 'rgba(190, 24, 93, 0.12)',
+  dividerDark: 'rgba(244, 114, 182, 0.14)',
+};
+
 // Omit duplicate creation screens per user request
 const EXCLUDED_TAB_NAMES = [
-  'Dashboard', 
-  'New Promise', 
-  'New Sermon', 
-  'New Event', 
+  'Dashboard',
+  'New Promise',
+  'New Sermon',
+  'New Event',
   'New Online Meeting',
-  'Rhema Matrimony'
+  'Rhema Matrimony',
 ];
+
+const padTwo = (n: number) => (n < 10 ? `0${n}` : `${n}`);
 
 export default function AdminDashboard({ navigation, allTabs = [] }: any) {
   const { setActiveTab, dashboardScrollY, getDashboardScrollY, setDashboardScrollY } = useContext(AdminTabContext);
   const { member, user, signOut, setViewMode, isSuperAdminUser, canAccessAdminModule } = useAuth();
   const canAccessMatrimony = canAccessAdminModule('matrimony');
   const { activeChurch } = useChurch();
-  const { isDark, colors, fontStyle, scaleFont } = useTheme();
+  const { isDark, fontStyle, scaleFont } = useTheme();
+
   const countsCacheKey = useMemo(
     () => makeScopedCacheKey('admin_dashboard_matrimony_v1', activeChurch?.id, user?.uid),
     [activeChurch?.id, user?.uid]
@@ -168,17 +178,19 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
     [countsCacheKey]
   );
 
-  const appFontFamily = FONT_STYLE_OPTIONS.find(o => o.id === fontStyle)?.family || (Platform.OS === 'ios' ? 'System' : 'sans-serif');
-  const screenBg = isDark ? '#09090B' : (colors.background || '#FAF7F2');
-  const cardBg = isDark ? '#18181B' : '#FFFFFF';
-  const cardBorder = isDark ? '#27272A' : '#E2E8F0';
-  const primaryText = isDark ? '#FFFFFF' : (colors.text || '#0F172A');
-  const secondaryText = isDark ? '#A1A1AA' : '#64748B';
+  const appFontFamily =
+    FONT_STYLE_OPTIONS.find((o) => o.id === fontStyle)?.family ||
+    (Platform.OS === 'ios' ? 'System' : 'sans-serif');
+
+  const screenBg = isDark ? '#0B0C10' : '#FFFFFF';
+  const primaryText = isDark ? '#F8FAFC' : '#0F172A';
+  const itemTextColor = isDark ? '#E2E8F0' : '#1E293B';
+  const secondaryText = isDark ? '#94A3B8' : '#64748B';
 
   const scrollRef = useRef<ScrollView>(null);
 
   useLayoutEffect(() => {
-    const savedY = getDashboardScrollY ? getDashboardScrollY() : (dashboardScrollY || 0);
+    const savedY = getDashboardScrollY ? getDashboardScrollY() : dashboardScrollY || 0;
     if (savedY && scrollRef.current) {
       setTimeout(() => {
         scrollRef.current?.scrollTo({ y: savedY, animated: false });
@@ -204,18 +216,9 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
 
   const { width: windowWidth } = useWindowDimensions();
   const isSmallDevice = windowWidth < 375;
-  const isMediumDevice = windowWidth >= 375 && windowWidth < 415;
-  const horizontalPadding = isSmallDevice ? 14 : isMediumDevice ? 16 : 18;
-
-  // Responsive 3-column card dimensions
-  const contentWidth = windowWidth - (horizontalPadding * 2);
-  const gridGap = isSmallDevice ? 10 : 12;
-  const cardWidth = Math.floor((contentWidth - (gridGap * 2)) / 3);
+  const horizontalPadding = isSmallDevice ? 18 : 22;
 
   const fullName = member?.name || user?.displayName || 'Administrator';
-
-  // Track all rendered tab names so no tab is EVER missed
-  const renderedTabNames = new Set<string>();
 
   const isFocused = useIsFocused();
   const [matrimonyCounts, setMatrimonyCounts] = useState<AdminMatrimonyCounts | null>(initialMatrimonyCounts);
@@ -223,21 +226,28 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
   const [deletingTestUsers, setDeletingTestUsers] = useState(false);
   const lastCountsFetchAtRef = useRef<number>(0);
 
-  const loadMatrimonyCounts = useCallback(async (force = false) => {
-    if (!force && lastCountsFetchAtRef.current > 0 && Date.now() - lastCountsFetchAtRef.current < 90 * 1000) {
-      return;
-    }
-    try {
-      const res = await matrimonyApi.getAdminDashboard();
-      lastCountsFetchAtRef.current = Date.now();
-      if (res?.counts) {
-        setMatrimonyCounts(res.counts);
-        writeInstantCache(countsCacheKey, res.counts).catch(() => {});
+  const loadMatrimonyCounts = useCallback(
+    async (force = false) => {
+      if (
+        !force &&
+        lastCountsFetchAtRef.current > 0 &&
+        Date.now() - lastCountsFetchAtRef.current < 90 * 1000
+      ) {
+        return;
       }
-    } catch (err: any) {
-      console.warn('AdminDashboard matrimony counts error:', err?.code, err?.message);
-    }
-  }, [countsCacheKey]);
+      try {
+        const res = await matrimonyApi.getAdminDashboard();
+        lastCountsFetchAtRef.current = Date.now();
+        if (res?.counts) {
+          setMatrimonyCounts(res.counts);
+          writeInstantCache(countsCacheKey, res.counts).catch(() => {});
+        }
+      } catch (err: any) {
+        console.warn('AdminDashboard matrimony counts error:', err?.code, err?.message);
+      }
+    },
+    [countsCacheKey]
+  );
 
   const handleAdd30TestUsers = () => {
     if (seedingTestUsers || deletingTestUsers) return;
@@ -334,95 +344,164 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
     }
   };
 
+  const handleSwitchToMemberView = () => {
+    setViewMode('member');
+    try {
+      if (navigation?.navigate) {
+        navigation.navigate('Tabs');
+      }
+    } catch (_) {}
+  };
+
+  // Build ordered visible sections + guaranteed fallback section so NO button is ever missed
+  const renderedSections = useMemo(() => {
+    const renderedNames = new Set<string>();
+    const list: Array<{ config: SectionConfig; tabs: any[] }> = [];
+
+    SECTIONS.forEach((sec) => {
+      const sectionTabs = sec.tabNames
+        .map((name) => {
+          const tab = validTabsMap.get(name);
+          if (tab) renderedNames.add(name);
+          return tab;
+        })
+        .filter(Boolean);
+
+      if (sectionTabs.length > 0) {
+        list.push({ config: sec, tabs: sectionTabs });
+      }
+    });
+
+    const unrenderedTabs: any[] = [];
+    validTabsMap.forEach((tab, name) => {
+      if (!renderedNames.has(name)) {
+        unrenderedTabs.push(tab);
+      }
+    });
+
+    if (unrenderedTabs.length > 0) {
+      list.push({
+        config: {
+          id: 'additional',
+          title: 'Additional\nModules',
+          tabNames: [],
+          ...FALLBACK_SECTION_STYLE,
+        },
+        tabs: unrenderedTabs,
+      });
+    }
+
+    return list;
+  }, [validTabsMap]);
+
+  const heroTitleSize = isSmallDevice ? 30 : 34;
+  const heroSvgHeight = Math.round(heroTitleSize * 1.24);
+  const heroSvgWidth = Math.max(windowWidth - horizontalPadding * 2, 220);
+
   return (
     <View style={[styles.container, { backgroundColor: screenBg }]}>
-      <StatusBar 
-        barStyle={isDark ? 'light-content' : 'dark-content'} 
-        backgroundColor={isDark ? '#2D180C' : '#FFC59E'} 
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={screenBg}
       />
 
-      <ScrollView 
+      <ScrollView
         ref={scrollRef}
         onScroll={handleScroll}
         scrollEventThrottle={64}
-        showsVerticalScrollIndicator={false} 
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
         bounces={true}
       >
         {/* Over-scroll cover above 0 */}
-        <View 
-          pointerEvents="none" 
-          style={{ 
-            position: 'absolute', 
-            top: -800, 
-            left: 0, 
-            right: 0, 
-            height: 800, 
-            backgroundColor: isDark ? '#2D180C' : '#FFC59E' 
-          }} 
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: -800,
+            left: 0,
+            right: 0,
+            height: 800,
+            backgroundColor: screenBg,
+          }}
         />
 
-        {/* ── Top Hero Section: Preserved Previous Card ── */}
-        <LinearGradient
-          colors={isDark ? ['#2D180C', '#1A1008', '#09090B'] : ['#FFC59E', '#FFD1AF', '#FFDEC4', '#FFE9D7', '#FFF2E8']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-          style={[styles.heroGradientSection, { paddingHorizontal: horizontalPadding }]}
-        >
-          {/* Top Row: Church Logo + Church Name + Member View Switcher */}
+        {/* ── Top Editorial Hero Section with Soft Radial Ambient Glows ── */}
+        <View style={[styles.heroSection, { paddingHorizontal: horizontalPadding }]}>
+          {/* Ambient radial glow layer (golden top-right + lavender mid-left) */}
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Svg width="100%" height="100%" preserveAspectRatio="none">
+              <Defs>
+                <RadialGradient id="goldGlow" cx="88%" cy="16%" r="52%" fx="88%" fy="16%">
+                  <Stop offset="0%" stopColor={isDark ? '#F59E0B' : '#FCD34D'} stopOpacity={isDark ? '0.22' : '0.42'} />
+                  <Stop offset="55%" stopColor={isDark ? '#D97706' : '#FDE68A'} stopOpacity={isDark ? '0.08' : '0.16'} />
+                  <Stop offset="100%" stopColor={screenBg} stopOpacity="0" />
+                </RadialGradient>
+                <RadialGradient id="lavenderGlow" cx="12%" cy="56%" r="54%" fx="12%" fy="56%">
+                  <Stop offset="0%" stopColor={isDark ? '#8B5CF6' : '#C4B5FD'} stopOpacity={isDark ? '0.20' : '0.32'} />
+                  <Stop offset="55%" stopColor={isDark ? '#7C3AED' : '#DDD6FE'} stopOpacity={isDark ? '0.07' : '0.12'} />
+                  <Stop offset="100%" stopColor={screenBg} stopOpacity="0" />
+                </RadialGradient>
+              </Defs>
+              <Rect x="0" y="0" width="100%" height="100%" fill="url(#goldGlow)" />
+              <Rect x="0" y="0" width="100%" height="100%" fill="url(#lavenderGlow)" />
+            </Svg>
+          </View>
+
+          {/* Top Row: Circular Church Logo + Church Name/Tagline + Member View Quick-Switch */}
           <View style={styles.heroTopRow}>
-            {/* Elevated Church Logo Ring */}
-            <View style={[
-              styles.heroLogoRing, 
-              { 
-                borderColor: isDark ? '#52525B' : '#FFFFFF',
-                backgroundColor: isDark ? '#27272A' : '#FFFFFF',
-              }
-            ]}>
+            <View
+              style={[
+                styles.heroLogoRing,
+                {
+                  backgroundColor: isDark ? '#27272A' : '#F97316',
+                  borderColor: isDark ? '#3F3F46' : 'rgba(255,255,255,0.85)',
+                },
+              ]}
+            >
               {activeChurch?.theme?.logoUrl ? (
-                <CachedImage 
-                  source={{ uri: activeChurch.theme.logoUrl }} 
-                  style={styles.heroLogoImg} 
-                  resizeMode="cover" 
+                <CachedImage
+                  source={{ uri: activeChurch.theme.logoUrl }}
+                  style={styles.heroLogoImg}
+                  resizeMode="cover"
                 />
               ) : (
-                <Image 
-                  source={require('../../../assets/logo.png')} 
-                  style={styles.heroLogoImg} 
-                  resizeMode="cover" 
+                <Image
+                  source={require('../../../assets/logo.png')}
+                  style={styles.heroLogoImg}
+                  resizeMode="cover"
                 />
               )}
             </View>
 
-            {/* Church Name & Tagline */}
             <View style={styles.heroTextCol}>
-              <Text 
+              <Text
                 style={[
-                  styles.heroChurchName, 
-                  { 
-                    color: isDark ? '#FFFFFF' : '#0F172A', 
-                    fontSize: scaleFont(isSmallDevice ? 16 : 18),
+                  styles.heroChurchName,
+                  {
+                    color: primaryText,
+                    fontSize: scaleFont(isSmallDevice ? 14 : 15),
                     fontFamily: appFontFamily,
-                  }
-                ]} 
+                  },
+                ]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.8}
+                minimumFontScale={0.82}
               >
-                {activeChurch?.name || 'Your Church'}
+                {activeChurch?.name || 'Rhema Global Ministries'}
               </Text>
-              <Text 
+              <Text
                 style={[
-                  styles.heroTagline, 
-                  { 
-                    color: isDark ? '#A1A1AA' : '#64748B', 
-                    fontSize: scaleFont(11.5),
+                  styles.heroTagline,
+                  {
+                    color: secondaryText,
+                    fontSize: scaleFont(10.5),
                     fontFamily: appFontFamily,
-                  }
+                  },
                 ]}
                 numberOfLines={1}
               >
-                {activeChurch?.tagline || 'Together in Christ'}
+                {activeChurch?.tagline || 'Transforming Lives Through The Word'}
               </Text>
             </View>
 
@@ -430,162 +509,185 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
             <TouchableOpacity
               style={[
                 styles.quickSwitchBtn,
-                { 
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#FFFFFF',
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.08)',
-                }
+                {
+                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.72)',
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.08)',
+                },
               ]}
-              onPress={() => {
-                setViewMode('member');
-                try {
-                  if (navigation?.navigate) {
-                    navigation.navigate('Tabs');
-                  }
-                } catch (_) {}
-              }}
+              onPress={handleSwitchToMemberView}
               activeOpacity={0.75}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Smartphone size={18} color={isDark ? '#FCD34D' : '#0F172A'} strokeWidth={2.2} />
+              <Smartphone size={17} color={isDark ? '#FCD34D' : '#0F172A'} strokeWidth={2.1} />
             </TouchableOpacity>
           </View>
 
-          {/* ── Centered Admin Dashboard Headline ── */}
-          <View style={styles.adminCenterHeaderBlock}>
-            <Text 
+          {/* Left-Aligned Editorial Title Block: "Admin" + Gradient Italic "Dashboard" */}
+          <View style={styles.heroTitleBlock}>
+            <Text
               style={[
-                styles.adminCenterTitle, 
-                { 
-                  color: isDark ? '#FFFFFF' : '#0F172A', 
-                  fontFamily: appFontFamily,
-                  fontSize: scaleFont(isSmallDevice ? 22 : 25),
-                }
-              ]}
-            >
-              Admin Dashboard
-            </Text>
-
-            {/* Centered Welcome Line */}
-            <Text style={[styles.welcomeCenterText, { color: isDark ? '#D4D4D8' : '#334155', fontFamily: appFontFamily }]}>
-              Welcome back, <Text style={[styles.welcomeCenterName, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>{fullName}</Text>
-            </Text>
-          </View>
-        </LinearGradient>
-
-        {/* ── Main Structured Sections: Modern Vector Icon Tab Cards ── */}
-        <View style={[styles.sectionsContainer, { paddingHorizontal: horizontalPadding }]}>
-          {matrimonyTabIndex !== -1 && (
-            <View
-              style={[
-                styles.matrimonyBannerCard,
+                styles.heroTitleTop,
                 {
-                  backgroundColor: cardBg,
-                  borderColor: isDark ? '#3F3F46' : '#FBCFE8',
+                  color: primaryText,
+                  fontFamily: appFontFamily,
+                  fontSize: heroTitleSize,
+                  lineHeight: Math.round(heroTitleSize * 1.12),
                 },
               ]}
             >
-              <TouchableOpacity
-                onPress={handleOpenMatrimony}
-                activeOpacity={0.86}
+              Admin
+            </Text>
+
+            <View style={{ height: heroSvgHeight, marginTop: -2 }}>
+              <Svg width={heroSvgWidth} height={heroSvgHeight}>
+                <Defs>
+                  <SvgLinearGradient id="dashboardTitleGrad" x1="0%" y1="0%" x2="72%" y2="0%">
+                    <Stop offset="0%" stopColor="#7C3AED" />
+                    <Stop offset="48%" stopColor="#DB2777" />
+                    <Stop offset="100%" stopColor="#EA580C" />
+                  </SvgLinearGradient>
+                </Defs>
+                <SvgText
+                  fill="url(#dashboardTitleGrad)"
+                  fontFamily={appFontFamily}
+                  fontSize={heroTitleSize}
+                  fontWeight="700"
+                  fontStyle="italic"
+                  x="0"
+                  y={Math.round(heroTitleSize * 0.96)}
+                >
+                  Dashboard
+                </SvgText>
+              </Svg>
+            </View>
+
+            <Text
+              style={[
+                styles.welcomeLine,
+                {
+                  color: isDark ? '#94A3B8' : '#64748B',
+                  fontFamily: appFontFamily,
+                  fontSize: scaleFont(12.5),
+                },
+              ]}
+            >
+              Welcome back,{' '}
+              <Text
+                style={[
+                  styles.welcomeName,
+                  { color: isDark ? '#FDBA74' : '#B44B3A' },
+                ]}
               >
-                <View style={styles.matrimonyBannerTop}>
-                  <View style={styles.matrimonyIconCircle}>
-                    <HeartHandshake size={22} color="#E05A5A" />
+                {fullName}
+              </Text>
+            </Text>
+          </View>
+
+          {/* ── Rhema Matrimony Featured Card ── */}
+          {matrimonyTabIndex !== -1 && (
+            <View
+              style={[
+                styles.matrimonyCard,
+                {
+                  backgroundColor: isDark ? '#18131A' : '#FFF9FA',
+                  borderColor: isDark ? 'rgba(244, 63, 94, 0.28)' : '#FBCFE8',
+                  shadowColor: isDark ? '#000000' : '#E11D48',
+                },
+              ]}
+            >
+              <TouchableOpacity onPress={handleOpenMatrimony} activeOpacity={0.85}>
+                {/* Header Row */}
+                <View style={styles.matrimonyHeaderRow}>
+                  <View
+                    style={[
+                      styles.matrimonyHeartBox,
+                      {
+                        backgroundColor: isDark ? 'rgba(244, 63, 94, 0.16)' : '#FCE7EC',
+                      },
+                    ]}
+                  >
+                    <Heart
+                      size={18}
+                      color={isDark ? '#FB7185' : '#0F172A'}
+                      fill={isDark ? '#FB7185' : '#0F172A'}
+                    />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text
                       style={[
-                        styles.matrimonyBannerTitle,
-                        { color: primaryText, fontFamily: appFontFamily, fontSize: scaleFont(16) },
+                        styles.matrimonyTitle,
+                        {
+                          color: primaryText,
+                          fontFamily: appFontFamily,
+                          fontSize: scaleFont(14.5),
+                        },
                       ]}
                     >
                       Rhema Matrimony
                     </Text>
                     <Text
                       style={[
-                        styles.matrimonyBannerSub,
-                        { color: secondaryText, fontFamily: appFontFamily, fontSize: scaleFont(12) },
+                        styles.matrimonySubtitle,
+                        {
+                          color: secondaryText,
+                          fontFamily: appFontFamily,
+                          fontSize: scaleFont(11),
+                        },
                       ]}
                     >
                       Review & verify member profiles
                     </Text>
                   </View>
-                  <ChevronRight size={20} color={secondaryText} />
+                  <ChevronRight size={17} color={isDark ? '#94A3B8' : '#334155'} strokeWidth={2.4} />
                 </View>
 
-                <View
-                  style={[
-                    styles.matrimonyStatsRow,
-                    { borderTopColor: isDark ? '#27272A' : '#F1F5F9' },
-                  ]}
-                >
-                  <View style={styles.matrimonyStatItem}>
-                    <View style={styles.matrimonyStatLabelRow}>
-                      <Users size={13} color="#2563EB" />
-                      <Text style={[styles.matrimonyStatLabel, { color: secondaryText, fontFamily: appFontFamily }]}>
-                        Profiles
-                      </Text>
-                    </View>
-                    <Text style={[styles.matrimonyStatVal, { color: primaryText, fontFamily: appFontFamily }]}>
+                {/* 4-Column Clean Stats Row */}
+                <View style={styles.matrimonyStatsRow}>
+                  <View style={styles.matrimonyStatCol}>
+                    <Text style={[styles.matrimonyStatLabel, { color: secondaryText, fontFamily: appFontFamily }]}>
+                      Profiles
+                    </Text>
+                    <Text style={[styles.matrimonyStatValue, { color: primaryText, fontFamily: appFontFamily }]}>
                       {matrimonyCounts?.total ?? '—'}
                     </Text>
                   </View>
 
-                  <View style={[styles.matrimonyStatDivider, { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }]} />
-
-                  <View style={styles.matrimonyStatItem}>
-                    <View style={styles.matrimonyStatLabelRow}>
-                      <CheckCircle2 size={13} color="#16A34A" />
-                      <Text style={[styles.matrimonyStatLabel, { color: secondaryText, fontFamily: appFontFamily }]}>
-                        Verified
-                      </Text>
-                    </View>
-                    <Text style={[styles.matrimonyStatVal, { color: '#16A34A', fontFamily: appFontFamily }]}>
+                  <View style={styles.matrimonyStatCol}>
+                    <Text style={[styles.matrimonyStatLabel, { color: secondaryText, fontFamily: appFontFamily }]}>
+                      Verified
+                    </Text>
+                    <Text style={[styles.matrimonyStatValue, { color: '#059669', fontFamily: appFontFamily }]}>
                       {matrimonyCounts?.verified ?? '—'}
                     </Text>
                   </View>
 
-                  <View style={[styles.matrimonyStatDivider, { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }]} />
-
-                  <View style={styles.matrimonyStatItem}>
-                    <View style={styles.matrimonyStatLabelRow}>
-                      <Clock size={13} color="#D97706" />
-                      <Text style={[styles.matrimonyStatLabel, { color: secondaryText, fontFamily: appFontFamily }]}>
-                        Pending
-                      </Text>
-                    </View>
-                    <Text style={[styles.matrimonyStatVal, { color: '#D97706', fontFamily: appFontFamily }]}>
+                  <View style={styles.matrimonyStatCol}>
+                    <Text style={[styles.matrimonyStatLabel, { color: secondaryText, fontFamily: appFontFamily }]}>
+                      Pending
+                    </Text>
+                    <Text style={[styles.matrimonyStatValue, { color: '#D97706', fontFamily: appFontFamily }]}>
                       {matrimonyCounts?.pending ?? '—'}
                     </Text>
                   </View>
 
-                  {((matrimonyCounts?.openReports ?? 0) > 0 || (matrimonyCounts?.inactive ?? 0) > 0) && (
-                    <>
-                      <View style={[styles.matrimonyStatDivider, { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }]} />
-                      <View style={styles.matrimonyStatItem}>
-                        <View style={styles.matrimonyStatLabelRow}>
-                          <Text style={[styles.matrimonyStatLabel, { color: '#DC2626', fontFamily: appFontFamily }]}>
-                            {(matrimonyCounts?.openReports ?? 0) > 0 ? 'Reports' : 'Inactive'}
-                          </Text>
-                        </View>
-                        <Text style={[styles.matrimonyStatVal, { color: '#DC2626', fontFamily: appFontFamily }]}>
-                          {(matrimonyCounts?.openReports ?? 0) > 0
-                            ? matrimonyCounts?.openReports
-                            : matrimonyCounts?.inactive}
-                        </Text>
-                      </View>
-                    </>
-                  )}
+                  <View style={styles.matrimonyStatCol}>
+                    <Text style={[styles.matrimonyStatLabel, { color: secondaryText, fontFamily: appFontFamily }]}>
+                      {(matrimonyCounts?.openReports ?? 0) === 0 && (matrimonyCounts?.inactive ?? 0) > 0
+                        ? 'Inactive'
+                        : 'Reports'}
+                    </Text>
+                    <Text style={[styles.matrimonyStatValue, { color: '#DC2626', fontFamily: appFontFamily }]}>
+                      {(matrimonyCounts?.openReports ?? 0) === 0 && (matrimonyCounts?.inactive ?? 0) > 0
+                        ? matrimonyCounts?.inactive
+                        : matrimonyCounts?.openReports ?? 0}
+                    </Text>
+                  </View>
                 </View>
               </TouchableOpacity>
 
+              {/* Super Admin Test User Action Buttons */}
               {isSuperAdminUser && (
-                <View
-                  style={[
-                    styles.matrimonyTestActionsRow,
-                    { borderTopColor: isDark ? '#27272A' : '#F1F5F9' },
-                  ]}
-                >
+                <View style={styles.matrimonyTestActionsRow}>
                   <TouchableOpacity
                     style={[
                       styles.matrimonyTestBtn,
@@ -594,17 +696,22 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
                     ]}
                     onPress={handleAdd30TestUsers}
                     disabled={seedingTestUsers || deletingTestUsers}
-                    activeOpacity={0.8}
+                    activeOpacity={0.82}
                   >
                     {seedingTestUsers ? (
                       <ActivityIndicator size="small" color="#FFFFFF" />
                     ) : (
-                      <>
-                        <UserPlus size={14} color="#FFFFFF" />
-                        <Text style={[styles.matrimonyAddTestBtnTxt, { fontFamily: appFontFamily }]}>
-                          Add 30 Test Users
-                        </Text>
-                      </>
+                      <Text
+                        style={[
+                          styles.matrimonyAddTestBtnTxt,
+                          { fontFamily: appFontFamily, fontSize: scaleFont(13.5) },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        Add 30 Test Users
+                      </Text>
                     )}
                   </TouchableOpacity>
 
@@ -613,244 +720,289 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
                       styles.matrimonyTestBtn,
                       styles.matrimonyDeleteTestBtn,
                       {
-                        backgroundColor: isDark ? 'rgba(220, 38, 38, 0.16)' : '#FEF2F2',
-                        borderColor: isDark ? 'rgba(220, 38, 38, 0.45)' : '#FECACA',
+                        backgroundColor: isDark ? 'rgba(220, 38, 38, 0.14)' : '#FFF5F6',
+                        borderColor: isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECDD3',
                       },
                       (seedingTestUsers || deletingTestUsers) && { opacity: 0.65 },
                     ]}
                     onPress={handleDeleteTestUsers}
                     disabled={seedingTestUsers || deletingTestUsers}
-                    activeOpacity={0.8}
+                    activeOpacity={0.82}
                   >
                     {deletingTestUsers ? (
-                      <ActivityIndicator size="small" color="#DC2626" />
+                      <ActivityIndicator size="small" color="#C82D3A" />
                     ) : (
-                      <>
-                        <Trash2 size={14} color="#DC2626" />
-                        <Text style={[styles.matrimonyDeleteTestBtnTxt, { fontFamily: appFontFamily }]}>
-                          Delete Test Users
-                        </Text>
-                      </>
+                      <Text
+                        style={[
+                          styles.matrimonyDeleteTestBtnTxt,
+                          {
+                            color: isDark ? '#FDA4AF' : '#C82D3A',
+                            fontFamily: appFontFamily,
+                            fontSize: scaleFont(13.5),
+                          },
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        Delete Test Users
+                      </Text>
                     )}
                   </TouchableOpacity>
                 </View>
               )}
             </View>
           )}
+        </View>
 
-          {SECTIONS.map((section) => {
-            const sectionTabs = section.tabNames
-              .map(name => {
-                const tab = validTabsMap.get(name);
-                if (tab) renderedTabNames.add(name);
-                return tab;
-              })
-              .filter(Boolean);
-
-            if (sectionTabs.length === 0) return null;
+        {/* ── Numbered Editorial Sections (01 – 06+) ── */}
+        <View style={styles.sectionsWrapper}>
+          {renderedSections.map(({ config, tabs }, secIdx) => {
+            const sectionNumber = padTwo(secIdx + 1);
+            const accent = isDark ? config.accentDark : config.accent;
+            const gradientColors = isDark ? config.gradientDark : config.gradientLight;
+            const watermarkColor = isDark ? config.watermarkDark : config.watermarkLight;
+            const dividerColor = isDark ? config.dividerDark : config.dividerLight;
 
             return (
-              <View key={`sec_${section.id}`} style={styles.sectionBlock}>
-                {/* Section Header Row */}
-                <View style={styles.sectionHeaderRow}>
-                  <Text style={[styles.sectionTitleTxt, { color: primaryText, fontFamily: appFontFamily }]}>
-                    {section.title}
+              <View key={`sec_${config.id}`} style={styles.editorialSection}>
+                {/* Soft Pastel Top-to-White Editorial Band */}
+                <LinearGradient
+                  colors={gradientColors}
+                  locations={[0, 0.52, 1]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={[
+                    styles.sectionGradientBand,
+                    { paddingHorizontal: horizontalPadding },
+                  ]}
+                >
+                  {/* Massive Right-Aligned Watermark Number ("01", "02"...) */}
+                  <Text
+                    pointerEvents="none"
+                    style={[
+                      styles.sectionWatermark,
+                      { color: watermarkColor, fontFamily: appFontFamily },
+                    ]}
+                  >
+                    {sectionNumber}
                   </Text>
-                  <Text style={[styles.sectionSubtitleTxt, { color: secondaryText }]}>
-                    {sectionTabs.length} items
-                  </Text>
-                </View>
 
-                {/* 3-in-a-Row Modern Tab Cards Grid */}
-                <View style={styles.tabGrid}>
-                  {Array.from({ length: Math.ceil(sectionTabs.length / 3) }).map((_, rowIndex) => {
-                    const rowItems = sectionTabs.slice(rowIndex * 3, rowIndex * 3 + 3);
-                    if (rowItems.length === 0) return null;
+                  {/* Left-Aligned Section Header (Fixed Size, Theme Font Style) */}
+                  <View style={styles.sectionHeaderBlock}>
+                    <Text
+                      style={[
+                        styles.sectionEyebrow,
+                        { color: accent, fontFamily: appFontFamily },
+                      ]}
+                    >
+                      {tabs.length} {tabs.length === 1 ? 'ITEM' : 'ITEMS'}
+                    </Text>
 
-                    return (
-                      <View key={`row_${section.id}_${rowIndex}`} style={styles.tabRow}>
-                        {rowItems.map((tab: any) => {
-                          const tabConfig = TAB_ICONS[tab.name] || { icon: HelpCircle, color: '#64748B' };
-                          const IconComponent = tabConfig.icon;
-                          const iconColor = tabConfig.color;
+                    <Text
+                      style={[
+                        styles.sectionTitle,
+                        {
+                          color: primaryText,
+                          fontFamily: appFontFamily,
+                          fontSize: isSmallDevice ? 22 : 25,
+                          lineHeight: isSmallDevice ? 26 : 30,
+                        },
+                      ]}
+                    >
+                      {config.title}
+                    </Text>
 
-                          return (
+                    {/* Signature Short Accent Bar */}
+                    <View style={[styles.sectionAccentBar, { backgroundColor: accent }]} />
+                  </View>
+
+                  {/* 2-Column Numbered Editorial Items Grid */}
+                  <View style={styles.editorialGrid}>
+                    {Array.from({ length: Math.ceil(tabs.length / 2) }).map((_, rowIndex) => {
+                      const leftTab = tabs[rowIndex * 2];
+                      const rightTab = tabs[rowIndex * 2 + 1];
+
+                      return (
+                        <View
+                          key={`row_${config.id}_${rowIndex}`}
+                          style={styles.editorialRow}
+                        >
+                          {/* Left Column Item */}
+                          {leftTab && (
                             <TouchableOpacity
-                              key={`tab_${tab.name}_${tab.index}`}
+                              key={`tab_${leftTab.name}_${leftTab.index}`}
                               style={[
-                                styles.tabCard,
-                                {
-                                  width: cardWidth,
-                                  backgroundColor: cardBg,
-                                  borderColor: cardBorder,
-                                  shadowColor: isDark ? '#000' : '#64748B',
-                                  shadowOpacity: isDark ? 0.35 : 0.05,
-                                }
+                                styles.editorialItem,
+                                { borderBottomColor: dividerColor },
                               ]}
-                              activeOpacity={0.72}
-                              onPress={() => setActiveTab(tab.index)}
+                              activeOpacity={0.65}
+                              onPress={() => setActiveTab(leftTab.index)}
                             >
-                              {/* Clean Icon Display without surrounding borders or containers */}
-                              <View style={styles.tabIconWrap}>
-                                <IconComponent
-                                  size={isSmallDevice ? 26 : 28}
-                                  color={iconColor}
-                                  strokeWidth={2.2}
-                                />
-                              </View>
-
-                              {/* Tab Label (Two-line clear text, never truncated) */}
                               <Text
                                 style={[
-                                  styles.tabLabel,
-                                  { 
-                                    color: primaryText, 
+                                  styles.editorialItemIndex,
+                                  {
+                                    color: accent,
                                     fontFamily: appFontFamily,
-                                    fontSize: scaleFont(isSmallDevice ? 11.5 : 12.5),
-                                  }
+                                    fontSize: scaleFont(12),
+                                  },
+                                ]}
+                              >
+                                {padTwo(rowIndex * 2 + 1)}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.editorialItemLabel,
+                                  {
+                                    color: itemTextColor,
+                                    fontFamily: appFontFamily,
+                                    fontSize: scaleFont(isSmallDevice ? 15.5 : 17),
+                                    lineHeight: scaleFont(isSmallDevice ? 21 : 23),
+                                  },
                                 ]}
                                 numberOfLines={2}
-                                adjustsFontSizeToFit
-                                minimumFontScale={0.82}
                               >
-                                {tab.name}
+                                {leftTab.name}
                               </Text>
                             </TouchableOpacity>
-                          );
-                        })}
+                          )}
 
-                        {/* Spacer elements to maintain column alignment for rows with 1 or 2 items */}
-                        {Array.from({ length: 3 - rowItems.length }).map((_, spacerIdx) => (
-                          <View key={`spacer_${spacerIdx}`} style={{ width: cardWidth }} />
-                        ))}
-                      </View>
-                    );
-                  })}
-                </View>
+                          {/* Right Column Item (or balanced spacer for odd count) */}
+                          {rightTab ? (
+                            <TouchableOpacity
+                              key={`tab_${rightTab.name}_${rightTab.index}`}
+                              style={[
+                                styles.editorialItem,
+                                { borderBottomColor: dividerColor },
+                              ]}
+                              activeOpacity={0.65}
+                              onPress={() => setActiveTab(rightTab.index)}
+                            >
+                              <Text
+                                style={[
+                                  styles.editorialItemIndex,
+                                  {
+                                    color: accent,
+                                    fontFamily: appFontFamily,
+                                    fontSize: scaleFont(12),
+                                  },
+                                ]}
+                              >
+                                {padTwo(rowIndex * 2 + 2)}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.editorialItemLabel,
+                                  {
+                                    color: itemTextColor,
+                                    fontFamily: appFontFamily,
+                                    fontSize: scaleFont(isSmallDevice ? 15.5 : 17),
+                                    lineHeight: scaleFont(isSmallDevice ? 21 : 23),
+                                  },
+                                ]}
+                                numberOfLines={2}
+                              >
+                                {rightTab.name}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <View style={styles.editorialItemSpacer} />
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </LinearGradient>
               </View>
             );
           })}
-
-          {/* Fallback Section: Guarantees NO active tab from allTabs is missed */}
-          {(() => {
-            const unrenderedTabs: any[] = [];
-            validTabsMap.forEach((tab, name) => {
-              if (!renderedTabNames.has(name)) {
-                unrenderedTabs.push(tab);
-              }
-            });
-
-            if (unrenderedTabs.length === 0) return null;
-
-            return (
-              <View style={styles.sectionBlock}>
-                <View style={styles.sectionHeaderRow}>
-                  <Text style={[styles.sectionTitleTxt, { color: primaryText, fontFamily: appFontFamily }]}>
-                    Additional Modules
-                  </Text>
-                  <Text style={[styles.sectionSubtitleTxt, { color: secondaryText }]}>
-                    {unrenderedTabs.length} items
-                  </Text>
-                </View>
-
-                <View style={styles.tabGrid}>
-                  {Array.from({ length: Math.ceil(unrenderedTabs.length / 3) }).map((_, rowIndex) => {
-                    const rowItems = unrenderedTabs.slice(rowIndex * 3, rowIndex * 3 + 3);
-                    if (rowItems.length === 0) return null;
-
-                    return (
-                      <View key={`row_fallback_${rowIndex}`} style={styles.tabRow}>
-                        {rowItems.map((tab: any) => {
-                          const tabConfig = TAB_ICONS[tab.name] || { icon: HelpCircle, color: '#64748B' };
-                          const IconComponent = tabConfig.icon;
-                          const iconColor = tabConfig.color;
-
-                          return (
-                            <TouchableOpacity
-                              key={`tab_fallback_${tab.name}_${tab.index}`}
-                              style={[
-                                styles.tabCard,
-                                {
-                                  width: cardWidth,
-                                  backgroundColor: cardBg,
-                                  borderColor: cardBorder,
-                                  shadowColor: isDark ? '#000' : '#64748B',
-                                  shadowOpacity: isDark ? 0.35 : 0.05,
-                                }
-                              ]}
-                              activeOpacity={0.72}
-                              onPress={() => setActiveTab(tab.index)}
-                            >
-                              {/* Clean Icon Display without surrounding borders or containers */}
-                              <View style={styles.tabIconWrap}>
-                                <IconComponent
-                                  size={isSmallDevice ? 26 : 28}
-                                  color={iconColor}
-                                  strokeWidth={2.2}
-                                />
-                              </View>
-                              <Text
-                                style={[
-                                  styles.tabLabel,
-                                  { 
-                                    color: primaryText, 
-                                    fontFamily: appFontFamily,
-                                    fontSize: scaleFont(isSmallDevice ? 11.5 : 12.5),
-                                  }
-                                ]}
-                                numberOfLines={2}
-                                adjustsFontSizeToFit
-                                minimumFontScale={0.82}
-                              >
-                                {tab.name}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-
-                        {Array.from({ length: 3 - rowItems.length }).map((_, spacerIdx) => (
-                          <View key={`spacer_fb_${spacerIdx}`} style={{ width: cardWidth }} />
-                        ))}
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-            );
-          })()}
         </View>
 
-        {/* ── Bottom Action Buttons: Sign Out & Member View ── */}
-        <View style={[styles.bottomActions, { paddingHorizontal: horizontalPadding }]}>
-          <TouchableOpacity
-            onPress={signOut}
-            style={[styles.actionBtn, styles.signOutActionBtn]}
-            activeOpacity={0.8}
-          >
-            <LogOut size={isSmallDevice ? 15 : 17} color="#FFFFFF" strokeWidth={2.2} />
-            <Text style={styles.actionBtnTxt}>
-              Sign Out
+        {/* ── Bottom Editorial Footer: Sign Out & Member View ── */}
+        <LinearGradient
+          colors={
+            isDark
+              ? ['#14131D', '#0E0E14', '#0B0C10']
+              : ['#FAF7FF', '#FFF9FA', '#FFFFFF']
+          }
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={[
+            styles.bottomFooterBand,
+            {
+              paddingHorizontal: horizontalPadding,
+              borderTopColor: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(124, 58, 237, 0.10)',
+            },
+          ]}
+        >
+          <View style={styles.bottomFooterHeader}>
+            <Text
+              style={[
+                styles.bottomFooterEyebrow,
+                { color: secondaryText, fontFamily: appFontFamily },
+              ]}
+            >
+              SESSION & VIEW
             </Text>
-          </TouchableOpacity>
+            <View
+              style={[
+                styles.bottomFooterRule,
+                { backgroundColor: isDark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(15, 23, 42, 0.08)' },
+              ]}
+            />
+          </View>
 
-          <TouchableOpacity
-            onPress={() => {
-              setViewMode('member');
-              try {
-                if (navigation?.navigate) {
-                  navigation.navigate('Tabs');
-                }
-              } catch (_) {}
-            }}
-            style={[styles.actionBtn, styles.memberViewActionBtn]}
-            activeOpacity={0.8}
-          >
-            <Smartphone size={isSmallDevice ? 15 : 17} color="#FCD34D" strokeWidth={2.2} />
-            <Text style={[styles.actionBtnTxt, { color: '#FFFFFF' }]}>
-              Member View
-            </Text>
-          </TouchableOpacity>
-        </View>
+          <View style={styles.bottomActions}>
+            <TouchableOpacity
+              onPress={signOut}
+              style={styles.bottomBtnWrap}
+              activeOpacity={0.82}
+            >
+              <LinearGradient
+                colors={isDark ? ['#334155', '#1E293B'] : ['#334155', '#1E293B']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[styles.actionBtn, styles.signOutActionBtn]}
+              >
+                <LogOut size={17} color="#FCA5A5" strokeWidth={2.2} />
+                <Text
+                  style={[
+                    styles.actionBtnTxt,
+                    { fontFamily: appFontFamily, fontSize: scaleFont(15.5) },
+                  ]}
+                  numberOfLines={1}
+                >
+                  Sign Out
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleSwitchToMemberView}
+              style={styles.bottomBtnWrap}
+              activeOpacity={0.82}
+            >
+              <LinearGradient
+                colors={isDark ? ['#4F46E5', '#3730A3'] : ['#5B21B6', '#4338CA']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[styles.actionBtn, styles.memberViewActionBtn]}
+              >
+                <Smartphone size={17} color="#FFFFFF" strokeWidth={2.2} />
+                <Text
+                  style={[
+                    styles.actionBtnTxt,
+                    { fontFamily: appFontFamily, fontSize: scaleFont(15.5) },
+                  ]}
+                  numberOfLines={1}
+                >
+                  Member View
+                </Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        </LinearGradient>
       </ScrollView>
     </View>
   );
@@ -864,29 +1016,31 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
   },
 
-  // ── Hero Section (Self-contained LinearGradient) ──
-  heroGradientSection: {
-    paddingTop: Platform.OS === 'ios' ? 12 : 14,
+  // ── Hero Section ──
+  heroSection: {
+    paddingTop: Platform.OS === 'ios' ? 14 : 16,
     paddingBottom: 22,
+    position: 'relative',
+    overflow: 'hidden',
   },
   heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   heroLogoRing: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    borderWidth: 2,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1.5,
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
     flexShrink: 0,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.1,
     shadowRadius: 4,
-    elevation: 4,
+    elevation: 3,
   },
   heroLogoImg: {
     width: '100%',
@@ -894,242 +1048,269 @@ const styles = StyleSheet.create({
   },
   heroTextCol: {
     flex: 1,
-    marginLeft: 12,
+    marginLeft: 11,
     marginRight: 8,
     justifyContent: 'center',
   },
   heroChurchName: {
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: -0.2,
   },
   heroTagline: {
-    marginTop: 2,
-    fontWeight: '500',
+    marginTop: 1,
+    fontWeight: '400',
   },
   quickSwitchBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 1.2,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
     flexShrink: 0,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 3,
-    elevation: 3,
   },
 
-  // ── Centered Admin Header Block ──
-  adminCenterHeaderBlock: {
-    marginTop: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
+  // ── Editorial Hero Title ──
+  heroTitleBlock: {
+    marginTop: 22,
+    alignItems: 'flex-start',
   },
-  adminCenterTitle: {
-    fontWeight: '900',
-    letterSpacing: -0.3,
-    textAlign: 'center',
-  },
-  welcomeCenterText: {
-    fontSize: 14,
-    marginTop: 4,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-  welcomeCenterName: {
-    fontWeight: '800',
-  },
-
-  // ── Sections Container: Positioned Below the Orange Gradient ──
-  sectionsContainer: {
-    marginTop: 18,
-    gap: 18,
-  },
-  sectionBlock: {
-    width: '100%',
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-    paddingHorizontal: 2,
-  },
-  sectionTitleTxt: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: -0.1,
-  },
-  sectionSubtitleTxt: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-
-  // ── 3-in-a-Row Modern Tab Cards Grid ──
-  tabGrid: {
-    width: '100%',
-  },
-  tabRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  tabCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 6,
-    minHeight: 104,
-    overflow: 'hidden',
-    elevation: 2,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-  },
-  tabIconWrap: {
-    height: 36,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  tabLabel: {
+  heroTitleTop: {
+    fontFamily: SERIF_FONT,
     fontWeight: '700',
-    textAlign: 'center',
-    letterSpacing: -0.1,
-    lineHeight: 15,
+    letterSpacing: -0.5,
+  },
+  welcomeLine: {
+    marginTop: 4,
+    fontWeight: '400',
+  },
+  welcomeName: {
+    fontWeight: '700',
   },
 
-  // ── Bottom Action Buttons ──
-  bottomActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 18,
-    paddingBottom: 28,
-  },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 13,
-    borderRadius: 24,
-    gap: 7,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-  },
-  signOutActionBtn: {
-    backgroundColor: '#9C4325',
-  },
-  memberViewActionBtn: {
-    backgroundColor: '#0F172A',
+  // ── Featured Rhema Matrimony Card ──
+  matrimonyCard: {
+    marginTop: 20,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(252, 211, 77, 0.4)',
+    padding: 16,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.10,
+    shadowRadius: 18,
+    elevation: 4,
   },
-  actionBtnTxt: {
-    color: '#FFFFFF',
-    fontSize: 13.5,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  matrimonyBannerCard: {
-    borderRadius: 18,
-    borderWidth: 1.2,
-    padding: 14,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  matrimonyBannerTop: {
+  matrimonyHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 11,
   },
-  matrimonyIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: 'rgba(224, 90, 90, 0.14)',
+  matrimonyHeartBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  matrimonyBannerTitle: {
-    fontWeight: '800',
+  matrimonyTitle: {
+    fontWeight: '700',
+    letterSpacing: -0.1,
   },
-  matrimonyBannerSub: {
-    marginTop: 2,
-    fontWeight: '500',
+  matrimonySubtitle: {
+    marginTop: 1,
+    fontWeight: '400',
   },
   matrimonyStatsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    paddingHorizontal: 2,
   },
-  matrimonyStatItem: {
+  matrimonyStatCol: {
     flex: 1,
-    alignItems: 'center',
-    gap: 3,
-  },
-  matrimonyStatLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+    alignItems: 'flex-start',
   },
   matrimonyStatLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
+    fontSize: 10.5,
+    fontWeight: '500',
+    marginBottom: 3,
   },
-  matrimonyStatVal: {
-    fontSize: 17,
+  matrimonyStatValue: {
+    fontSize: 18,
     fontWeight: '800',
-  },
-  matrimonyStatDivider: {
-    width: 1,
-    height: 28,
+    letterSpacing: -0.3,
   },
   matrimonyTestActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
+    marginTop: 14,
   },
   matrimonyTestBtn: {
     flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    height: 44,
     paddingHorizontal: 10,
     borderRadius: 12,
-    gap: 6,
   },
   matrimonyAddTestBtn: {
-    backgroundColor: '#E05A5A',
+    backgroundColor: '#C82D3A',
   },
   matrimonyAddTestBtnTxt: {
     color: '#FFFFFF',
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   matrimonyDeleteTestBtn: {
     borderWidth: 1,
   },
   matrimonyDeleteTestBtnTxt: {
-    color: '#DC2626',
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: '700',
+  },
+
+  // ── Editorial Numbered Sections ──
+  sectionsWrapper: {
+    gap: 14,
+  },
+  editorialSection: {
+    width: '100%',
+    overflow: 'hidden',
+  },
+  sectionGradientBand: {
+    paddingTop: 22,
+    paddingBottom: 14,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  sectionWatermark: {
+    position: 'absolute',
+    top: -10,
+    right: 6,
+    fontFamily: SERIF_FONT,
+    fontSize: 104,
+    fontWeight: '700',
+    letterSpacing: -4,
+    lineHeight: 112,
+  },
+  sectionHeaderBlock: {
+    marginBottom: 16,
+    paddingRight: 96,
+  },
+  sectionEyebrow: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.3,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  sectionTitle: {
+    fontFamily: SERIF_FONT,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  sectionAccentBar: {
+    width: 34,
+    height: 2.5,
+    borderRadius: 2,
+    marginTop: 10,
+  },
+
+  // ── 2-Column Editorial Items Grid ──
+  editorialGrid: {
+    width: '100%',
+  },
+  editorialRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 18,
+  },
+  editorialItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  editorialItemSpacer: {
+    flex: 1,
+  },
+  editorialItemIndex: {
+    fontSize: 12,
+    fontWeight: '700',
+    width: 22,
+    marginTop: 3,
+  },
+  editorialItemLabel: {
+    flex: 1,
+    fontFamily: SERIF_FONT,
+    fontWeight: '600',
+    lineHeight: 22,
+  },
+
+  // ── Bottom Editorial Footer & Action Buttons ──
+  bottomFooterBand: {
+    marginTop: 18,
+    paddingTop: 18,
+    paddingBottom: 28,
+    borderTopWidth: 1,
+  },
+  bottomFooterHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 14,
+  },
+  bottomFooterEyebrow: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
+  },
+  bottomFooterRule: {
+    flex: 1,
+    height: 1,
+  },
+  bottomActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  bottomBtnWrap: {
+    flex: 1,
+    flexBasis: 0,
+  },
+  actionBtn: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 50,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    gap: 8,
+  },
+  signOutActionBtn: {
+    shadowColor: '#1E293B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  memberViewActionBtn: {
+    shadowColor: '#4338CA',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.24,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  actionBtnTxt: {
+    fontFamily: SERIF_FONT,
+    color: '#FFFFFF',
+    fontSize: 15.5,
+    fontWeight: '700',
+    letterSpacing: 0.15,
   },
 });
