@@ -882,6 +882,25 @@ async function handleBroadcastPushDispatch(data, churchIdParam, messageIdParam) 
     // Strip calendar emojis (📅, 🗓️, 📆) which mobile OS fonts (e.g. Android Noto Emoji) permanently render with "July 17"
     title = title.replace(/[📅🗓️📆]/gu, '').trim();
     const churchId = churchIdParam || data.targetChurchId || DEFAULT_CHURCH_ID;
+    // Deduplicate prayer request broadcasts against dedicated onPrayerRequestCreatedAdmin / onPrayerRequestProcessedMember triggers
+    if ((type === 'prayer_request_admin' || type === 'prayer_request_member') &&
+        (data.prayerId || data.requestId)) {
+        try {
+            const db = getDb();
+            const targetPrayerId = String(data.prayerId || data.requestId);
+            const prayerSnap = await db
+                .collection('Rhema Church')
+                .doc(churchId)
+                .collection('prayerRequests')
+                .doc(targetPrayerId)
+                .get();
+            if (prayerSnap.exists) {
+                console.log(`🛑 [BroadcastPush] Skipping redundant ${type} push for prayer ${targetPrayerId} (handled by prayerRequests trigger)`);
+                return;
+            }
+        }
+        catch (_) { }
+    }
     // Atomic coordination with onVolunteerPostCreated so volunteer_post_new is sent once and never skipped
     if (type === 'volunteer_post_new' && data.postId) {
         try {
@@ -1394,7 +1413,8 @@ export const triggerTestYouTubeLive = onCall({ invoker: 'public' }, async (reque
         }
         const churchId = rawChurchId;
         const db = getDb();
-        await assertChurchAdminAccess(db, request.auth.uid, request.auth.token, churchId);
+        const { assertAdminModulePermission } = await import('./adminPermissions.js');
+        await assertAdminModulePermission(db, request.auth, churchId, 'notifications');
         const liveUrl = validateYouTubeLiveUrl(request.data?.url);
         const rawVideoId = request.data?.videoId;
         let videoId = '';
@@ -1679,7 +1699,7 @@ const testBaptismsV1 = functionsCompat.https.onRequest(async (req, res) => {
         res.status(500).send(error.message);
     }
 });
-export { publishScheduledSermons, triggerPublishScheduledSermonsHttp, triggerDailyVersePushHttp, sendDailyVersePushScheduled, monitorMeetingLive, onBaptismRequestCreatedAdmin, onBaptismRequestCreatedAdminLegacy, onPrayerRequestCreatedAdmin, onPrayerRequestCreatedAdminLegacy, onPrayerRequestProcessedMember, onPrayerRequestProcessedMemberLegacy, pushPrayerRequestApproved, pushCareCellAnnouncement, pushCareCellMeeting, pushCareCellPrayerRequest, pushCareCellVisit, onCareCellVisitResponseUpdated, onTestimonyCreatedAdmin, onTestimonyCreatedAdminLegacy, onTestimonyUpdatedWorkflow, onTestimonyUpdatedWorkflowLegacy, onVolunteerApplicationCreated, onVolunteerApplicationCreatedLegacy, onVolunteerApplicationUpdated, onVolunteerApplicationUpdatedLegacy, onEventUpdatedForVolunteers, onEventUpdatedForVolunteersLegacy, scheduledVolunteerReminders, triggerVolunteerPushTestHttp, onJobApplicationCreated, onJobApplicationUpdated, onJobOpportunityCreated, onJobOpportunityUpdated, onRegistrationRequestCreated, onRegistrationRequestUpdated, onVolunteerPostCreated, onVolunteerPostUpdated, onKidsSessionCreated, onKidsSessionUpdated, onKidsAttendanceAbsentCreated, onLedgerExpenseApproval, } from './notifications.js';
+export { publishScheduledSermons, triggerPublishScheduledSermonsHttp, triggerDailyVersePushHttp, sendDailyVersePushScheduled, monitorMeetingLive, onBaptismRequestCreatedAdmin, onBaptismRequestCreatedAdminLegacy, onPrayerRequestCreatedAdmin, onPrayerRequestCreatedAdminLegacy, onPrayerRequestProcessedMember, onPrayerRequestProcessedMemberLegacy, pushPrayerRequestApproved, pushCareCellAnnouncement, pushCareCellMeeting, pushCareCellPrayerRequest, pushCareCellVisit, onCareCellVisitResponseUpdated, onTestimonyCreatedAdmin, onTestimonyCreatedAdminLegacy, onTestimonyUpdatedWorkflow, onTestimonyUpdatedWorkflowLegacy, onVolunteerApplicationCreated, onVolunteerApplicationCreatedLegacy, onVolunteerApplicationUpdated, onVolunteerApplicationUpdatedLegacy, onEventUpdatedForVolunteers, onEventUpdatedForVolunteersLegacy, scheduledVolunteerReminders, triggerVolunteerPushTestHttp, onJobApplicationCreated, onJobApplicationUpdated, onJobOpportunityCreated, onJobOpportunityUpdated, onRegistrationRequestCreated, onRegistrationRequestUpdated, onVolunteerPostCreated, onVolunteerPostUpdated, onKidsSessionCreated, onKidsSessionUpdated, onKidsAttendanceAbsentCreated, onKidsChildSafetyUpdated, onLedgerExpenseApproval, } from './notifications.js';
 export { onServiceAssignmentQueueDispatched, onServiceAssignmentResponded, checkServiceAssignmentTimeoutsCron, sendServiceRosterRemindersCron, triggerCheckRosterTimeoutsHttp, dispatchServiceAssignmentNotificationHttp, onServiceRehearsalCreated, onServicePlanPublished, bookResponsibilitySlotHttp, declineResponsibilitySlotHttp, } from './rosterNotifications.js';
 export { generateZoomMeetingLink, createBibleClass, updateBibleClass, deleteBibleClass, startBibleClass, endBibleClass, } from './meetings.js';
 export { guestInviteLanding } from './guestInvite.js';
@@ -1695,4 +1715,7 @@ export { seedMatrimonyTestUsers, deleteMatrimonyTestUsers, } from './matrimony/t
 export { createRhemaChatGroup, onRhemaChatMessageCreated, } from './churchChat/chatFunctions.js';
 export { createRazorpayOrder, verifyRazorpayPayment, createRazorpayRecurringDonation, verifyRazorpaySubscriptionDonation, manageRazorpayRecurringDonation, createRazorpayOrderV4, verifyRazorpaySubscriptionV3, createRazorpayDonationOrderV6, verifyRazorpayDonationV6, razorpayWebhookV1, } from './razorpay.js';
 export { sendPledgeRemindersScheduled, triggerPledgeRemindersManual, } from './pledgeReminders.js';
+export { sendDailyBirthdayPushScheduled, sendDailyBaptismAnniversaryPushScheduled, sendDailyWeddingAnniversaryPushScheduled, triggerCelebrationPushManual, } from './celebrationPushScheduler.js';
+export { weCelebrationDailySweepV3, triggerMorningCelebrations, weCelebrationBatchedWishes, executeBatchedWishes, } from './celebrations.js';
+export { listChurchAdminsWithPermissions, saveAdminModulePermissions, saveDefaultAdminPermissions, promoteOrDemoteChurchAdmin, onMemberAdminRoleWritten, } from './adminPermissions.js';
 //# sourceMappingURL=index.js.map

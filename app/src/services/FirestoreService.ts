@@ -12,6 +12,12 @@ import {
 } from '../utils/phoneUtils';
 import MemberIdService from './MemberIdService';
 import { isSuperAdminMember } from '../utils/roleUtils';
+import { BibleService } from './BibleService';
+import { omitUndefinedFields } from '../utils/firestoreSanitizer';
+import {
+  isEmptyGhostRegistrationRequest,
+  normalizeRegistrationDocId,
+} from '../utils/registrationRequestHelper';
 
 // ─── Data Interfaces ─────────────────────────────────────────────────────────
 
@@ -514,14 +520,14 @@ class FirestoreService {
         .collection('memberPhoneIndex')
         .doc(last10)
         .set(
-          {
+          this.omitUndefinedFields({
             last10,
             canonicalPhone,
             memberDocId,
             churchId: targetChurchId,
             updatedAt: FieldValue.serverTimestamp(),
             ...extra,
-          },
+          }),
           { merge: true }
         );
     } catch (err) {
@@ -1720,6 +1726,8 @@ class FirestoreService {
           userType: details.userType || 'member',
         });
       }
+      this._allMembersCache.clear();
+      this._celebrationsCache.clear();
       return { success: true, id: docRef.id };
     } catch (error: any) {
       console.error("Error adding member manually:", error);
@@ -1758,6 +1766,8 @@ class FirestoreService {
           ...(safeDetails.userType ? { userType: safeDetails.userType } : {}),
         });
       }
+      this._allMembersCache.clear();
+      this._celebrationsCache.clear();
       return { success: true };
     } catch (error: any) {
       console.error("Error updating member:", error);
@@ -1909,6 +1919,8 @@ class FirestoreService {
         throw firstRejected?.reason || new Error('Failed to delete member document in Firestore.');
       }
 
+      this._allMembersCache.clear();
+      this._celebrationsCache.clear();
       return { success: true, removedIds: Array.from(memberIdsToDelete) };
     } catch (error: any) {
       console.error("Error permanently deleting member:", error);
@@ -1932,6 +1944,8 @@ class FirestoreService {
         delete safeDetails.displayName;
       }
       await firestore().collection('Rhema Church').doc(churchId).collection('members').doc(memberId).set(safeDetails, { merge: true });
+      this._allMembersCache.clear();
+      this._celebrationsCache.clear();
       return true;
     } catch (error) {
       console.error('Error updating member profile', error);
@@ -1989,6 +2003,8 @@ class FirestoreService {
         }
       }
       
+      this._allMembersCache.clear();
+      this._celebrationsCache.clear();
       return true;
     } catch (error) {
       console.error('Error updating member role', error);
@@ -2471,30 +2487,53 @@ class FirestoreService {
     return Array.from(byKey.values()).map(({ _hasRealName, ...rest }) => rest);
   }
 
-  async getAllMembers(): Promise<any[]> {
+  async getAllMembers(forceRefresh = false): Promise<any[]> {
     try {
-      const col = await this.getCollection('members');
-      const snapshot = await col.get();
-      const mapped = snapshot.docs
-        .filter((doc: any) => doc.data().status !== 'Left')
-        .map((doc: any) => {
-          const data = doc.data();
-          const rawName =
-            (data.name && data.name.trim()) ||
-            (data.displayName && data.displayName.trim()) ||
-            (data.fullName && data.fullName.trim()) ||
-            (`${data.firstName || ''} ${data.lastName || ''}`.trim());
-          const fullName = rawName || (data.phone ? `Member (${data.phone})` : 'Unknown');
-          return {
-            ...data,
-            name: fullName,
-            displayName: fullName,
-            email: data.email || '',
-            id: doc.id,
-            _hasRealName: Boolean(rawName),
-          };
-        });
-      return this.deduplicateMemberDocs(mapped, col);
+      const churchKey = (await this.getChurchId()) || RHEMA_CHURCH_ID;
+      if (!forceRefresh) {
+        const cached = this._allMembersCache.get(churchKey);
+        if (cached && Date.now() - cached.ts < 60_000) {
+          return cached.list;
+        }
+        const inFlight = this._allMembersInFlight.get(churchKey);
+        if (inFlight) {
+          return inFlight;
+        }
+      }
+
+      const fetchPromise = (async () => {
+        try {
+          const col = await this.getCollection('members');
+          const snapshot = await col.get();
+          const mapped = snapshot.docs
+            .filter((doc: any) => doc.data().status !== 'Left')
+            .map((doc: any) => {
+              const data = doc.data();
+              const rawName =
+                (data.name && data.name.trim()) ||
+                (data.displayName && data.displayName.trim()) ||
+                (data.fullName && data.fullName.trim()) ||
+                (`${data.firstName || ''} ${data.lastName || ''}`.trim());
+              const fullName = rawName || (data.phone ? `Member (${data.phone})` : 'Unknown');
+              return {
+                ...data,
+                name: fullName,
+                displayName: fullName,
+                email: data.email || '',
+                id: doc.id,
+                _hasRealName: Boolean(rawName),
+              };
+            });
+          const deduped = this.deduplicateMemberDocs(mapped, col);
+          this._allMembersCache.set(churchKey, { ts: Date.now(), list: deduped });
+          return deduped;
+        } finally {
+          this._allMembersInFlight.delete(churchKey);
+        }
+      })();
+
+      this._allMembersInFlight.set(churchKey, fetchPromise);
+      return await fetchPromise;
     } catch (error) {
       console.error('Error fetching all members:', error);
       return [];
@@ -2902,6 +2941,8 @@ class FirestoreService {
   // In-memory cache to avoid re-fetching on tab switches
   private _worshipSongsCache: WorshipSong[] | null = null;
   private _worshipSongsCacheChurchId: string | null = null;
+  private _allMembersCache = new Map<string, { ts: number; list: any[] }>();
+  private _allMembersInFlight = new Map<string, Promise<any[]>>();
   private _celebrationsCache = new Map<string, { ts: number; list: any[] }>();
   private _celebrationsInFlight = new Map<string, Promise<any[]>>();
 
@@ -2913,6 +2954,8 @@ class FirestoreService {
   clearMemberCaches() {
     this.clearWorshipSongsCache();
     this.contactExistsCache.clear();
+    this._allMembersCache.clear();
+    this._allMembersInFlight.clear();
     this._celebrationsCache.clear();
     this._celebrationsInFlight.clear();
     this.autoPublishLastRunByChurch.clear();
@@ -3399,10 +3442,10 @@ class FirestoreService {
   async submitPrayerRequest(data: any) {
     try {
       const col = await this.getCollection('prayerRequests');
-      const textVal = data.text || data.request || data.requestEn || '';
-      const textTeVal = data.textTe || data.requestTe || '';
+      const textVal = String(data.text || data.request || data.requestEn || '').trim();
+      const textTeVal = String(data.textTe || data.requestTe || '').trim();
       const authorIdVal = data.authorId || data.contactId || data.uid || null;
-      const memberNameVal = data.name || data.memberName || data.authorName || 'Church Member';
+      const memberNameVal = String(data.name || data.memberName || data.authorName || 'Church Member').trim() || 'Church Member';
       
       const docRef = await col.add({
         ...data,
@@ -3423,17 +3466,22 @@ class FirestoreService {
         createdAt: FieldValue.serverTimestamp()
       });
 
-      // 1. Write direct notification to notifications collection for Admin in-app visibility
+      // Write ONE deterministic in-app notification doc for Admin Updates visibility.
+      // (Cloud Function onPrayerRequestCreatedAdmin merges into this same doc ID and handles permission-filtered FCM push,
+      //  avoiding duplicate notifications across `notifications` and `broadcasts`.)
       try {
         const notifCol = await this.getCollection('notifications');
         const excerpt = textVal.length > 80 ? `${textVal.substring(0, 80)}...` : textVal;
         const pushTitle = data.isPublic
           ? `🙏 New Public Prayer Request: ${memberNameVal}`
           : `🙏 New Prayer Request: ${memberNameVal}`;
-        const pushBody = excerpt ? `${memberNameVal} submitted a prayer request: "${excerpt}"` : `${memberNameVal} submitted a new prayer request. Tap to review.`;
+        const pushBody = excerpt
+          ? `${memberNameVal} submitted a prayer request: "${excerpt}". Tap to review.`
+          : `${memberNameVal} submitted a new prayer request. Tap to review.`;
 
-        await notifCol.add({
+        await notifCol.doc(`prayer_admin_${docRef.id}`).set({
           type: 'prayer_request_admin',
+          targetRole: 'admin',
           title: pushTitle,
           body: pushBody,
           memberName: memberNameVal,
@@ -3446,43 +3494,9 @@ class FirestoreService {
           isPublic: data.isPublic ?? false,
           read: false,
           createdAt: FieldValue.serverTimestamp()
-        });
+        }, { merge: true });
       } catch (notifErr) {
         console.warn('⚠️ Could not write admin notification doc directly:', notifErr);
-      }
-
-      // 2. Dispatch immediate Admin push notification via broadcasts collection
-      try {
-        const churchId = await this.getChurchId();
-        const excerpt = textVal.length > 80 ? `${textVal.substring(0, 80)}...` : textVal;
-        const pushTitle = data.isPublic
-          ? `🙏 New Public Prayer Request: ${memberNameVal}`
-          : `🙏 New Prayer Request: ${memberNameVal}`;
-        const pushBody = excerpt ? `${memberNameVal} submitted a prayer request: "${excerpt}"` : `${memberNameVal} submitted a new prayer request. Tap to review.`;
-
-        const bcastData = {
-          type: 'prayer_request_admin',
-          targetRole: 'admin',
-          title: pushTitle,
-          content: pushBody,
-          body: pushBody,
-          memberName: memberNameVal,
-          prayerId: docRef.id,
-          requestId: docRef.id,
-          targetTab: 'Prayers',
-          screen: 'AdminRoot',
-          requestExcerpt: excerpt,
-          category: data.category || '',
-          isPublic: data.isPublic ?? false,
-          silent: false,
-          createdAt: FieldValue.serverTimestamp()
-        };
-
-        const bcastCol = await this.getCollection('broadcasts');
-        await bcastCol.add(bcastData);
-        console.log('🔔 [submitPrayerRequest] Successfully dispatched admin prayer push broadcast:', docRef.id);
-      } catch (bcastErr) {
-        console.warn('⚠️ Could not write admin prayer push broadcast doc:', bcastErr);
       }
 
       console.log('🙏 [submitPrayerRequest] Successfully submitted prayer request & admin notification:', docRef.id);
@@ -3519,8 +3533,8 @@ class FirestoreService {
         updateData.bibleVerse = verseInfo.reference.trim();
         updateData.verseReference = verseInfo.reference.trim();
         if (verseInfo.referenceTe) updateData.verseReferenceTe = verseInfo.referenceTe.trim();
-        if (verseInfo.text) updateData.verseText = verseInfo.text.trim();
-        if (verseInfo.textTe) updateData.verseTextTe = verseInfo.textTe.trim();
+        if (verseInfo.text) updateData.verseText = BibleService.cleanVerseText(verseInfo.text);
+        if (verseInfo.textTe) updateData.verseTextTe = BibleService.cleanVerseText(verseInfo.textTe);
       }
       await docRef.update(updateData);
 
@@ -3544,10 +3558,11 @@ class FirestoreService {
         : `Dear ${memberName}, your prayer request has been received and prayed for.${verseSnippet}`;
 
       if (memberId || memberPhone) {
-        // 1. In-app notification document targeted to this member only
+        // Write ONE deterministic in-app notification document targeted to this member only.
+        // (Cloud Function onPrayerRequestProcessedMember handles direct member FCM multicast push.)
         try {
           const notifCol = await this.getCollection('notifications');
-          await notifCol.add({
+          await notifCol.doc(`prayer_member_${id}`).set({
             type: 'prayer_request_member',
             title: notifTitle,
             body: notifBody,
@@ -3558,32 +3573,12 @@ class FirestoreService {
             requestId: id,
             isPublic: finalIsPublic,
             bibleVerse: verseRef || null,
-            verseText: verseInfo?.text || existing.verseText || null,
+            verseText: BibleService.cleanVerseText(verseInfo?.text || existing.verseText || '') || null,
             read: false,
             createdAt: FieldValue.serverTimestamp()
-          });
+          }, { merge: true });
         } catch (notifErr) {
           console.warn('⚠️ Could not write member prayer in-app notification:', notifErr);
-        }
-
-        // 2. Targeted push broadcast ONLY for this member (no topic fallback)
-        try {
-          const bcastCol = await this.getCollection('broadcasts');
-          await bcastCol.add({
-            title: notifTitle,
-            content: notifBody,
-            type: 'prayer_request_member',
-            prayerId: id,
-            requestId: id,
-            targetPhone: memberPhone,
-            targetMemberId: memberId,
-            targetUid: memberId,
-            bibleVerse: verseRef || null,
-            silent: false,
-            createdAt: FieldValue.serverTimestamp()
-          });
-        } catch (bcastErr) {
-          console.warn('⚠️ Could not trigger targeted member broadcast:', bcastErr);
         }
       }
 
@@ -4546,20 +4541,16 @@ class FirestoreService {
 
   // --- 🎉 Celebrations ---
 
-  async getAllCelebrations(): Promise<any[]> {
-    const normalizeDate = (dateStr: string) => {
-      if (!dateStr) return null;
-      const parts = dateStr.split(/[-/]/);
-      if (parts.length < 3) return null;
-      if (parts[0].length === 4) {
-        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
-      } else if (parts[2].length === 4) {
-        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-      }
-      return dateStr;
+  async getAllCelebrations(churchIdOverride?: string): Promise<any[]> {
+    const { parseCelebrationMonthDay } = require('../utils/celebrationDateHelper');
+    const normalizeDate = (rawVal: any) => {
+      const parsed = parseCelebrationMonthDay(rawVal);
+      if (!parsed) return null;
+      const y = parsed.year > 0 ? String(parsed.year).padStart(4, '0') : '2000';
+      return `${y}-${String(parsed.month).padStart(2, '0')}-${String(parsed.day).padStart(2, '0')}`;
     };
 
-    const churchKey = (await this.getChurchId()) || RHEMA_CHURCH_ID;
+    const churchKey = churchIdOverride || (await this.getChurchId()) || RHEMA_CHURCH_ID;
     const cached = this._celebrationsCache.get(churchKey);
     if (cached && Date.now() - cached.ts < 5 * 60_000) {
       return cached.list;
@@ -4589,10 +4580,10 @@ class FirestoreService {
             directPhone: directPhone,
             referencePhone: refPhone,
             isReferencePhone: !directPhone && !!refPhone, // true if phone is a parent reference
-            Birthdate: normalizeDate(data.dob || data.birthdate || data.dateOfBirth || data.birthday), // always YYYY-MM-DD
-            allBirthdates: [normalizeDate(data.dob), normalizeDate(data.birthdate), normalizeDate(data.dateOfBirth), normalizeDate(data.birthday)].filter(Boolean),
-            Anniversary_Date__c: normalizeDate(data.marriageDate || data.anniversaryDate || data.anniversary), // always YYYY-MM-DD
-            Baptism_Date__c: normalizeDate(data.baptismDate || data.baptism), // always YYYY-MM-DD
+            Birthdate: normalizeDate(data.Birthdate || data.dob || data.birthdate || data.dateOfBirth || data.birthday), // always YYYY-MM-DD
+            allBirthdates: [normalizeDate(data.Birthdate), normalizeDate(data.dob), normalizeDate(data.birthdate), normalizeDate(data.dateOfBirth), normalizeDate(data.birthday)].filter(Boolean),
+            Anniversary_Date__c: normalizeDate(data.Anniversary_Date__c || data.anniversaryDate || data.marriageDate || data.weddingAnniversary || data.anniversary), // always YYYY-MM-DD
+            Baptism_Date__c: normalizeDate(data.Baptism_Date__c || data.baptismDate || data.baptism), // always YYYY-MM-DD
             Gender__c: data.gender || data.Gender__c,
             AccountId: data.accountId || data.familyId || doc.id,
             ProfilePhoto: data.profilePhoto || data.photoURL || data.photoUrl || data.profileImageUrl || null
@@ -5477,14 +5468,19 @@ class FirestoreService {
       const rawDigits = phone.replace(/\D/g, '');
       const docId = rawDigits.slice(-10);
       if (!docId) return null;
-      const doc = await firestore()
+      const docRef = firestore()
         .collection('Rhema Church')
         .doc(churchId)
         .collection('registration_requests')
-        .doc(docId)
-        .get();
+        .doc(docId);
+      const doc = await docRef.get();
       if (doc.exists()) {
-        return { id: doc.id, ...doc.data() } as RegistrationRequest;
+        const reqObj = { id: doc.id, ...doc.data() } as RegistrationRequest;
+        if (isEmptyGhostRegistrationRequest(reqObj)) {
+          docRef.delete().catch(() => {});
+          return null;
+        }
+        return reqObj;
       }
       return null;
     } catch (e) {
@@ -5532,7 +5528,7 @@ class FirestoreService {
         .doc(churchId)
         .collection('registration_requests')
         .doc(docId)
-        .set(payload, { merge: true });
+        .set(this.omitUndefinedFields(payload), { merge: true });
 
       return { success: true, id: docId };
     } catch (e: any) {
@@ -5553,7 +5549,15 @@ class FirestoreService {
       }
 
       const snap = await query.get();
-      const list = snap.docs.map((d: any) => ({ id: d.id, ...d.data() } as RegistrationRequest));
+      const list: RegistrationRequest[] = [];
+      snap.docs.forEach((d: any) => {
+        const reqObj = { id: d.id, ...d.data() } as RegistrationRequest;
+        if (isEmptyGhostRegistrationRequest(reqObj)) {
+          d.ref.delete().catch(() => {});
+          return;
+        }
+        list.push(reqObj);
+      });
       return list.sort((a: any, b: any) => {
         const tA = new Date(a.createdAt || 0).getTime();
         const tB = new Date(b.createdAt || 0).getTime();
@@ -5586,7 +5590,15 @@ class FirestoreService {
             callback([]);
             return;
           }
-          const list = snap.docs.map((d: any) => ({ id: d.id, ...d.data() } as RegistrationRequest));
+          const list: RegistrationRequest[] = [];
+          snap.docs.forEach((d: any) => {
+            const reqObj = { id: d.id, ...d.data() } as RegistrationRequest;
+            if (isEmptyGhostRegistrationRequest(reqObj)) {
+              d.ref.delete().catch(() => {});
+              return;
+            }
+            list.push(reqObj);
+          });
           list.sort((a: any, b: any) => {
             const tA = new Date(a.createdAt || 0).getTime();
             const tB = new Date(b.createdAt || 0).getTime();
@@ -5647,7 +5659,13 @@ class FirestoreService {
         .onSnapshot(
           (snap: any) => {
             if (snap && snap.exists()) {
-              callback({ id: snap.id, ...snap.data() } as RegistrationRequest);
+              const reqObj = { id: snap.id, ...snap.data() } as RegistrationRequest;
+              if (isEmptyGhostRegistrationRequest(reqObj)) {
+                snap.ref.delete().catch(() => {});
+                callback(null);
+              } else {
+                callback(reqObj);
+              }
             } else {
               callback(null);
             }
@@ -5662,6 +5680,10 @@ class FirestoreService {
     }
   }
 
+  private omitUndefinedFields<T>(value: T): T {
+    return omitUndefinedFields(value);
+  }
+
   async approveRegistrationRequest(
     churchId: string, 
     requestId: string, 
@@ -5669,9 +5691,10 @@ class FirestoreService {
     adminName?: string
   ): Promise<{ success: boolean; memberId?: string; error?: string }> {
     try {
+      const effectiveChurchId = String(churchId || '').trim() || (await this.getChurchId()) || RHEMA_CHURCH_ID;
       const docRef = firestore()
         .collection('Rhema Church')
-        .doc(churchId)
+        .doc(effectiveChurchId)
         .collection('registration_requests')
         .doc(requestId);
 
@@ -5680,9 +5703,12 @@ class FirestoreService {
         return { success: false, error: 'Registration request not found' };
       }
 
-      const reqData = snap.data() as RegistrationRequest;
-      const targetMemberId = reqData.authUid || requestId;
-      const fullName = (reqData.fullName || `${reqData.firstName || ''} ${reqData.lastName || ''}`).trim();
+      const reqData = (snap.data() || {}) as RegistrationRequest;
+      const resolvedChurchId = String(effectiveChurchId || reqData.churchId || RHEMA_CHURCH_ID).trim() || RHEMA_CHURCH_ID;
+      const targetMemberId = String(reqData.authUid || requestId || '').trim() || requestId;
+      const fullName =
+        (reqData.fullName || `${reqData.firstName || ''} ${reqData.lastName || ''}`).trim() || 'Member';
+      const fallbackPhone = reqData.phone || (normalizePhone10(requestId) ? requestId : '') || '';
 
       // Create official member in members subcollection
       const newMemberDoc: any = {
@@ -5690,7 +5716,7 @@ class FirestoreService {
         firstName: reqData.firstName || '',
         lastName: reqData.lastName || '',
         name: fullName,
-        phone: reqData.phone,
+        phone: fallbackPhone,
         email: reqData.email || '',
         gender: reqData.gender || 'Male',
         dob: reqData.dob || '',
@@ -5714,8 +5740,8 @@ class FirestoreService {
         userType: 'Member',
         role: 'Member',
         status: 'Active',
-        churchId,
-        primaryChurchId: churchId,
+        churchId: resolvedChurchId,
+        primaryChurchId: resolvedChurchId,
         joinDate: new Date().toISOString(),
         approvedAt: new Date().toISOString(),
         approvedByUid: adminUid || '',
@@ -5726,16 +5752,20 @@ class FirestoreService {
 
       // Auto-generate Church Member ID (e.g. Rhema-001)
       try {
-        const { code, sequence } = await MemberIdService.getNextMemberCode(churchId);
-        newMemberDoc.memberCode = code;
-        newMemberDoc.memberSequence = sequence;
-        newMemberDoc.memberCodeAssignedAt = new Date().toISOString();
+        const idResult = await MemberIdService.getNextMemberCode(resolvedChurchId);
+        if (idResult?.code) {
+          newMemberDoc.memberCode = idResult.code;
+          newMemberDoc.memberCodeAssignedAt = new Date().toISOString();
+        }
+        if (typeof idResult?.sequence === 'number' && !isNaN(idResult.sequence)) {
+          newMemberDoc.memberSequence = idResult.sequence;
+        }
       } catch (idErr) {
         console.warn('⚠️ MemberIdService auto-generation notice (non-fatal):', idErr);
       }
 
-      const membersCol = firestore().collection('Rhema Church').doc(churchId).collection('members');
-      const last10 = normalizePhone10(reqData.phone || requestId);
+      const membersCol = firestore().collection('Rhema Church').doc(resolvedChurchId).collection('members');
+      const last10 = normalizePhone10(fallbackPhone || requestId);
       const duplicateIdsToRemove = new Set<string>();
       let preservedRole = 'Member';
       let preservedExtras: Record<string, any> = {};
@@ -5751,7 +5781,7 @@ class FirestoreService {
             if (dPhone === last10 || d.id === requestId || d.id === `guest_${requestId}`) {
               const roleStr = String(dData.userType || '').toLowerCase();
               if (roleStr.includes('super') || roleStr.includes('admin') || roleStr.includes('pastor')) {
-                preservedRole = dData.userType;
+                preservedRole = String(dData.userType || 'Member');
               }
               preservedExtras = {
                 ...(dData.primarySkill ? { primarySkill: dData.primarySkill } : {}),
@@ -5774,18 +5804,17 @@ class FirestoreService {
         duplicateIdsToRemove.add(`guest_${requestId}`);
       }
 
-      await membersCol.doc(targetMemberId).set(
-        {
-          ...preservedExtras,
-          ...newMemberDoc,
-          ...(last10 ? { normalizedPhone10: last10 } : {}),
-          uid: reqData.authUid || targetMemberId,
-          userType: preservedRole,
-          role: preservedRole,
-          isGuest: false,
-        },
-        { merge: true }
-      );
+      const memberPayload = this.omitUndefinedFields({
+        ...preservedExtras,
+        ...newMemberDoc,
+        ...(last10 ? { normalizedPhone10: last10 } : {}),
+        uid: reqData.authUid || targetMemberId,
+        userType: preservedRole || 'Member',
+        role: preservedRole || 'Member',
+        isGuest: false,
+      });
+
+      await membersCol.doc(targetMemberId).set(memberPayload, { merge: true });
 
       for (const dupId of duplicateIdsToRemove) {
         if (dupId && dupId !== targetMemberId) {
@@ -5793,19 +5822,21 @@ class FirestoreService {
         }
       }
       if (last10) {
-        await this.upsertPhoneIndex(churchId, reqData.phone || last10, targetMemberId, {
-          userType: preservedRole,
+        await this.upsertPhoneIndex(resolvedChurchId, fallbackPhone || last10, targetMemberId, {
+          userType: preservedRole || 'Member',
         }).catch(() => {});
       }
 
       // Update registration request status
-      await docRef.update({
-        status: 'approved',
-        reviewedByUid: adminUid || '',
-        reviewedByName: adminName || 'Admin',
-        reviewedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
+      await docRef.update(
+        this.omitUndefinedFields({
+          status: 'approved',
+          reviewedByUid: adminUid || '',
+          reviewedByName: adminName || 'Admin',
+          reviewedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+      );
 
       return { success: true, memberId: targetMemberId };
     } catch (e: any) {
@@ -5842,14 +5873,16 @@ class FirestoreService {
         }
       }
 
-      await docRef.update({
-        status: 'rejected',
-        rejectionReason: reason || 'Application not approved at this time',
-        reviewedByUid: adminUid || '',
-        reviewedByName: adminName || 'Admin',
-        reviewedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
+      await docRef.update(
+        this.omitUndefinedFields({
+          status: 'rejected',
+          rejectionReason: reason || 'Application not approved at this time',
+          reviewedByUid: adminUid || '',
+          reviewedByName: adminName || 'Admin',
+          reviewedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+      );
 
       return { success: true };
     } catch (e: any) {
@@ -5860,27 +5893,26 @@ class FirestoreService {
 
   async deleteRegistrationRequest(churchId: string, requestId: string): Promise<{ success: boolean; error?: string }> {
     try {
-      const docRef = firestore()
-        .collection('Rhema Church')
-        .doc(churchId)
-        .collection('registration_requests')
-        .doc(requestId);
+      const normalizedDocId = normalizeRegistrationDocId(requestId);
+      const candidateReqIds = Array.from(new Set([String(requestId || '').trim(), normalizedDocId].filter(Boolean)));
+      const reqCol = firestore().collection('Rhema Church').doc(churchId).collection('registration_requests');
+      const membersCol = firestore().collection('Rhema Church').doc(churchId).collection('members');
 
-      const snap = await docRef.get();
-      if (snap.exists()) {
-        const reqData = snap.data() as RegistrationRequest;
-        const targetMemberId = reqData.authUid || requestId;
-        // Ensure any member doc is also permanently deleted
-        await firestore().collection('Rhema Church').doc(churchId).collection('members').doc(targetMemberId).delete().catch(() => {});
-        if (reqData.authUid && reqData.authUid !== requestId) {
-          await firestore().collection('Rhema Church').doc(churchId).collection('members').doc(reqData.authUid).delete().catch(() => {});
+      for (const reqDocId of candidateReqIds) {
+        const docRef = reqCol.doc(reqDocId);
+        const snap = await docRef.get().catch(() => null);
+        if (snap && snap.exists()) {
+          const reqData = (snap.data() || {}) as RegistrationRequest;
+          const memberCandidates = Array.from(
+            new Set([reqData.authUid, reqDocId, normalizedDocId].map((v) => String(v || '').trim()).filter(Boolean))
+          );
+          for (const memberId of memberCandidates) {
+            await membersCol.doc(memberId).delete().catch(() => {});
+          }
         }
-        if (requestId) {
-          await firestore().collection('Rhema Church').doc(churchId).collection('members').doc(requestId).delete().catch(() => {});
-        }
+        await docRef.delete().catch(() => {});
       }
 
-      await docRef.delete();
       return { success: true };
     } catch (e: any) {
       console.error('deleteRegistrationRequest error:', e);

@@ -2,16 +2,17 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import React, { useEffect, useState, useRef } from 'react';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import { Animated, View, Text, TouchableOpacity, StyleSheet, Dimensions, Platform, Modal, Linking, BackHandler, ToastAndroid, Image, Clipboard } from 'react-native';
+import { Animated, View, Text, TouchableOpacity, StyleSheet, Dimensions, Platform, Modal, Linking, BackHandler, ToastAndroid, Image, Clipboard, InteractionManager } from 'react-native';
 import messaging from '@react-native-firebase/messaging';
 import { Bell, Copy, Key } from 'lucide-react-native';
 import RootNavigator from './src/navigation/RootNavigator';
 import * as Application from 'expo-application';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import SpInAppUpdates, { IAUUpdateKind } from 'sp-react-native-in-app-updates';
-import { loadTeluguFonts } from './src/utils/ThumbnailTypography';
+import { loadStartupFonts } from './src/utils/ThumbnailTypography';
 import './src/utils/FontSizeManager';
 import { perfMonitor } from './src/utils/perfMonitor';
+import { getActiveVideoLeaseCount, lockDefaultPortrait } from './src/utils/videoOrientation';
 
 // Import Firebase config to initialize it on app start
 import './src/services/firebaseConfig';
@@ -118,14 +119,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadTeluguFonts().catch(e => console.warn('Telugu fonts startup preload error:', e));
+    if (getActiveVideoLeaseCount() === 0) {
+      lockDefaultPortrait();
+    }
+    let cancelled = false;
+    const handle = InteractionManager.runAfterInteractions(() => {
+      if (cancelled) return;
+      loadStartupFonts().catch(e => console.warn('Startup fonts preload error:', e));
+    });
+    return () => {
+      cancelled = true;
+      handle?.cancel?.();
+    };
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    let updateTimer = null;
+    let interactionHandle = null;
+
     const checkUpdates = async () => {
       try {
         const firestore = require('@react-native-firebase/firestore').default;
         const configDoc = await firestore().collection('public_settings').doc('app_config').get();
+        if (cancelled) return;
         const configData = configDoc.data() || {};
         const forceUpdate = configData.forceUpdate === true;
         const latestVersionCode = configData.latestAndroidVersionCode || 0;
@@ -146,7 +163,7 @@ export default function App() {
         
         // 3. Official Google Play In-App Updates Check
         const result = await inAppUpdates.checkNeedsUpdate();
-        if (result.shouldUpdate) {
+        if (!cancelled && result.shouldUpdate) {
           if (Platform.OS === 'android') {
             const updateOptions = {
               updateType: forceUpdate ? IAUUpdateKind.IMMEDIATE : IAUUpdateKind.FLEXIBLE,
@@ -166,27 +183,38 @@ export default function App() {
       }
     };
     
-    checkUpdates();
+    // Defer remote update check until first screen interactions settle
+    interactionHandle = InteractionManager.runAfterInteractions(() => {
+      if (cancelled) return;
+      updateTimer = setTimeout(() => {
+        if (!cancelled) checkUpdates();
+      }, 2500);
+    });
 
     const unsubscribe = messaging().onMessage(async remoteMessage => {
       const rawData = remoteMessage?.data || {};
       const title =
         remoteMessage?.notification?.title ||
+        rawData.notifTitle ||
         rawData.pushTitle ||
         rawData.title ||
         (rawData.type ? `New ${rawData.type.replace(/_/g, ' ')}` : 'New Notification');
-      const body =
+      const rawBody =
         remoteMessage?.notification?.body ||
+        rawData.notifBody ||
         rawData.pushBody ||
         rawData.body ||
         'You have a new message.';
+      let body = /^e2ee:v\d+:/i.test(String(rawBody).trim())
+        ? '🔒 New encrypted message'
+        : rawBody;
       const password = rawData.password || (body.match(/Passcode:\s*([A-Za-z0-9]+)/i)?.[1]) || '';
       
       const isLive = rawData.type === 'youtube_live';
       if (isLive) {
         NotificationService.displayLiveNotification(rawData, title, body).catch(e => console.warn(e));
-      } else {
-        if (rawData.type === 'CHURCH_CHAT' && navigationRef.isReady()) {
+      } else if (rawData.type === 'CHURCH_CHAT') {
+        if (navigationRef.isReady()) {
           const currentRoute = navigationRef.getCurrentRoute();
           if (
             currentRoute?.name === 'RhemaChatRoom' &&
@@ -196,7 +224,14 @@ export default function App() {
             return;
           }
         }
-
+        try {
+          const { roomKeyManager } = require('./src/services/roomKeyManager');
+          body = await roomKeyManager.decryptChatNotificationPreview(rawData);
+        } catch {
+          // Keep clean fallback body
+        }
+        NotificationService.displayChatNotification(title, body, rawData).catch(() => {});
+      } else {
         // Also post to Android/iOS system notification bar (with deduplication) so it appears in the device notification drawer
         NotificationService.displaySystemPushNotification(title, body, rawData).catch(() => {});
       }
@@ -217,7 +252,12 @@ export default function App() {
         })
       ]).start(() => setNotification(null));
     });
-    return unsubscribe;
+    return () => {
+      cancelled = true;
+      interactionHandle?.cancel?.();
+      if (updateTimer) clearTimeout(updateTimer);
+      unsubscribe();
+    };
   }, [slideAnim]);
 
   const linking = {

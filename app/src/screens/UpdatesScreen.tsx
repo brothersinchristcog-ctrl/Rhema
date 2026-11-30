@@ -16,6 +16,7 @@ import firestore, {
 } from '@react-native-firebase/firestore';
 import { useAuth } from '../context/AuthContext';
 import { isSuperAdminMember } from '../utils/roleUtils';
+import { canViewNotificationRecord, isSuperAdminOnlyNotification } from '../constants/AdminModules';
 import { formatDateDisplay } from '../utils/DateUtils';
 import { useChurch } from '../context/ChurchContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -48,6 +49,7 @@ const resolveUpdateIcon = (type?: string) => {
     case 'birthday':
       return Gift;
     case 'baptism':
+    case 'baptism_anniversary':
     case 'baptism_request':
     case 'baptism_request_admin':
     case 'baptism_request_member':
@@ -59,6 +61,7 @@ const resolveUpdateIcon = (type?: string) => {
     case 'prayer':
       return Heart;
     case 'celebration':
+      return Gift;
     case 'testimony_admin':
     case 'testimony_published':
     case 'testimony_member_status':
@@ -74,7 +77,15 @@ const resolveUpdateIcon = (type?: string) => {
     case 'volunteer_assignment':
     case 'volunteer_event_change':
     case 'volunteer_post_new':
+    case 'matrimony_profile_admin':
+    case 'matrimony_report_admin':
       return HeartHandshake;
+    case 'kids_safety_admin':
+    case 'kids_teacher_enrollment':
+    case 'kids_check_in':
+    case 'kids_check_out':
+    case 'kids_absent':
+      return UserCheck;
     case 'donation':
     case 'expense_approval':
     case 'expense_approved':
@@ -212,7 +223,7 @@ export default function UpdatesScreen({ navigation, route }: any) {
   const { colors, isDark } = useTheme();
   const { highlightId, highlightType, filterCategory, filterTitle } = route?.params || {};
   const { t } = useLanguage();
-  const { user, member, isPlatformSuperAdmin } = useAuth();
+  const { user, member, isPlatformSuperAdmin, canAccessAdminModule } = useAuth();
   const { activeChurch } = useChurch();
   const scopedChurchId = activeChurch?.id || member?.churchId || 'rhema';
   const scopedUid = user?.uid || member?.id || 'guest';
@@ -233,6 +244,7 @@ export default function UpdatesScreen({ navigation, route }: any) {
     if (type === 'testimony_member_status') return 'TESTIMONY UPDATE';
     if (type === 'baptism_request_admin' || type === 'baptism_request') return 'BAPTISM REQUEST';
     if (type === 'prayer_request_admin' || type === 'prayer_request' || type === 'prayer') return 'PRAYER REQUEST';
+    if (type === 'baptism_anniversary') return 'BAPTISM ANNIVERSARY';
     if (type === 'baptism' || type === 'baptism_request_member') return 'BAPTISM';
     if (type === 'admin_roster_alert') return 'SERVICE ROSTER ALERT';
     if (type === 'service_roster') return 'SERVICE ROSTER';
@@ -260,6 +272,9 @@ export default function UpdatesScreen({ navigation, route }: any) {
     if (type === 'kids_check_out') return 'KIDS CHECK-OUT';
     if (type === 'kids_absent') return 'KIDS ATTENDANCE';
     if (type === 'kids_teacher_enrollment') return 'RHEMA KIDS ENROLLMENT';
+    if (type === 'kids_safety_admin') return 'KIDS SAFETY UPDATE';
+    if (type === 'matrimony_profile_admin') return 'MATRIMONY APPROVAL';
+    if (type === 'matrimony_report_admin') return 'MATRIMONY REPORT';
     if (!type) return (t('updates.types.announcement') || 'ANNOUNCEMENT').toUpperCase();
     const trans = t(`updates.types.${type}`);
     return trans && trans !== `updates.types.${type}` ? trans.toUpperCase() : type.toUpperCase();
@@ -295,16 +310,52 @@ export default function UpdatesScreen({ navigation, route }: any) {
     const combined = [...churchNotifsList, ...broadcastsList, ...meetingsList, ...memberNotifsList].sort((a, b) => (b.rawDate || 0) - (a.rawDate || 0));
     const seenIds = new Set<string>();
     const seenMeetingKeys = new Set<string>();
+    const seenPrayerKeys = new Set<string>();
+    const seenBaptismKeys = new Set<string>();
     const seenVolunteerKeys = new Set<string>();
     const seenRosterAlertKeys = new Set<string>();
     const seenLiveStreams = new Set<string>();
     const seenQuizKeys = new Set<string>();
+    const seenTestimonyKeys = new Set<string>();
     const deduplicated = combined.filter(item => {
       if (!item || !item.id) return false;
       if (seenIds.has(item.id)) {
         return false;
       }
       seenIds.add(item.id);
+
+      // Deduplicate prayer request alerts (admin & member) across notifications, broadcasts, and Cloud Functions
+      if (
+        item.type === 'prayer_request_admin' ||
+        item.type === 'prayer_request' ||
+        item.type === 'prayer' ||
+        item.type === 'prayer_request_member'
+      ) {
+        const prayerBucket = item.type === 'prayer_request_member' ? 'member' : 'admin';
+        const refId = String(item.prayerId || item.requestId || '').trim();
+        const fallbackKey = `${String(item.title || '').trim()}|${Math.floor(Number(item.rawDate || 0) / 120_000)}`;
+        const prayerKey = `${prayerBucket}|${refId || fallbackKey}`;
+        if (seenPrayerKeys.has(prayerKey)) {
+          return false;
+        }
+        seenPrayerKeys.add(prayerKey);
+      }
+
+      // Deduplicate baptism request alerts across notifications & broadcasts
+      if (
+        item.type === 'baptism_request_admin' ||
+        item.type === 'baptism_request' ||
+        item.type === 'baptism_request_member'
+      ) {
+        const bapBucket = item.type === 'baptism_request_member' ? 'member' : 'admin';
+        const refId = String(item.requestId || '').trim();
+        const fallbackKey = `${String(item.title || '').trim()}|${Math.floor(Number(item.rawDate || 0) / 120_000)}`;
+        const baptismKey = `${bapBucket}|${refId || fallbackKey}`;
+        if (seenBaptismKeys.has(baptismKey)) {
+          return false;
+        }
+        seenBaptismKeys.add(baptismKey);
+      }
 
       // Deduplicate online meeting notifications by event kind + meetingId
       if (item.type === 'online_meeting' || item.type === 'online_meeting_scheduled') {
@@ -342,6 +393,20 @@ export default function UpdatesScreen({ navigation, route }: any) {
           return false;
         }
         seenRosterAlertKeys.add(rosterKey);
+      }
+
+      // Deduplicate duplicate testimony alerts across broadcasts and notifications
+      if (
+        item.type === 'testimony_admin' ||
+        item.type === 'testimony_published' ||
+        item.type === 'testimony_member_status'
+      ) {
+        const tRef = String(item.testimonyId || item.relatedId || '').trim();
+        const tKey = `${item.type}|${tRef || `${item.title || ''}|${item.content || ''}`}|${Math.floor(Number(item.rawDate || 0) / 120_000)}`;
+        if (seenTestimonyKeys.has(tKey)) {
+          return false;
+        }
+        seenTestimonyKeys.add(tKey);
       }
 
       // Deduplicate live stream broadcasts so members only see the single latest active live alert
@@ -483,10 +548,17 @@ export default function UpdatesScreen({ navigation, route }: any) {
   const handleDeleteUpdate = async (id: string, item?: any) => {
     try {
       const targetItem = item || allUpdates.find((u) => u.id === id);
+      const targetPrayerOrReqId = targetItem
+        ? String(targetItem.prayerId || targetItem.requestId || '').trim()
+        : '';
       const allRawMatches = [...broadcastsList, ...churchNotifsList, ...memberNotifsList, ...meetingsList].filter(
         (raw) =>
           raw &&
           (raw.id === id ||
+            (targetPrayerOrReqId &&
+              targetItem &&
+              raw.type === targetItem.type &&
+              String(raw.prayerId || raw.requestId || '').trim() === targetPrayerOrReqId) ||
             (targetItem &&
               raw.type === targetItem.type &&
               raw.title === targetItem.title &&
@@ -629,46 +701,17 @@ export default function UpdatesScreen({ navigation, route }: any) {
       return null;
     }
 
-    // SECURITY: If broadcast is targeted to admin role, skip if current user is not admin
-    if ((data.targetRole === 'admin' || data.type === 'baptism_request_admin' || data.type === 'prayer_request_admin' || data.type === 'testimony_admin' || data.type === 'volunteer_application_admin' || data.type === 'job_application_admin' || data.type === 'registration_request_admin') && !isAdmin) {
+    // SECURITY: Enforce role, module tab permission, and recipient targeting uniformly
+    const canView = canViewNotificationRecord({
+      data,
+      userIds: [user?.uid, member?.id, (member as any)?.accountId],
+      userPhones: [user?.phoneNumber, member?.phone, (member as any)?.mobileNumber],
+      isAdmin,
+      isSuperAdmin,
+      canAccessAdminModule,
+    });
+    if (!canView) {
       return null;
-    }
-
-    // SECURITY: Expense approvals, decisions & platform super-admin notices are strictly Super Admin only
-    if ((data.targetRole === 'super_admin' || data.type === 'expense_approval' || data.type === 'expense_approved' || data.type === 'expense_rejected' || data.type === 'invoice' || data.type === 'new_church') && !isSuperAdmin) {
-      return null;
-    }
-
-    // SECURITY: If broadcast/notification is targeted to a specific user, skip it if not for this user
-    const targetIdVal = data.targetMemberId || data.targetUid || data.recipientId;
-    const isPhoneTargeted = data.targetPhone && typeof data.targetPhone === 'string' && data.targetPhone.trim().length > 0;
-    const isIdTargeted = targetIdVal && typeof targetIdVal === 'string' && targetIdVal.trim().length > 0;
-
-    if (isPhoneTargeted || isIdTargeted) {
-      const uPhone = user?.phoneNumber || '';
-      const mPhone = member?.phone || '';
-      const uId = user?.uid || '';
-      const mId = member?.id || '';
-
-      const idMatch = isIdTargeted && (
-        (uId && (data.targetMemberId === uId || data.targetUid === uId || data.recipientId === uId)) ||
-        (mId && (data.targetMemberId === mId || data.targetUid === mId || data.recipientId === mId))
-      );
-
-      let phoneMatch = false;
-      if (isPhoneTargeted) {
-        const target = data.targetPhone.replace(/\D/g, '');
-        phoneMatch = Boolean(
-          (uPhone && uPhone.replace(/\D/g, '').endsWith(target)) ||
-          (mPhone && mPhone.replace(/\D/g, '').endsWith(target)) ||
-          (target.endsWith(uPhone.replace(/\D/g, '')) && uPhone.length > 5) ||
-          (target.endsWith(mPhone.replace(/\D/g, '')) && mPhone.length > 5)
-        );
-      }
-
-      if (!idMatch && !phoneMatch) {
-        return null; // Skip if not targeted to current user
-      }
     }
 
     // Determine icon, color and type classification
@@ -834,12 +877,60 @@ export default function UpdatesScreen({ navigation, route }: any) {
       icon = Droplets;
       color = '#0284c7';
       resolvedType = 'baptism';
-    } else if (data.title?.includes('🎂') || data.content?.includes('Birthday') || data.type === 'birthday') {
+    } else if (data.type === 'celebration') {
+      const catHint = String(data.celebrationCategory || data.category || '').toLowerCase();
+      const titleHint = String(data.title || '').toLowerCase();
+      const contentHint = String(data.content || '').toLowerCase();
+      if (catHint.includes('birthday') || data.title?.includes('🎂') || titleHint.includes('birthday')) {
+        icon = Gift;
+        color = '#d97706';
+        resolvedType = 'birthday';
+      } else if (
+        catHint.includes('wedding') ||
+        (catHint.includes('anniversary') && !catHint.includes('baptism')) ||
+        data.title?.includes('💐') ||
+        data.title?.includes('💒') ||
+        (titleHint.includes('anniversary') && !titleHint.includes('baptism'))
+      ) {
+        icon = Heart;
+        color = '#be185d';
+        resolvedType = 'anniversary';
+      } else if (
+        catHint.includes('baptism') ||
+        titleHint.includes('baptism') ||
+        contentHint.includes('baptism') ||
+        data.title?.includes('🕊️')
+      ) {
+        icon = Droplets;
+        color = '#3b82f6';
+        resolvedType = 'baptism_anniversary';
+      } else {
+        icon = Gift;
+        color = '#3b82f6';
+        resolvedType = 'celebration';
+      }
+    } else if (data.type === 'birthday') {
       icon = Gift;
       color = '#d97706';
       resolvedType = 'birthday';
-    } else if (data.title?.includes('🎉') || data.title?.includes('🕊️') || data.content?.includes('Baptism') || data.title?.includes('Baptism') || data.type === 'baptism' || data.type === 'celebration') {
-      icon = Sparkles;
+    } else if (data.type === 'baptism_anniversary' || (data.type === 'baptism' && data.isCelebration)) {
+      icon = Droplets;
+      color = '#3b82f6';
+      resolvedType = 'baptism_anniversary';
+    } else if (data.type === 'anniversary') {
+      icon = Heart;
+      color = '#be185d';
+      resolvedType = 'anniversary';
+    } else if (data.title?.includes('🎂') || data.content?.includes('Birthday')) {
+      icon = Gift;
+      color = '#d97706';
+      resolvedType = 'birthday';
+    } else if (data.title?.includes('🕊️') || data.content?.toLowerCase()?.includes('baptism') || data.title?.toLowerCase()?.includes('baptism') || data.type === 'baptism') {
+      icon = Droplets;
+      color = '#3b82f6';
+      resolvedType = 'baptism_anniversary';
+    } else if (data.title?.includes('🎉')) {
+      icon = Gift;
       color = '#3b82f6';
       resolvedType = 'celebration';
     } else if (data.type === 'testimony_admin' || data.title?.includes('New Testimony Submitted')) {
@@ -854,7 +945,7 @@ export default function UpdatesScreen({ navigation, route }: any) {
       icon = Sparkles;
       color = '#3B82F6';
       resolvedType = 'testimony_member_status';
-    } else if (data.title?.includes('💐') || data.content?.includes('Anniversary') || data.title?.includes('Anniversary') || data.type === 'anniversary') {
+    } else if (data.title?.includes('💐') || data.content?.includes('Anniversary') || data.title?.includes('Anniversary')) {
       icon = Heart;
       color = '#be185d';
       resolvedType = 'anniversary';
@@ -896,6 +987,14 @@ export default function UpdatesScreen({ navigation, route }: any) {
       icon = Sparkles;
       color = '#7C3AED';
       resolvedType = 'kids_teacher_enrollment';
+    } else if (data.type === 'kids_safety_admin') {
+      icon = UserCheck;
+      color = '#D97706';
+      resolvedType = 'kids_safety_admin';
+    } else if (data.type === 'matrimony_profile_admin' || data.type === 'matrimony_report_admin') {
+      icon = HeartHandshake;
+      color = data.type === 'matrimony_report_admin' ? '#DC2626' : '#E04B5A';
+      resolvedType = data.type;
     }
 
     let dateStr = '';
@@ -1213,7 +1312,7 @@ export default function UpdatesScreen({ navigation, route }: any) {
       unsubscribeMeetings();
       memberUnsubs.forEach((fn) => fn());
     };
-  }, [activeChurch?.id, member?.churchId, user?.phoneNumber, member?.phone, member?.id, user?.uid, isAdmin]);
+  }, [activeChurch?.id, member?.churchId, user?.phoneNumber, member?.phone, (member as any)?.mobileNumber, member?.id, (member as any)?.accountId, user?.uid, isAdmin, isSuperAdmin, canAccessAdminModule]);
   const allUpdates = dynamicUpdates;
   const deletedSet = React.useMemo(() => new Set(deletedIds.map(String)), [deletedIds]);
   const visibleUpdates = React.useMemo(() => {
@@ -1304,7 +1403,7 @@ export default function UpdatesScreen({ navigation, route }: any) {
           color: '#be185d'
         });
         setHasAutoOpened(true);
-      } else if (highlightType === 'baptism' || highlightType === 'celebration') {
+      } else if (highlightType === 'baptism_anniversary' || highlightType === 'baptism' || highlightType === 'celebration') {
         setSelectedUpdate({
           id: 'temp-cel',
           title: t('updates.baptismTitle'),
@@ -1552,6 +1651,24 @@ export default function UpdatesScreen({ navigation, route }: any) {
                     expenseId: update.expenseId || update.relatedId || update.id,
                     timestamp: Date.now(),
                   });
+                } else if (update.type === 'kids_safety_admin') {
+                  if (isAdmin && canAccessAdminModule('kids_ministry')) {
+                    navigation.navigate('AdminRoot', {
+                      targetTab: 'Kids Ministry',
+                      childDocId: update.childDocId || undefined,
+                      timestamp: Date.now(),
+                    });
+                  } else {
+                    navigation.navigate('KidsMinistry', {
+                      initialCategory: 'consent',
+                      childDocId: update.childDocId || undefined,
+                    });
+                  }
+                } else if (update.type === 'matrimony_profile_admin' || update.type === 'matrimony_report_admin') {
+                  navigation.navigate('AdminRoot', {
+                    targetTab: 'Rhema Matrimony',
+                    timestamp: Date.now(),
+                  });
                 } else if (
                   update.type === 'kids_check_in' ||
                   update.type === 'kids_check_out' ||
@@ -1643,6 +1760,44 @@ export default function UpdatesScreen({ navigation, route }: any) {
                 </View>
                 <Text style={[styles.updateTitle, isDark && { color: colors.text }]}>{update.title}</Text>
                 <Text style={[styles.updateContent, isDark && { color: colors.textSecondary }]} numberOfLines={2}>{update.content}</Text>
+                {update.type === 'youtube_live' && (
+                  <TouchableOpacity
+                    style={{
+                      marginTop: 10,
+                      alignSelf: 'flex-start',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      backgroundColor: '#DC2626',
+                      paddingHorizontal: 14,
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                      gap: 6,
+                    }}
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      const rawUrl =
+                        update?.url ||
+                        activeChurch?.socialLinks?.youtube ||
+                        'https://www.youtube.com/@RhemaGlobalMinistries/live';
+                      let targetUrl = rawUrl;
+                      if (rawUrl.includes('@') && !rawUrl.includes('/live') && !rawUrl.includes('/streams')) {
+                        const base = rawUrl.split('?')[0];
+                        targetUrl = base.endsWith('/') ? `${base}live` : `${base}/live`;
+                      }
+                      navigation.navigate('YouTubeLive', {
+                        url: targetUrl,
+                        videoId: update?.videoId,
+                        title: update?.title,
+                        churchId: update?.churchId || activeChurch?.id || 'rhema',
+                      });
+                    }}
+                  >
+                    <Tv size={14} color="#FFFFFF" strokeWidth={2.4} />
+                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+                      Join Live
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </TouchableOpacity>
           </SwipeableRow>
@@ -1668,7 +1823,7 @@ export default function UpdatesScreen({ navigation, route }: any) {
               isDark && { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
               selectedUpdate?.type === 'birthday' && styles.modalCardBirthday,
               selectedUpdate?.type === 'anniversary' && styles.modalCardAnniversary,
-              selectedUpdate?.type === 'celebration' && styles.modalCardCelebration,
+              (selectedUpdate?.type === 'celebration' || selectedUpdate?.type === 'baptism_anniversary') && styles.modalCardCelebration,
               (selectedUpdate?.type === 'emergency' || selectedUpdate?.title?.includes('🚨')) && styles.modalCardEmergency
             ]}
           >
@@ -1678,14 +1833,21 @@ export default function UpdatesScreen({ navigation, route }: any) {
                 styles.modalCloseBtn,
                 isDark &&
                 selectedUpdate?.type !== 'birthday' &&
-                selectedUpdate?.type !== 'anniversary' && { backgroundColor: colors.background },
-                (selectedUpdate?.type === 'birthday' || selectedUpdate?.type === 'anniversary') && styles.modalCloseBtnGold
+                selectedUpdate?.type !== 'anniversary' &&
+                selectedUpdate?.type !== 'celebration' &&
+                selectedUpdate?.type !== 'baptism_anniversary' && { backgroundColor: colors.background },
+                (selectedUpdate?.type === 'birthday' ||
+                  selectedUpdate?.type === 'anniversary' ||
+                  selectedUpdate?.type === 'celebration' ||
+                  selectedUpdate?.type === 'baptism_anniversary') && styles.modalCloseBtnGold
               ]}
               onPress={() => setSelectedUpdate(null)}
             >
               <X size={20} color={
                 selectedUpdate?.type === 'birthday' ? '#b45309' :
-                  selectedUpdate?.type === 'anniversary' ? '#be185d' : (isDark ? colors.textSecondary : '#475569')
+                  selectedUpdate?.type === 'anniversary' ? '#be185d' :
+                    (selectedUpdate?.type === 'celebration' || selectedUpdate?.type === 'baptism_anniversary') ? '#1d4ed8' :
+                      (isDark ? colors.textSecondary : '#475569')
               } />
             </TouchableOpacity>
 
@@ -1695,22 +1857,28 @@ export default function UpdatesScreen({ navigation, route }: any) {
               <View style={styles.celebrationContainer}>
                 <View style={styles.balloonRow}>
                   <Text style={styles.emojiDecor}>🎈</Text>
-                  <Text style={[styles.emojiDecor, { fontSize: 44, marginTop: -15 }]}>🎂</Text>
+                  <Text style={[styles.emojiDecor, { fontSize: 44, marginTop: -12 }]}>🎂</Text>
                   <Text style={styles.emojiDecor}>🎈</Text>
                 </View>
-                <Sparkles size={32} color="#f59e0b" style={styles.sparkleIcon} />
                 <Text style={styles.celebrationTitleEn}>{t('updates.birthdayGreeting')}</Text>
                 <Text style={styles.celebrationTitleTe}>{t('updates.birthdaySubGreeting')}</Text>
                 <View style={styles.dividerGold} />
 
-                <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+                <ScrollView
+                  style={styles.modalScroll}
+                  contentContainerStyle={styles.modalScrollContent}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {selectedUpdate?.imageUrl && (
+                    <Image source={{ uri: selectedUpdate.imageUrl }} style={styles.modalImage} resizeMode="contain" />
+                  )}
                   <Text style={styles.celebrationGreeting}>
                     {selectedUpdate?.content}
                   </Text>
                 </ScrollView>
 
                 <View style={styles.celebrationFooter}>
-                  <Gift size={24} color="#b45309" />
+                  <Gift size={22} color="#b45309" />
                   <Text style={styles.footerBlessing}>{t('updates.birthdayBlessing')}</Text>
                 </View>
               </View>
@@ -1719,40 +1887,49 @@ export default function UpdatesScreen({ navigation, route }: any) {
               <View style={styles.celebrationContainer}>
                 <View style={styles.balloonRow}>
                   <Text style={styles.emojiDecor}>💖</Text>
-                  <Text style={[styles.emojiDecor, { fontSize: 44, marginTop: -15 }]}>💐</Text>
+                  <Text style={[styles.emojiDecor, { fontSize: 44, marginTop: -12 }]}>💐</Text>
                   <Text style={styles.emojiDecor}>💖</Text>
                 </View>
-                <Sparkles size={32} color="#be185d" style={styles.sparkleIcon} />
                 <Text style={[styles.celebrationTitleEn, { color: '#be185d' }]}>{t('updates.anniversaryGreeting')}</Text>
                 <Text style={[styles.celebrationTitleTe, { color: '#be185d' }]}>{t('updates.anniversarySubGreeting')}</Text>
                 <View style={styles.dividerPink} />
 
-                <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+                <ScrollView
+                  style={styles.modalScroll}
+                  contentContainerStyle={styles.modalScrollContent}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {selectedUpdate?.imageUrl && (
+                    <Image source={{ uri: selectedUpdate.imageUrl }} style={styles.modalImage} resizeMode="contain" />
+                  )}
                   <Text style={[styles.celebrationGreeting, { color: '#85144b' }]}>
                     {selectedUpdate?.content}
                   </Text>
                 </ScrollView>
 
                 <View style={styles.celebrationFooter}>
-                  <Heart size={24} color="#be185d" strokeWidth={2} />
+                  <Heart size={22} color="#be185d" strokeWidth={2} />
                   <Text style={[styles.footerBlessing, { color: '#be185d' }]}>{t('updates.anniversaryBlessing')}</Text>
                 </View>
               </View>
-            ) : selectedUpdate?.type === 'celebration' ? (
+            ) : (selectedUpdate?.type === 'celebration' || selectedUpdate?.type === 'baptism_anniversary') ? (
               // --- 🎉 BAPTISM / CELEBRATION UI ---
               <View style={styles.celebrationContainer}>
                 <View style={styles.balloonRow}>
                   <Text style={styles.emojiDecor}>🕊️</Text>
-                  <Text style={[styles.emojiDecor, { fontSize: 44, marginTop: -15 }]}>🎉</Text>
+                  <Text style={[styles.emojiDecor, { fontSize: 44, marginTop: -12 }]}>🎉</Text>
                   <Text style={styles.emojiDecor}>🕊️</Text>
                 </View>
-                <Sparkles size={32} color="#3b82f6" style={styles.sparkleIcon} />
                 <Text style={[styles.celebrationTitleEn, { color: '#3b82f6' }]}>{selectedUpdate?.title || t('updates.celebrationDefault')}</Text>
                 <View style={styles.dividerBlue} />
 
-                <ScrollView style={[styles.modalScroll, { maxHeight: 400 }]} showsVerticalScrollIndicator={false}>
+                <ScrollView
+                  style={styles.modalScroll}
+                  contentContainerStyle={styles.modalScrollContent}
+                  showsVerticalScrollIndicator={false}
+                >
                   {selectedUpdate?.imageUrl && (
-                    <Image source={{ uri: selectedUpdate.imageUrl }} style={styles.modalImage} resizeMode="cover" />
+                    <Image source={{ uri: selectedUpdate.imageUrl }} style={styles.modalImage} resizeMode="contain" />
                   )}
                   <Text style={[styles.celebrationGreeting, { color: '#1e3a8a' }]}>
                     {selectedUpdate?.content}
@@ -1760,6 +1937,7 @@ export default function UpdatesScreen({ navigation, route }: any) {
                 </ScrollView>
 
                 <View style={[styles.celebrationFooter, { borderTopColor: '#3b82f6' }]}>
+                  <Droplets size={22} color="#1d4ed8" />
                   <Text style={[styles.footerBlessing, { color: '#1e3a8a' }]}>{t('updates.baptismBlessing')}</Text>
                 </View>
               </View>
@@ -2748,13 +2926,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     borderRadius: 24,
     width: '100%',
-    maxHeight: '80%',
-    padding: 24,
+    maxHeight: '85%',
+    padding: 20,
     elevation: 20,
     shadowColor: '#000',
     shadowOpacity: 0.25,
     shadowRadius: 15,
-    position: 'relative'
+    position: 'relative',
+    overflow: 'hidden'
   },
   modalCardBirthday: {
     backgroundColor: '#fffdf5',
@@ -2793,7 +2972,10 @@ const styles = StyleSheet.create({
   // Birthday & Anniversary Styles
   celebrationContainer: {
     alignItems: 'center',
-    paddingTop: 10
+    paddingTop: 8,
+    maxHeight: '100%',
+    flexShrink: 1,
+    width: '100%'
   },
   balloonRow: {
     flexDirection: 'row',
@@ -2803,9 +2985,6 @@ const styles = StyleSheet.create({
   },
   emojiDecor: {
     fontSize: 32,
-  },
-  sparkleIcon: {
-    marginBottom: 8
   },
   celebrationTitleEn: {
     fontSize: 20,
@@ -2826,51 +3005,55 @@ const styles = StyleSheet.create({
     height: 2,
     backgroundColor: '#f59e0b',
     width: 80,
-    marginVertical: 16,
+    marginVertical: 12,
     borderRadius: 1
   },
   dividerPink: {
     height: 2,
     backgroundColor: '#fda4af',
     width: 80,
-    marginVertical: 16,
+    marginVertical: 12,
     borderRadius: 1
   },
   dividerBlue: {
     height: 2,
     backgroundColor: '#3b82f6',
     width: 80,
-    marginVertical: 16,
+    marginVertical: 12,
     borderRadius: 1
   },
   modalScroll: {
     width: '100%',
-    maxHeight: 400,
-    marginVertical: 10
+    flexGrow: 0,
+    flexShrink: 1,
+    marginVertical: 6
+  },
+  modalScrollContent: {
+    alignItems: 'center',
+    paddingBottom: 6
   },
   modalImage: {
     width: '100%',
-    height: 220,
+    height: 250,
     borderRadius: 12,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0'
+    marginBottom: 14
   },
   celebrationGreeting: {
     fontSize: 14,
     color: '#78350f',
     textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: 22,
     fontWeight: '600',
     paddingHorizontal: 8
   },
   celebrationFooter: {
-    marginTop: 20,
+    marginTop: 10,
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     borderTopWidth: 0.5,
     borderTopColor: '#f59e0b',
-    paddingTop: 16,
+    paddingTop: 12,
+    paddingBottom: 2,
     width: '100%'
   },
   footerBlessing: {

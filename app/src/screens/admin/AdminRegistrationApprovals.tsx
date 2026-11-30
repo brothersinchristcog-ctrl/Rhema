@@ -41,6 +41,16 @@ import { useAuth } from '../../context/AuthContext';
 import { useChurch } from '../../context/ChurchContext';
 import { RHEMA_CHURCH_ID } from '../../constants/ChurchConfig';
 import { useAdminTheme } from '../../utils/adminThemeHelper';
+import {
+  isEmptyGhostRegistrationRequest,
+  resolveRegistrationDisplayStatus,
+} from '../../utils/registrationRequestHelper';
+import {
+  makeScopedCacheKey,
+  getInstantMemory,
+  readInstantCache,
+  writeInstantCache,
+} from '../../utils/instantCache';
 
 const { width } = Dimensions.get('window');
 
@@ -67,9 +77,18 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
     barStyle,
   } = useAdminTheme();
 
+  const approvalsCacheKey = useMemo(
+    () => makeScopedCacheKey('admin_registration_approvals_v1', churchId, 'admin'),
+    [churchId]
+  );
+  const initialApprovalsCache = useMemo(
+    () => getInstantMemory<RegistrationRequest[]>(approvalsCacheKey),
+    [approvalsCacheKey]
+  );
+
   const [activeTab, setActiveTab] = useState<'pending' | 'approved' | 'rejected'>('pending');
-  const [requests, setRequests] = useState<RegistrationRequest[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [requests, setRequests] = useState<RegistrationRequest[]>(initialApprovalsCache || []);
+  const [loading, setLoading] = useState(!initialApprovalsCache);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -96,37 +115,54 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
     setRefreshing(false);
   };
 
-  // Live real-time listener for requests + initial fetch fallback
+  // Live real-time listener with instant cache hydration (eliminates duplicate initial fetch)
   useEffect(() => {
-    setLoading(true);
-    fetchRequests().finally(() => setLoading(false));
+    let active = true;
+    const mem = getInstantMemory<RegistrationRequest[]>(approvalsCacheKey);
+    if (mem) {
+      setRequests(mem);
+      setLoading(false);
+    } else {
+      readInstantCache<RegistrationRequest[]>(approvalsCacheKey).then((cached) => {
+        if (!active || !cached?.data) return;
+        setRequests(cached.data);
+        setLoading(false);
+      });
+    }
 
     const unsubscribe = FirestoreService.subscribeToRegistrationRequests(
       churchId,
       'all',
       (data) => {
+        if (!active) return;
         setRequests(data);
+        writeInstantCache(approvalsCacheKey, data).catch(() => { });
         setLoading(false);
       }
     );
 
     return () => {
+      active = false;
       if (unsubscribe) unsubscribe();
     };
-  }, [churchId]);
+  }, [churchId, approvalsCacheKey]);
 
-  // Tab counts: strictly divided into Pending, Approved, and Rejected lists
-  const pendingRequests = useMemo(
-    () => requests.filter((r) => !r.status || r.status === 'pending'),
+  // Filter out empty token-only ghost stubs and split strictly into Pending, Approved, Rejected
+  const validRequests = useMemo(
+    () => requests.filter((r) => !isEmptyGhostRegistrationRequest(r)),
     [requests]
+  );
+  const pendingRequests = useMemo(
+    () => validRequests.filter((r) => resolveRegistrationDisplayStatus(r.status) === 'pending'),
+    [validRequests]
   );
   const approvedRequests = useMemo(
-    () => requests.filter((r) => r.status === 'approved'),
-    [requests]
+    () => validRequests.filter((r) => resolveRegistrationDisplayStatus(r.status) === 'approved'),
+    [validRequests]
   );
   const rejectedRequests = useMemo(
-    () => requests.filter((r) => r.status === 'rejected'),
-    [requests]
+    () => validRequests.filter((r) => resolveRegistrationDisplayStatus(r.status) === 'rejected'),
+    [validRequests]
   );
 
   // Filtered requests based on active tab & search query
@@ -154,7 +190,7 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
 
   // Handle Approve
   const handleApprove = (req: RegistrationRequest) => {
-    const name = req.fullName || `${req.firstName || ''} ${req.lastName || ''}`.trim();
+    const name = (req.fullName || `${req.firstName || ''} ${req.lastName || ''}`).trim() || req.phone || 'this applicant';
     Alert.alert(
       'Approve Registration',
       `Are you sure you want to approve ${name} as an official member of ${activeChurch?.name || 'Rhema Church'}?`,
@@ -177,11 +213,11 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
                   prev.map((r) =>
                     r.id === req.id
                       ? {
-                          ...r,
-                          status: 'approved',
-                          reviewedAt: new Date().toISOString(),
-                          reviewedByName: member?.name || member?.firstName || 'Admin',
-                        }
+                        ...r,
+                        status: 'approved',
+                        reviewedAt: new Date().toISOString(),
+                        reviewedByName: member?.name || member?.firstName || 'Admin',
+                      }
                       : r
                   )
                 );
@@ -264,12 +300,12 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
           prev.map((r) =>
             r.id === targetRequest.id
               ? {
-                  ...r,
-                  status: 'rejected',
-                  rejectionReason: reasonToSave,
-                  reviewedAt: new Date().toISOString(),
-                  reviewedByName: member?.name || member?.firstName || 'Admin',
-                }
+                ...r,
+                status: 'rejected',
+                rejectionReason: reasonToSave,
+                reviewedAt: new Date().toISOString(),
+                reviewedByName: member?.name || member?.firstName || 'Admin',
+              }
               : r
           )
         );
@@ -295,7 +331,7 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
 
   // Reconsider & Approve from Rejections tab
   const handleReconsider = (req: RegistrationRequest) => {
-    const name = req.fullName || `${req.firstName || ''} ${req.lastName || ''}`.trim();
+    const name = (req.fullName || `${req.firstName || ''} ${req.lastName || ''}`).trim() || req.phone || 'this applicant';
     Alert.alert(
       'Reconsider & Approve',
       `Overturn previous rejection and approve ${name} as a member?`,
@@ -343,19 +379,21 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
 
   const renderCard = ({ item }: { item: RegistrationRequest }) => {
     const name = (item.fullName || `${item.firstName || ''} ${item.lastName || ''}`).trim();
-    const isPending = item.status === 'pending';
-    const isApproved = item.status === 'approved';
-    const isRejected = item.status === 'rejected';
+    const displayName = name || item.phone || 'Applicant';
+    const resolvedStatus = resolveRegistrationDisplayStatus(item.status);
+    const isPending = resolvedStatus === 'pending';
+    const isApproved = resolvedStatus === 'approved';
+    const isRejected = resolvedStatus === 'rejected';
     const isBusy = actionLoadingId === item.id;
 
     const formattedDate = item.createdAt
       ? new Date(item.createdAt).toLocaleDateString('en-IN', {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
       : '—';
 
     return (
@@ -363,10 +401,10 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
         {/* Card Header */}
         <View style={styles.cardHeaderRow}>
           <View style={[styles.avatar, { backgroundColor: isDark ? '#374151' : '#1A2D5A' }]}>
-            <Text style={styles.avatarTxt}>{(name[0] || 'U').toUpperCase()}</Text>
+            <Text style={styles.avatarTxt}>{(displayName[0] || 'A').toUpperCase()}</Text>
           </View>
           <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={[styles.cardName, { color: primaryText }]}>{name}</Text>
+            <Text style={[styles.cardName, { color: primaryText }]}>{displayName}</Text>
             <View style={styles.cardMetaRow}>
               <Clock size={12} color={secondaryText} />
               <Text style={[styles.cardMetaTxt, { color: secondaryText }]}>Submitted: {formattedDate}</Text>
@@ -391,8 +429,8 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
           )}
         </View>
 
-        {/* Rejection Note if already rejected */}
-        {!isPending && item.rejectionReason && (
+        {/* Rejection Note if rejected */}
+        {isRejected && item.rejectionReason && (
           <View style={styles.rejectedBanner}>
             <AlertCircle size={15} color="#DC2626" style={{ marginTop: 2 }} />
             <View style={{ flex: 1 }}>
@@ -411,7 +449,7 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
         <View style={[styles.detailsGrid, { backgroundColor: isDark ? '#1F2937' : '#F8FAFC', borderColor }]}>
           {/* Applicant Name */}
           <View style={styles.detailItem}>
-            <User size={14} color="#1A2D5A" />
+            <User size={14} color={isDark ? '#93C5FD' : '#1A2D5A'} />
             <Text style={[styles.detailLabel, { color: secondaryText }]}>Applicant Name:</Text>
             <Text style={[styles.detailVal, { color: primaryText }]} numberOfLines={1}>
               {name || '—'}
@@ -637,13 +675,13 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
                 styles.roundBadge,
                 activeTab === 'pending'
                   ? {
-                      backgroundColor: '#262626',
-                      borderColor: '#262626',
-                    }
+                    backgroundColor: '#262626',
+                    borderColor: '#262626',
+                  }
                   : {
-                      backgroundColor: isDark ? '#1F2937' : '#F1F5F9',
-                      borderColor: isDark ? '#374151' : '#E2E8F0',
-                    },
+                    backgroundColor: isDark ? '#1F2937' : '#F1F5F9',
+                    borderColor: isDark ? '#374151' : '#E2E8F0',
+                  },
               ]}
               onPress={() => setActiveTab('pending')}
               activeOpacity={0.8}
@@ -654,8 +692,8 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
                   activeTab === 'pending'
                     ? '#FFFFFF'
                     : isDark
-                    ? '#E5E7EB'
-                    : '#374151'
+                      ? '#E5E7EB'
+                      : '#374151'
                 }
               />
               <Text
@@ -666,8 +704,8 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
                       activeTab === 'pending'
                         ? '#FFFFFF'
                         : isDark
-                        ? '#E5E7EB'
-                        : '#374151',
+                          ? '#E5E7EB'
+                          : '#374151',
                   },
                 ]}
               >
@@ -681,13 +719,13 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
                 styles.roundBadge,
                 activeTab === 'approved'
                   ? {
-                      backgroundColor: '#059669',
-                      borderColor: '#059669',
-                    }
+                    backgroundColor: '#059669',
+                    borderColor: '#059669',
+                  }
                   : {
-                      backgroundColor: isDark ? 'rgba(5, 150, 105, 0.15)' : '#ECFDF5',
-                      borderColor: isDark ? 'rgba(5, 150, 105, 0.3)' : '#A7F3D0',
-                    },
+                    backgroundColor: isDark ? 'rgba(5, 150, 105, 0.15)' : '#ECFDF5',
+                    borderColor: isDark ? 'rgba(5, 150, 105, 0.3)' : '#A7F3D0',
+                  },
               ]}
               onPress={() => setActiveTab('approved')}
               activeOpacity={0.8}
@@ -714,13 +752,13 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
                 styles.roundBadge,
                 activeTab === 'rejected'
                   ? {
-                      backgroundColor: '#DC2626',
-                      borderColor: '#DC2626',
-                    }
+                    backgroundColor: '#DC2626',
+                    borderColor: '#DC2626',
+                  }
                   : {
-                      backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2',
-                      borderColor: isDark ? 'rgba(220, 38, 38, 0.3)' : '#FECACA',
-                    },
+                    backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2',
+                    borderColor: isDark ? 'rgba(220, 38, 38, 0.3)' : '#FECACA',
+                  },
               ]}
               onPress={() => setActiveTab('rejected')}
               activeOpacity={0.8}
@@ -773,15 +811,15 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
               {activeTab === 'pending'
                 ? 'No Pending Approvals'
                 : activeTab === 'approved'
-                ? 'No Approved Registrations'
-                : 'No Rejected Registrations'}
+                  ? 'No Approved Registrations'
+                  : 'No Rejected Registrations'}
             </Text>
             <Text style={[styles.emptySub, { color: secondaryText }]}>
               {activeTab === 'pending'
                 ? 'All new member registration requests have been reviewed!'
                 : activeTab === 'approved'
-                ? 'No approved registration requests in the record.'
-                : 'No registration requests have been rejected.'}
+                  ? 'No approved registration requests in the record.'
+                  : 'No registration requests have been rejected.'}
             </Text>
           </View>
         ) : (
@@ -865,8 +903,8 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
                                 ? '#7F1D1D'
                                 : '#FEE2E2'
                               : isDark
-                              ? '#374151'
-                              : '#F1F5F9',
+                                ? '#374151'
+                                : '#F1F5F9',
                           borderColor: rejectionReason === chip ? '#EF4444' : 'transparent',
                         },
                       ]}
@@ -951,23 +989,24 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   tabScrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
     alignItems: 'center',
+    minWidth: '100%',
   },
   roundBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
     borderRadius: 9999,
     borderWidth: 1.5,
-    gap: 7,
+    gap: 5,
   },
   roundBadgeTxt: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   searchBar: {

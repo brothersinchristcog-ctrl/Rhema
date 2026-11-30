@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { InteractionManager } from 'react-native';
 import auth, { FirebaseAuthTypes } from '@react-native-firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -7,6 +7,9 @@ import firestore from '@react-native-firebase/firestore';
 
 import FirestoreService, { AppMember } from '../services/FirestoreService';
 import { RHEMA_CHURCH_ID } from '../constants/ChurchConfig';
+import { AdminModuleKey, canAdminAccessModule } from '../constants/AdminModules';
+import AdminPermissionService, { LiveAdminPermissionState } from '../services/AdminPermissionService';
+import { isSuperAdminMember } from '../utils/roleUtils';
 
 interface AuthContextType {
   user: FirebaseAuthTypes.User | null;
@@ -18,6 +21,11 @@ interface AuthContextType {
   viewMode: 'admin' | 'member';
   setViewMode: (mode: 'admin' | 'member') => void;
   isPlatformSuperAdmin: boolean;
+  isSuperAdminUser: boolean;
+  adminPermissions: Record<string, boolean> | null;
+  hasExplicitAdminPermissionDoc: boolean;
+  defaultAdminTemplateConfigured: boolean;
+  canAccessAdminModule: (key: AdminModuleKey | null | undefined, hasCareCellAccess?: boolean) => boolean;
   refreshSuperAdminStatus: () => Promise<boolean>;
   isPendingApproval: boolean;
   isRejected: boolean;
@@ -30,12 +38,21 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const EMPTY_ADMIN_PERM_STATE: LiveAdminPermissionState = {
+  modules: null,
+  hasExplicitPermissionDoc: false,
+  defaultTemplateConfigured: false,
+  updatedAtMs: null,
+  updatedByName: '',
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<FirebaseAuthTypes.User | null>(null);
   const [member, setMember] = useState<AppMember | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'admin' | 'member'>('member');
   const [isPlatformSuperAdmin, setIsPlatformSuperAdmin] = useState(false);
+  const [adminPermState, setAdminPermState] = useState<LiveAdminPermissionState>(EMPTY_ADMIN_PERM_STATE);
   const [isPendingApproval, setIsPendingApproval] = useState(false);
   const [isRejected, setIsRejected] = useState(false);
   const [registrationRequest, setRegistrationRequest] = useState<any | null>(null);
@@ -54,12 +71,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!targetUid) return false;
 
     try {
-      // 1. Check root platform_admins collection
-      const adminDoc = await firestore()
-        .collection('platform_admins')
-        .doc(targetUid)
-        .get()
-        .catch(() => null);
+      // Check root platform_admins and member doc concurrently to avoid sequential roundtrips on 1st launch
+      const [adminDoc, memberDoc] = await Promise.all([
+        firestore()
+          .collection('platform_admins')
+          .doc(targetUid)
+          .get()
+          .catch(() => null),
+        firestore()
+          .collection('Rhema Church')
+          .doc(RHEMA_CHURCH_ID)
+          .collection('members')
+          .doc(targetUid)
+          .get()
+          .catch(() => null),
+      ]);
+
       if (adminDoc && adminDoc.exists) {
         const d = adminDoc.data();
         if (
@@ -72,14 +99,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // 6. Member document check in Rhema Church
-      const memberDoc = await firestore()
-        .collection('Rhema Church')
-        .doc(RHEMA_CHURCH_ID)
-        .collection('members')
-        .doc(targetUid)
-        .get()
-        .catch(() => null);
       if (memberDoc && memberDoc.exists) {
         const d = memberDoc.data();
         if (
@@ -309,9 +328,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               );
 
             let globalUser = globalUserResult;
+            let checkedPhoneAlready = false;
 
             if (!globalUser && userState.phoneNumber) {
               console.log('🔄 [Auth] Looking up member by phone...', userState.phoneNumber);
+              checkedPhoneAlready = true;
               const fallback = await FirestoreService.checkContactExists(userState.phoneNumber);
               if (fallback?.exists && fallback?.member) {
                 const targetChurch = fallback.member.churchId || RHEMA_CHURCH_ID;
@@ -326,8 +347,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             const targetChurchId = globalUser?.primaryChurchId || RHEMA_CHURCH_ID;
 
-            // Fetch nested member profile
-            let memberProfile = await FirestoreService.getMemberProfile(targetChurchId, userState.uid);
+            // Reuse globalUser when it was already loaded from the same primary church and has valid identity fields
+            const globalHasIdentity = Boolean(
+              globalUser &&
+              globalUser.primaryChurchId === targetChurchId &&
+              ((globalUser as any).firstName || (globalUser as any).name || (globalUser as any).status === 'Active')
+            );
+            let memberProfile: AppMember | null = globalHasIdentity
+              ? ({ ...(globalUser as any), id: userState.uid } as AppMember)
+              : await FirestoreService.getMemberProfile(targetChurchId, userState.uid);
 
             const searchPhone = userState.phoneNumber || globalUser?.phone || memberProfile?.phone || cachedMemberObj?.phone;
             const needsContactMerge =
@@ -345,7 +373,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   globalUser = { ...(globalUser || {}), ...synced } as any;
                 }
 
-                if (!memberProfile || memberProfile.isGuest === true) {
+                if ((!memberProfile || memberProfile.isGuest === true) && !(checkedPhoneAlready && searchPhone === userState.phoneNumber)) {
                   const contactCheck = await FirestoreService.checkContactExists(searchPhone);
                   if (contactCheck?.exists && contactCheck.member) {
                     if (contactCheck.member.id !== userState.uid) {
@@ -466,26 +494,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // Immediately unblock app loading once member state is set
             setLoading(false);
 
-            // FCM Setup in background - ONLY for approved active members (never block startup)
-            (async () => {
-              try {
-                const NotificationService = require('../services/NotificationService').default;
-                await NotificationService.setupCategoriesAndChannels().catch(() => {});
-                await NotificationService.requestUserPermission().catch(() => {});
-                const token = await messaging().getToken().catch(() => null);
-                if (token) {
-                  await NotificationService.saveTokenToFirestore(token);
-                }
-                await NotificationService.subscribeToChurchTopic(targetChurchId);
+            // Defer FCM token registration slightly so startup navigation and Home data are never contended
+            InteractionManager.runAfterInteractions(() => {
+              setTimeout(async () => {
+                try {
+                  const NotificationService = require('../services/NotificationService').default;
+                  const token = await messaging().getToken().catch(() => null);
+                  if (token) {
+                    await NotificationService.saveTokenToFirestore(token);
+                  }
 
-                messaging().onTokenRefresh(async (newToken) => {
-                  await NotificationService.saveTokenToFirestore(newToken);
-                  await NotificationService.subscribeToChurchTopic(targetChurchId);
-                });
-              } catch (err) {
-                console.log('❌ [FCM] Error setting up notifications:', err);
-              }
-            })();
+                  messaging().onTokenRefresh(async (newToken) => {
+                    await NotificationService.saveTokenToFirestore(newToken);
+                    await NotificationService.subscribeToChurchTopic(targetChurchId);
+                  });
+                } catch (err) {
+                  console.log('❌ [FCM] Error setting up notifications:', err);
+                }
+              }, 1200);
+            });
 
             // Real-time listener on member profile (updates role/profile changes live, NEVER auto-logs out)
             if (memberListenerRef.current) memberListenerRef.current();
@@ -577,7 +604,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             console.warn('⚠️ [Auth] E2EE init warning:', err);
           });
         });
-      }, 3500);
+      }, 800);
       return () => {
         cancelled = true;
         clearTimeout(timer);
@@ -587,7 +614,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { roomKeyManager } = require('../services/roomKeyManager');
     const { e2eeService } = require('../services/e2eeService');
     roomKeyManager.clearCache();
-    e2eeService.clearSessionMemory();
+    e2eeService.clearSessionMemory(true);
   }, [loading, user?.uid, user?.isAnonymous]);
 
   const signInAnonymously = async () => {
@@ -632,6 +659,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setMember(null);
       setIsPlatformSuperAdmin(false);
+      setAdminPermState(EMPTY_ADMIN_PERM_STATE);
+      AdminPermissionService.clearCache();
       setIsPendingApproval(false);
       setIsRejected(false);
       setRegistrationRequest(null);
@@ -716,6 +745,72 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRegistrationRequest(req);
   };
 
+  const roleUpper = String(member?.userType || (member as any)?.role || '').toUpperCase();
+  const isSuperAdminUser = isSuperAdminMember(member, isPlatformSuperAdmin);
+  const isAdminUser = Boolean(
+    isSuperAdminUser ||
+    (member as any)?.isAdmin === true ||
+    roleUpper.includes('ADMIN') ||
+    roleUpper.includes('PASTOR') ||
+    roleUpper.includes('SUPER')
+  );
+  const activePermChurchId = member?.churchId || (member as any)?.primaryChurchId || RHEMA_CHURCH_ID;
+
+  useEffect(() => {
+    if (!user?.uid || user.isAnonymous || !isAdminUser) {
+      setAdminPermState(EMPTY_ADMIN_PERM_STATE);
+      return;
+    }
+    const unsub = AdminPermissionService.subscribeToMyAdminPermissions(
+      activePermChurchId,
+      user.uid,
+      (nextState) => {
+        setAdminPermState(nextState);
+      }
+    );
+    return () => {
+      unsub();
+    };
+  }, [user?.uid, user?.isAnonymous, isAdminUser, activePermChurchId]);
+
+  useEffect(() => {
+    AdminPermissionService.setCurrentAuthAccessSnapshot({
+      uid: user?.uid || null,
+      isAdmin: isAdminUser,
+      isSuperAdmin: isSuperAdminUser,
+      modules: adminPermState.modules,
+      hasExplicitPermissionDoc: adminPermState.hasExplicitPermissionDoc,
+      defaultTemplateConfigured: adminPermState.defaultTemplateConfigured,
+    });
+  }, [
+    user?.uid,
+    isAdminUser,
+    isSuperAdminUser,
+    adminPermState.modules,
+    adminPermState.hasExplicitPermissionDoc,
+    adminPermState.defaultTemplateConfigured,
+  ]);
+
+  const canAccessAdminModule = useCallback(
+    (key: AdminModuleKey | null | undefined, hasCareCellAccess = false) =>
+      canAdminAccessModule({
+        moduleKey: key,
+        isSuperAdmin: isSuperAdminUser,
+        isAdmin: isAdminUser,
+        modules: adminPermState.modules,
+        hasExplicitPermissionDoc: adminPermState.hasExplicitPermissionDoc,
+        defaultTemplateConfigured: adminPermState.defaultTemplateConfigured,
+        hasCareCellAccess,
+      }),
+    [
+      isSuperAdminUser,
+      isAdminUser,
+      adminPermState.modules,
+      adminPermState.hasExplicitPermissionDoc,
+      adminPermState.defaultTemplateConfigured,
+    ]
+  );
+
   return (
     <AuthContext.Provider value={{ 
       user, 
@@ -727,6 +822,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       viewMode, 
       setViewMode, 
       isPlatformSuperAdmin, 
+      isSuperAdminUser,
+      adminPermissions: adminPermState.modules,
+      hasExplicitAdminPermissionDoc: adminPermState.hasExplicitPermissionDoc,
+      defaultAdminTemplateConfigured: adminPermState.defaultTemplateConfigured,
+      canAccessAdminModule,
       refreshSuperAdminStatus,
       isPendingApproval,
       isRejected,

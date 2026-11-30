@@ -2,6 +2,13 @@ import { Platform, PermissionsAndroid, Linking, Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { messaging, firestore, auth } from './firebaseConfig';
+import {
+  getModuleKeyForAdminNotificationType,
+  getModuleKeyForAdminTab,
+  getRequiredAdminModuleForNotification,
+  isAdminOnlyNotification,
+} from '../constants/AdminModules';
+import AdminPermissionService from './AdminPermissionService';
 
 const LAST_LIVE_NOTIF_STORAGE_KEY = '@last_yt_live_notif';
 const LIVE_NOTIF_SAME_VIDEO_COOLDOWN_MS = 4 * 60 * 60 * 1000;
@@ -11,6 +18,7 @@ class NotificationService {
   private notificationHandlerConfigured = false;
   private lastLiveNotifKey = '';
   private lastLiveNotifAt = 0;
+  private pendingLiveDedupKeys = new Set<string>();
   private recentSystemNotifs = new Map<string, number>();
 
   messaging() {
@@ -94,7 +102,7 @@ class NotificationService {
       try {
         const authUidSnap = await membersCol.where('authUid', '==', user.uid).get();
         authUidSnap.forEach((d: any) => matchedMemberRefs.set(d.ref.path, d.ref));
-      } catch (_) {}
+      } catch (_) { }
 
       const rawPhone = String(user.phoneNumber || globalUser?.phone || '').trim();
       const digits10 = rawPhone.replace(/\D/g, '').slice(-10);
@@ -112,11 +120,11 @@ class NotificationService {
             if (pDocExists) {
               matchedMemberRefs.set(pDocRef.path, pDocRef);
             }
-          } catch (_) {}
+          } catch (_) { }
           try {
             const pQuerySnap = await membersCol.where('phone', '==', pVal).get();
             pQuerySnap.forEach((d: any) => matchedMemberRefs.set(d.ref.path, d.ref));
-          } catch (_) {}
+          } catch (_) { }
         }
       }
 
@@ -183,7 +191,7 @@ class NotificationService {
       await Notifications.setNotificationCategoryAsync('youtube_live', [
         {
           identifier: 'join_live_now',
-          buttonTitle: '📺 Join Live Now',
+          buttonTitle: '📺 Join Live',
           options: {
             opensAppToForeground: true,
           },
@@ -193,36 +201,42 @@ class NotificationService {
       await Notifications.setNotificationCategoryAsync('youtube_live_category', [
         {
           identifier: 'join_live_now',
-          buttonTitle: '📺 Join Live Now',
+          buttonTitle: '📺 Join Live',
           options: {
             opensAppToForeground: true,
           },
         },
       ]);
-      console.log('✅ [NotificationService] Registered YouTube Live category with "📺 Join Live Now" action button');
+      console.log('✅ [NotificationService] Registered YouTube Live category with "📺 Join Live" action button');
     } catch (e) {
       console.warn('⚠️ [NotificationService] setupCategoriesAndChannels notice:', e);
     }
   }
 
   async displayLiveNotification(data: any, title?: string, body?: string): Promise<boolean> {
+    const liveUrl = (data && data.url) || '';
+    const videoId = (data && data.videoId) || '';
+    const churchId = (data && data.churchId) || 'rhema';
+    const dedupKey = videoId || liveUrl || 'active';
+
+    // Guard synchronously before any `await` so concurrent multicast + topic pushes never race
+    if (this.pendingLiveDedupKeys.has(dedupKey)) {
+      console.log('ℹ️ [NotificationService] Suppressed concurrent YouTube Live notification:', dedupKey);
+      return false;
+    }
+
+    const cooldownMs = videoId ? LIVE_NOTIF_SAME_VIDEO_COOLDOWN_MS : LIVE_NOTIF_FALLBACK_COOLDOWN_MS;
+    const now = Date.now();
+    if (this.lastLiveNotifKey === dedupKey && now - this.lastLiveNotifAt < cooldownMs) {
+      console.log('ℹ️ [NotificationService] Suppressed duplicate YouTube Live notification (in-memory):', dedupKey);
+      return false;
+    }
+
+    this.pendingLiveDedupKeys.add(dedupKey);
     try {
       await this.setupCategoriesAndChannels();
       const pushTitle = title || data?.pushTitle || data?.title || '🔴 We Are LIVE Now!';
       const pushBody = body || data?.pushBody || data?.body || "Join us for a time of worship, prayer and God's Word. Our live service is now streaming on YouTube. Be blessed!";
-
-      const liveUrl = (data && data.url) || '';
-      const videoId = (data && data.videoId) || '';
-      const churchId = (data && data.churchId) || 'rhema';
-
-      const dedupKey = videoId || liveUrl || 'active';
-      const cooldownMs = videoId ? LIVE_NOTIF_SAME_VIDEO_COOLDOWN_MS : LIVE_NOTIF_FALLBACK_COOLDOWN_MS;
-      const now = Date.now();
-
-      if (this.lastLiveNotifKey === dedupKey && now - this.lastLiveNotifAt < cooldownMs) {
-        console.log('ℹ️ [NotificationService] Suppressed duplicate YouTube Live notification (in-memory):', dedupKey);
-        return false;
-      }
 
       try {
         const storedRaw = await AsyncStorage.getItem(LAST_LIVE_NOTIF_STORAGE_KEY);
@@ -244,7 +258,7 @@ class NotificationService {
       AsyncStorage.setItem(
         LAST_LIVE_NOTIF_STORAGE_KEY,
         JSON.stringify({ key: dedupKey, timestamp: now })
-      ).catch(() => {});
+      ).catch(() => { });
 
       const identifier = videoId ? `youtube_live_${videoId}` : 'youtube_live_active';
 
@@ -267,11 +281,13 @@ class NotificationService {
         },
         trigger: Platform.OS === 'android' ? { channelId: 'church_alerts' } : null,
       });
-      console.log('✅ [NotificationService] Posted YouTube Live notification with "Join Live Now" button to device notification panel');
+      console.log('✅ [NotificationService] Posted YouTube Live notification with "Join Live" button to device notification panel');
       return true;
     } catch (err) {
       console.error('❌ [NotificationService] Failed to post live notification to panel:', err);
       return false;
+    } finally {
+      this.pendingLiveDedupKeys.delete(dedupKey);
     }
   }
 
@@ -286,21 +302,24 @@ class NotificationService {
   ): Promise<boolean> {
     try {
       const cleanTitle = (title || 'Rhema Church Update').trim();
-      const cleanBody = (body || '').trim();
+      const rawBody = (body || '').trim();
+      const cleanBody = /^e2ee:v\d+:/i.test(rawBody)
+        ? '🔒 New encrypted message'
+        : rawBody;
       if (!cleanTitle && !cleanBody) return false;
 
       const rawId = String(
         data?.meetingId ||
-          data?.postId ||
-          data?.opportunityId ||
-          data?.applicationId ||
-          data?.requestId ||
-          data?.eventId ||
-          data?.sermonId ||
-          data?.quizId ||
-          data?.referenceId ||
-          data?.id ||
-          ''
+        data?.postId ||
+        data?.opportunityId ||
+        data?.applicationId ||
+        data?.requestId ||
+        data?.eventId ||
+        data?.sermonId ||
+        data?.quizId ||
+        data?.referenceId ||
+        data?.id ||
+        ''
       )
         .replace(/^(?:meeting_sched_|meeting_live_|vol_post_|sermon_)/, '')
         .trim();
@@ -341,13 +360,61 @@ class NotificationService {
     }
   }
 
+  /**
+   * Displays a local high-priority notification on the 'church_chat' channel (used for E2EE
+   * chat messages decrypted on-device) with deduplication across foreground/background handlers.
+   */
+  async displayChatNotification(
+    title: string,
+    body: string,
+    data?: Record<string, any>
+  ): Promise<boolean> {
+    try {
+      const cleanTitle = (title || data?.roomTitle || data?.senderName || 'Rhema Chat').trim();
+      const rawBody = (body || 'New message').trim();
+      const cleanBody = /^e2ee:v\d+:/i.test(rawBody)
+        ? '🔒 New encrypted message'
+        : rawBody;
+      const roomId = String(data?.roomId || '').trim();
+      const msgId = String(data?.msgId || data?.id || '').trim();
+      const dedupKey = `chat|${roomId}|${msgId || cleanBody}`;
+      const now = Date.now();
+      const prevAt = this.recentSystemNotifs.get(dedupKey) || 0;
+      if (now - prevAt < 15000) {
+        return false;
+      }
+      this.recentSystemNotifs.set(dedupKey, now);
+
+      await this.setupCategoriesAndChannels();
+      const identifier =
+        roomId && msgId ? `rhema_chat_${roomId}_${msgId}` : `rhema_chat_${now}`;
+
+      await Notifications.scheduleNotificationAsync({
+        identifier,
+        content: {
+          title: cleanTitle,
+          body: cleanBody,
+          data: data || {},
+          sound: 'default',
+          color: '#22C55E',
+          autoDismiss: true,
+        },
+        trigger: Platform.OS === 'android' ? { channelId: 'church_chat' } : null,
+      });
+      return true;
+    } catch (err) {
+      console.warn('⚠️ [NotificationService] displayChatNotification notice:', err);
+      return false;
+    }
+  }
+
   // Handle navigation when a notification is clicked
   handleNotificationNavigation(remoteMessage: any, navigation: any) {
     if (!remoteMessage) return;
 
     // We can import the global ref to check if the navigator is fully ready
     const { navigationRef } = require('../../App');
-    
+
     // Determine which navigation object to use
     let nav = null;
     if (navigationRef.isReady()) {
@@ -367,6 +434,25 @@ class NotificationService {
     console.log('🚀 Navigating for notification type:', type);
 
     try {
+      const requiredAdminModule = isAdminOnlyNotification({ ...rawData, type })
+        ? getRequiredAdminModuleForNotification({ ...rawData, type })
+        : null;
+      if (requiredAdminModule && !AdminPermissionService.canCurrentUserAccessModuleKey(requiredAdminModule)) {
+        Alert.alert(
+          'Access Restricted',
+          'You do not have permission to open this admin module.'
+        );
+        return;
+      }
+
+      if (type === 'matrimony_profile_admin' || type === 'matrimony_report_admin') {
+        nav.navigate('AdminRoot', {
+          targetTab: 'Rhema Matrimony',
+          timestamp: Date.now(),
+        });
+        return;
+      }
+
       const moduleName = String(rawData.module || '').toLowerCase();
       if (moduleName === 'matrimony' || type.startsWith('matrimony_')) {
         console.log('💍 [NotificationService] Routing to Rhema Matrimony:', { type });
@@ -446,8 +532,8 @@ class NotificationService {
               type === 'expense_approved'
                 ? 'approved'
                 : type === 'expense_rejected'
-                ? 'rejected'
-                : 'pending',
+                  ? 'rejected'
+                  : 'pending',
             expenseId: rawData.expenseId || id,
             timestamp: Date.now(),
           });
@@ -480,13 +566,21 @@ class NotificationService {
           break;
         case 'birthday':
         case 'anniversary':
+        case 'baptism_anniversary':
         case 'celebration':
         case 'emergency':
-          nav.navigate('Updates', { highlightId: id, highlightType: type });
+          nav.navigate('Updates', {
+            highlightId: id,
+            highlightType: type === 'baptism_anniversary' ? 'celebration' : type,
+          });
           break;
         case 'baptism_request_admin':
         case 'baptism_request':
         case 'baptism': {
+          if (rawData.isCelebration === 'true' || rawData.isCelebration === true) {
+            nav.navigate('Updates', { highlightId: id, highlightType: 'celebration' });
+            break;
+          }
           const reqId = rawData.requestId || rawData.id || id;
           console.log('💧 [NotificationService] Routing to Admin Baptism tab:', { reqId });
           nav.navigate('AdminRoot', {
@@ -511,8 +605,14 @@ class NotificationService {
           nav.navigate('YouTubeLive', { url: liveUrl, videoId, title, churchId: targetChurchId });
           break;
         }
-        case 'LIVE_CELEBRATION':
-          nav.navigate('LiveCelebrationsChat', {});
+        case 'live_celebration':
+        case 'live_celebrations':
+          nav.navigate('LiveCelebrationsChat', {
+            churchId: rawData.churchId || undefined,
+            dateStr: rawData.dateStr || undefined,
+            celebrantId: rawData.celebrantId || undefined,
+            fromNotification: true,
+          });
           break;
         case 'new_church':
           nav.navigate('AdminRoot', { targetTab: 'App Admin' });
@@ -582,8 +682,8 @@ class NotificationService {
         case 'roster_assignment': {
           const initialTab =
             type === 'service_assignment' ||
-            type === 'service_responsibility_broadcast' ||
-            type === 'service_reminder'
+              type === 'service_responsibility_broadcast' ||
+              type === 'service_reminder'
               ? 'responsibilities'
               : 'roster';
           nav.navigate('MyService', {
@@ -730,6 +830,22 @@ class NotificationService {
           }
           break;
         }
+        case 'kids_safety_admin': {
+          if (AdminPermissionService.canCurrentUserAccessModuleKey('kids_ministry')) {
+            nav.navigate('AdminRoot', {
+              targetTab: 'Kids Ministry',
+              childDocId: rawData.childDocId,
+              timestamp: Date.now(),
+            });
+          } else {
+            nav.navigate('KidsMinistry', {
+              initialCategory: 'consent',
+              childDocId: rawData.childDocId,
+              timestamp: Date.now(),
+            });
+          }
+          break;
+        }
         case 'kids_check_in':
         case 'kids_check_out':
         case 'kids_absent':
@@ -745,14 +861,31 @@ class NotificationService {
           });
           break;
         }
-        case 'CHURCH_CHAT': {
-          nav.navigate('ChurchChat', {
-            roomId: rawData.roomId,
-            roomType: rawData.roomType || 'direct',
-            title: rawData.roomTitle || rawData.senderName || 'Chat',
+        case 'church_chat': {
+          const roomId = String(rawData.roomId || '').trim();
+          const roomType = rawData.roomType === 'group' ? 'group' : 'direct';
+          const resolvedTitle =
+            roomType === 'group'
+              ? rawData.roomTitle || rawData.senderName || 'Group Chat'
+              : rawData.senderName ||
+                (rawData.roomTitle && rawData.roomTitle !== 'Rhema Chat' ? rawData.roomTitle : '') ||
+                'Chat';
+          const chatParams = {
+            roomId,
+            roomType,
+            title: resolvedTitle,
             avatarUrl: rawData.avatarUrl || null,
             peerUid: rawData.peerUid || undefined,
-          });
+          };
+          if (roomId) {
+            nav.navigate('ChurchChat', {
+              ...chatParams,
+              screen: 'RhemaChatRoom',
+              params: chatParams,
+            });
+          } else {
+            nav.navigate('ChurchChat');
+          }
           break;
         }
         case 'pledge_reminder':
@@ -797,7 +930,7 @@ class NotificationService {
         const enabled =
           authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
           authStatus === messaging.AuthorizationStatus.PROVISIONAL;
-          
+
         if (!enabled) {
           const granted = await this.requestUserPermission();
           if (!granted) {
@@ -810,10 +943,10 @@ class NotificationService {
         PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)
           .then(granted => {
             if (!granted) {
-              this.requestUserPermission().catch(() => {});
+              this.requestUserPermission().catch(() => { });
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
 
       const topicName = `church_${churchId}`;

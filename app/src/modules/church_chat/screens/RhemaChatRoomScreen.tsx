@@ -47,10 +47,15 @@ import { useAuth } from '../../../context/AuthContext';
 import { useChurch } from '../../../context/ChurchContext';
 import { RHEMA_CHURCH_ID } from '../../../constants/ChurchConfig';
 import { e2eeService, E2EEStateSnapshot } from '../../../services/e2eeService';
+import { roomKeyManager } from '../../../services/roomKeyManager';
+import { getChatRtdb } from '../services/rtdbClient';
 import ChatEncryptionModal, { ChatEncryptionModalMode } from '../../../components/ChatEncryptionModal';
 import InAppDocumentViewerModal, {
   InAppDocumentViewerDoc,
 } from '../../../components/InAppDocumentViewerModal';
+import UnreadMessagesDivider from '../../../components/UnreadMessagesDivider';
+import { resolveRtdbUnreadAnchor } from '../../../utils/chatUnreadHelper';
+import { useVideoOrientationController } from '../../../utils/videoOrientation';
 import { useChatTheme } from '../constants/useChatTheme';
 import {
   makeRoomDetailsCacheKey,
@@ -147,7 +152,7 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   const hasLiveDetailsRef = useRef(false);
   const [pendingMessages, setPendingMessages] = useState<ChatMessage[]>([]);
   const cancelledPendingIdsRef = useRef<Set<string>>(new Set());
-  const [msgLimit, setMsgLimit] = useState(120);
+  const [msgLimit, setMsgLimit] = useState(80);
   const [presence, setPresence] = useState<ChatPresenceState | null>(null);
   const [typingUsers, setTypingUsers] = useState<ChatTypingUser[]>([]);
   const [blockedMap, setBlockedMap] = useState<Record<string, ChatBlockRecord>>({});
@@ -180,6 +185,17 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   const [saveToastVisible, setSaveToastVisible] = useState(false);
   const saveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [videoModal, setVideoModal] = useState<ChatMediaAttachment | null>(null);
+  const {
+    windowWidth: chatWinWidth,
+    windowHeight: chatWinHeight,
+    isLandscape: isChatVideoLandscape,
+    handleNativeFullscreenUpdate: handleChatVideoFullscreenUpdate,
+    toggleOrientation: toggleChatVideoOrientation,
+  } = useVideoOrientationController(
+    Boolean(videoModal),
+    `modal:ChatVideo:${roomId || 'room'}`,
+    { theaterInLandscape: true }
+  );
   const [docModal, setDocModal] = useState<InAppDocumentViewerDoc | null>(null);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reactionSheetMsg, setReactionSheetMsg] = useState<ChatMessage | null>(null);
@@ -203,6 +219,17 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   const isTypingActiveRef = useRef<boolean>(false);
   const syncedStaleInboxRef = useRef<boolean>(false);
   const didInitialReadRef = useRef<boolean>(false);
+
+  const [unreadDividerMsgId, setUnreadDividerMsgId] = useState<string | null>(null);
+  const unreadDividerMsgIdRef = useRef<string | null>(null);
+  const userInteractedRef = useRef<boolean>(false);
+  const isNearBottomRef = useRef<boolean>(true);
+  const didInitialScrollRef = useRef<boolean>(false);
+  const hasScrolledToUnreadRef = useRef<boolean>(false);
+  const lastScrolledUnreadIdRef = useRef<string | null>(null);
+  const pendingScrollToEndRef = useRef<boolean>(false);
+  const prevMsgCountRef = useRef<number>(0);
+  const pendingUnreadMarkIdsRef = useRef<string[]>([]);
 
   const roomType = roomDetails?.meta?.type || initialRoomType;
   const isGroup = roomType === 'group';
@@ -287,6 +314,27 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     };
   }, [churchId, roomId, myUid, myName, isGroup, peerUid]);
 
+  // Reset unread/scroll/room state when opening a different room or switching user.
+  useEffect(() => {
+    setRoomDetails(getInstantMemory<ChatRoomDetails>(roomDetailsCacheKey) || null);
+    setMessages(getInstantMemory<ChatMessage[]>(roomMsgsCacheKey) || []);
+    setPendingMessages([]);
+    setMsgLimit(80);
+    setPresence(null);
+    setTypingUsers([]);
+    setPeerPhone(route?.params?.peerPhone || '');
+    unreadDividerMsgIdRef.current = null;
+    setUnreadDividerMsgId(null);
+    userInteractedRef.current = false;
+    isNearBottomRef.current = true;
+    didInitialScrollRef.current = false;
+    hasScrolledToUnreadRef.current = false;
+    lastScrolledUnreadIdRef.current = null;
+    pendingScrollToEndRef.current = false;
+    prevMsgCountRef.current = 0;
+    pendingUnreadMarkIdsRef.current = [];
+  }, [churchId, roomId, myUid, roomDetailsCacheKey, roomMsgsCacheKey]);
+
   useEffect(() => {
     if (!myUid || !roomId) return;
     let active = true;
@@ -312,9 +360,37 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
       msgLimit,
       (list) => {
         hasLiveMessagesRef.current = true;
+        const persistedIds = new Set(list.map((m) => m.id));
+        const nextAnchorId = resolveRtdbUnreadAnchor({
+          currentAnchorId: unreadDividerMsgIdRef.current,
+          messages: list,
+          myUid,
+          userInteracted: userInteractedRef.current,
+          isNearBottom: isNearBottomRef.current,
+        });
+        if (nextAnchorId !== unreadDividerMsgIdRef.current) {
+          unreadDividerMsgIdRef.current = nextAnchorId;
+          setUnreadDividerMsgId(nextAnchorId);
+          // Allow scrolling to newly captured unread anchor if user hasn't manually scrolled yet
+          if (nextAnchorId && !userInteractedRef.current) {
+            hasScrolledToUnreadRef.current = false;
+          }
+        }
+
+        const prevCount = prevMsgCountRef.current;
+        prevMsgCountRef.current = list.length;
+        if (
+          didInitialScrollRef.current &&
+          list.length > prevCount &&
+          isNearBottomRef.current &&
+          !nextAnchorId
+        ) {
+          pendingScrollToEndRef.current = true;
+        }
+
         setMessages(list);
         setPendingMessages((prev) =>
-          prev.length > 0 ? prev.filter((p) => !list.some((m) => m.id === p.id)) : prev
+          prev.length > 0 ? prev.filter((p) => !persistedIds.has(p.id)) : prev
         );
         if (!syncedStaleInboxRef.current && list.length < msgLimit) {
           syncedStaleInboxRef.current = true;
@@ -323,8 +399,13 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         const unreadIncoming = list
           .filter((m) => m.senderUid !== myUid && m.type !== 'system' && !m.readBy?.[myUid])
           .map((m) => m.id);
-        if (unreadIncoming.length > 0 || !didInitialReadRef.current) {
+
+        if (userInteractedRef.current && !isNearBottomRef.current && unreadIncoming.length > 0) {
+          // User is scrolled up reading older messages: keep incoming IDs queued until they scroll down
+          pendingUnreadMarkIdsRef.current = unreadIncoming;
+        } else if (unreadIncoming.length > 0 || !didInitialReadRef.current) {
           didInitialReadRef.current = true;
+          pendingUnreadMarkIdsRef.current = [];
           const inferredPeer =
             peerUid ||
             (!isGroup && roomId.startsWith('dm_')
@@ -364,6 +445,7 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const showSub = Keyboard.addListener(showEvent, () => {
       setKbVisible(true);
+      isNearBottomRef.current = true;
       setTimeout(() => scrollToBottom(true), 100);
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
@@ -376,10 +458,23 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   }, []);
 
   useEffect(() => {
-    if (!inChatSearch && typingUsers.length > 0) {
+    if (!inChatSearch && typingUsers.length > 0 && isNearBottomRef.current) {
       setTimeout(() => scrollToBottom(true), 80);
     }
   }, [typingUsers.length, inChatSearch]);
+
+  // Pre-warm room encryption key in background when room opens so first Send is instant
+  useEffect(() => {
+    if (!myUid || !roomId || e2eeState.status !== 'ready' || participantUids.length === 0) return;
+    const db = getChatRtdb();
+    roomKeyManager
+      .getOrCreateRoomSendKey(
+        { scope: 'church', rtdb: db, churchId, roomId },
+        myUid,
+        participantUids
+      )
+      .catch(() => {});
+  }, [churchId, roomId, myUid, e2eeState.status, participantUids]);
 
   const combinedMessages = useMemo(() => {
     if (pendingMessages.length === 0) return messages;
@@ -399,6 +494,23 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     [displayedMessages]
   );
   const listData = isSearchActive ? displayedMessages : invertedMessages;
+
+  const scrollToLatest = (animated = true) => {
+    scrollToBottom(animated);
+  };
+
+  const scrollToMessageIndex = (index: number, animated = true) => {
+    if (index < 0 || !listRef.current) return;
+    try {
+      listRef.current.scrollToIndex({
+        index,
+        animated,
+        viewPosition: 0.5,
+      });
+    } catch {
+      // Handled by onScrollToIndexFailed
+    }
+  };
 
   const clearTypingState = () => {
     if (typingTimerRef.current) {
@@ -450,12 +562,18 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   const handleSendText = async () => {
     const clean = inputText.trim();
     if (!clean || !guardCanSend()) return;
-    setInputText('');
+    const msgId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const nowMs = Date.now();
     const currentReply = replyTo;
+
+    setInputText('');
     setReplyTo(null);
     clearTypingState();
+    unreadDividerMsgIdRef.current = null;
+    setUnreadDividerMsgId(null);
+    isNearBottomRef.current = true;
+    pendingScrollToEndRef.current = true;
 
-    const msgId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const optimisticMsg: ChatMessage = {
       id: msgId,
       senderUid: myUid,
@@ -463,10 +581,12 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
       senderAvatar: myPhoto,
       type: 'text',
       text: clean,
+      encrypted: true,
       replyTo: currentReply || undefined,
-      createdAt: Date.now(),
+      reactions: {},
       deliveredTo: {},
-      readBy: { [myUid]: Date.now() },
+      readBy: { [myUid]: nowMs },
+      createdAt: nowMs,
     };
     setPendingMessages((prev) => [...prev, optimisticMsg]);
     setTimeout(() => scrollToBottom(true), 40);
@@ -565,6 +685,10 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         replyTo: currentReply,
         msgId,
       });
+      unreadDividerMsgIdRef.current = null;
+      setUnreadDividerMsgId(null);
+      isNearBottomRef.current = true;
+      setTimeout(() => scrollToLatest(true), 100);
     } catch (err: any) {
       setPendingMessages((prev) => prev.filter((p) => p.id !== msgId));
       if (err?.message === 'PIN_UNLOCK_REQUIRED') {
@@ -1255,8 +1379,10 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
           ref={listRef}
           data={listData}
           inverted={!isSearchActive}
-          initialNumToRender={20}
           keyExtractor={(item) => item.id}
+          initialNumToRender={20}
+          maxToRenderPerBatch={15}
+          windowSize={11}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
@@ -1265,18 +1391,61 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
           ]}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
-          onScrollToIndexFailed={(info) => {
-            setTimeout(() => {
-              listRef.current?.scrollToOffset({
-                offset: info.averageItemLength * info.index,
-                animated: true,
-              });
-            }, 100);
-          }}
+          scrollEventThrottle={100}
           onScrollBeginDrag={() => {
+            userInteractedRef.current = true;
             isUserScrollingRef.current = true;
             if (hideFloatingDateTimerRef.current) {
               clearTimeout(hideFloatingDateTimerRef.current);
+            }
+          }}
+          onScroll={(e) => {
+            const { contentOffset } = e.nativeEvent;
+            const nearBottom = contentOffset.y <= 120;
+            isNearBottomRef.current = nearBottom;
+            if (nearBottom && pendingUnreadMarkIdsRef.current.length > 0) {
+              const idsToMark = pendingUnreadMarkIdsRef.current;
+              pendingUnreadMarkIdsRef.current = [];
+              const inferredPeer =
+                peerUid ||
+                (!isGroup && roomId.startsWith('dm_')
+                  ? roomId
+                      .slice(3)
+                      .split('_')
+                      .find((u) => u && u !== myUid)
+                  : undefined);
+              rhemaChatService.markRoomRead(
+                churchId,
+                roomId,
+                myUid,
+                !isGroup,
+                inferredPeer,
+                idsToMark
+              );
+            }
+          }}
+          onScrollToIndexFailed={(info) => {
+            const approxOffset = Math.max(0, info.averageItemLength * info.index - 48);
+            listRef.current?.scrollToOffset({ offset: approxOffset, animated: false });
+            setTimeout(() => {
+              if (listRef.current && info.index < listData.length) {
+                listRef.current.scrollToIndex({
+                  index: info.index,
+                  animated: true,
+                  viewPosition: 0.5,
+                });
+              }
+            }, 90);
+          }}
+          onContentSizeChange={() => {
+            if (isSearchActive || listData.length === 0) return;
+
+            if (!didInitialScrollRef.current) {
+              didInitialScrollRef.current = true;
+              scrollToLatest(false);
+            } else if (pendingScrollToEndRef.current && isNearBottomRef.current) {
+              pendingScrollToEndRef.current = false;
+              scrollToLatest(true);
             }
           }}
           onScrollEndDrag={scheduleHideFloatingDate}
@@ -1359,8 +1528,12 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
               : null;
             const isMine = item.senderUid === myUid;
 
+            const showUnreadDivider = !isSearchActive && item.id === unreadDividerMsgId;
             const samePrevSender =
-              prev && prev.type !== 'system' && prev.senderUid === item.senderUid;
+              !showUnreadDivider &&
+              prev &&
+              prev.type !== 'system' &&
+              prev.senderUid === item.senderUid;
             const sameNextSender =
               next && next.type !== 'system' && next.senderUid === item.senderUid;
 
@@ -1393,63 +1566,70 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
                     </View>
                   </View>
                 ) : null}
+                {showUnreadDivider ? (
+                  <UnreadMessagesDivider
+                    label="Unread Messages"
+                    lineColor={palette.glassBorder}
+                    pillBgColor={palette.systemPillBg}
+                    pillBorderColor={palette.glassBorder}
+                    textColor={palette.accent}
+                    fontFamily={fontFamily}
+                    fontSize={scaleFont(11.5)}
+                  />
+                ) : null}
                 <MessageBubble
-                message={item}
-                isMine={isMine}
-                isGroup={isGroup}
-                showSenderName={!samePrevSender || timeGapBig}
-                showAvatar={!isMine && (!sameNextSender || !next)}
-                showTimestampHeader={!samePrevSender || timeGapBig}
-                myUid={myUid}
-                otherParticipantCount={Math.max(1, participantUids.length - 1)}
-                readWatermarks={roomDetails?.readWatermarks}
-                palette={palette}
-                fontFamily={fontFamily}
-                scaleFont={scaleFont}
-                selectionMode={selectionMode}
-                isSelected={selectedIds.includes(item.id)}
-                onToggleSelect={toggleSelectMessage}
-                onLongPress={(msg) => {
-                  if (selectionMode) {
-                    toggleSelectMessage(msg);
-                  } else {
-                    setSelectedMsg(msg);
+                  message={item}
+                  isMine={isMine}
+                  isGroup={isGroup}
+                  showSenderName={!samePrevSender || timeGapBig}
+                  showAvatar={!isMine && (!sameNextSender || !next)}
+                  showTimestampHeader={showUnreadDivider || !samePrevSender || timeGapBig}
+                  myUid={myUid}
+                  otherParticipantCount={Math.max(1, participantUids.length - 1)}
+                  readWatermarks={roomDetails?.readWatermarks}
+                  palette={palette}
+                  fontFamily={fontFamily}
+                  scaleFont={scaleFont}
+                  selectionMode={selectionMode}
+                  isSelected={selectedIds.includes(item.id)}
+                  onToggleSelect={toggleSelectMessage}
+                  onLongPress={(msg) => {
+                    if (selectionMode) {
+                      toggleSelectMessage(msg);
+                    } else {
+                      setSelectedMsg(msg);
+                    }
+                  }}
+                  onSwipeReply={handleReplyFromMessage}
+                  onPressReplyQuote={(targetId) => {
+                    const idx = listData.findIndex((m) => m.id === targetId);
+                    if (idx >= 0) {
+                      scrollToMessageIndex(idx, true);
+                    }
+                  }}
+                  onToggleReaction={(m, emoji, reacted) =>
+                    rhemaChatService.toggleReaction(churchId, roomId, m.id, myUid, emoji, reacted)
                   }
-                }}
-                onSwipeReply={handleReplyFromMessage}
-                onPressReplyQuote={(targetId) => {
-                  const idx = listData.findIndex((m) => m.id === targetId);
-                  if (idx >= 0) {
-                    listRef.current?.scrollToIndex({
-                      index: idx,
-                      animated: true,
-                      viewPosition: 0.5,
-                    });
+                  onPressReactions={setReactionSheetMsg}
+                  onOpenGallery={(media, idx) => {
+                    const targetId = `${item.id}_${idx}`;
+                    let found = roomPhotoItems.findIndex((p) => p.id === targetId);
+                    if (found < 0 && media[idx]?.url) {
+                      found = roomPhotoItems.findIndex((p) => p.url === media[idx].url);
+                    }
+                    setPreviewHeaderVisible(true);
+                    setPreviewPhotoIndex(found >= 0 ? found : 0);
+                  }}
+                  onOpenVideo={setVideoModal}
+                  onOpenDocument={(doc) =>
+                    setDocModal({
+                      url: doc.url,
+                      name: doc.fileName || 'Document',
+                      mimeType: doc.mimeType,
+                    })
                   }
-                }}
-                onToggleReaction={(m, emoji, reacted) =>
-                  rhemaChatService.toggleReaction(churchId, roomId, m.id, myUid, emoji, reacted)
-                }
-                onPressReactions={setReactionSheetMsg}
-                onOpenGallery={(media, idx) => {
-                  const targetId = `${item.id}_${idx}`;
-                  let found = roomPhotoItems.findIndex((p) => p.id === targetId);
-                  if (found < 0 && media[idx]?.url) {
-                    found = roomPhotoItems.findIndex((p) => p.url === media[idx].url);
-                  }
-                  setPreviewHeaderVisible(true);
-                  setPreviewPhotoIndex(found >= 0 ? found : 0);
-                }}
-                onOpenVideo={setVideoModal}
-                onOpenDocument={(doc) =>
-                  setDocModal({
-                    url: doc.url,
-                    name: doc.fileName || 'Document',
-                    mimeType: doc.mimeType,
-                  })
-                }
-                onForward={(msg) => navigation.navigate('ForwardMessage', { message: msg })}
-              />
+                  onForward={(msg) => navigation.navigate('ForwardMessage', { message: msg })}
+                />
               </View>
             );
           }}
@@ -1931,22 +2111,35 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         visible={Boolean(videoModal)}
         transparent
         animationType="fade"
+        supportedOrientations={['portrait', 'landscape', 'landscape-left', 'landscape-right']}
         onRequestClose={() => setVideoModal(null)}
       >
         <View style={styles.lightbox}>
           <TouchableOpacity
-            style={[styles.lightboxClose, { top: topPad }]}
+            style={[styles.lightboxClose, { top: isChatVideoLandscape ? 16 : topPad }]}
             onPress={() => setVideoModal(null)}
           >
             <X size={24} color="#FFFFFF" />
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.lightboxClose, { top: isChatVideoLandscape ? 16 : topPad, right: 72 }]}
+            onPress={toggleChatVideoOrientation}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+              {isChatVideoLandscape ? '9:16' : '16:9'}
+            </Text>
+          </TouchableOpacity>
           {videoModal ? (
             <Video
               source={{ uri: videoModal.url }}
-              style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT * 0.72 }}
+              style={{
+                width: chatWinWidth,
+                height: isChatVideoLandscape ? chatWinHeight : chatWinHeight * 0.72,
+              }}
               useNativeControls
               resizeMode={ResizeMode.CONTAIN}
               shouldPlay
+              onFullscreenUpdate={handleChatVideoFullscreenUpdate}
             />
           ) : null}
         </View>

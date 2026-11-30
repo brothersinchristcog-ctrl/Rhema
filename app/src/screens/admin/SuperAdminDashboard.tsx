@@ -5,9 +5,6 @@ import { useAuth } from '../../context/AuthContext';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Shield, X, Search, ArrowLeft } from 'lucide-react-native';
-import SuperAdminVersesManager from './SuperAdminVersesManager';
-import SuperAdminDailyQuizManager from './SuperAdminDailyQuizManager';
-import SuperAdminRoleManager from './SuperAdminRoleManager';
 import { AdminTabContext } from '../../context/AdminTabContext';
 import { useAdminTheme } from '../../utils/adminThemeHelper';
 
@@ -21,7 +18,7 @@ export default function SuperAdminDashboard({ navigation }: any) {
     String(member?.userType || '').toUpperCase().includes('SUPER') ||
     Boolean((member as any)?.isSuperAdmin);
 
-  const [activeTab, setActiveTab] = useState<'verses' | 'daily_quiz' | 'super_admins'>('verses');
+  const [activeTab, setActiveTab] = useState<'verses' | 'daily_quiz' | 'super_admins' | 'permissions'>('verses');
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleAdminBack = () => {
@@ -73,7 +70,7 @@ export default function SuperAdminDashboard({ navigation }: any) {
             <View style={{ width: 40 }} />
           </View>
 
-          {/* Tab Bar: Daily Verse, Church Quiz & Super Admins */}
+          {/* Tab Bar: All 4 tabs fit cleanly in one row without horizontal clipping */}
           <View style={[styles.tabBar, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
             <TouchableOpacity
               style={[styles.tab, activeTab === 'verses' && styles.tabActive]}
@@ -83,7 +80,7 @@ export default function SuperAdminDashboard({ navigation }: any) {
                 style={[styles.tabText, { color: secondaryText }, activeTab === 'verses' && styles.tabTextActive]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.85}
+                minimumFontScale={0.72}
               >
                 Daily Verse
               </Text>
@@ -97,7 +94,7 @@ export default function SuperAdminDashboard({ navigation }: any) {
                 style={[styles.tabText, { color: secondaryText }, activeTab === 'daily_quiz' && styles.tabTextActive]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.85}
+                minimumFontScale={0.72}
               >
                 Church Quiz
               </Text>
@@ -111,9 +108,23 @@ export default function SuperAdminDashboard({ navigation }: any) {
                 style={[styles.tabText, { color: secondaryText }, activeTab === 'super_admins' && styles.tabTextActive]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.85}
+                minimumFontScale={0.72}
               >
                 Super Admins
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.tab, activeTab === 'permissions' && styles.tabActive]}
+              onPress={() => setActiveTab('permissions')}
+            >
+              <Text
+                style={[styles.tabText, { color: secondaryText }, activeTab === 'permissions' && styles.tabTextActive]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+              >
+                Permissions
               </Text>
             </TouchableOpacity>
           </View>
@@ -127,12 +138,15 @@ export default function SuperAdminDashboard({ navigation }: any) {
                 activeTab === 'verses'
                   ? 'Search daily verses...'
                   : activeTab === 'daily_quiz'
-                  ? 'Search church quizzes, date, scripture...'
-                  : 'Search super admins by name or phone...'
+                    ? 'Search church quizzes, date, scripture...'
+                    : activeTab === 'permissions'
+                      ? 'Search admin & super admin members...'
+                      : 'Search super admins by name or phone...'
               }
               placeholderTextColor={secondaryText}
               value={searchQuery}
               onChangeText={setSearchQuery}
+              numberOfLines={1}
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
@@ -142,14 +156,23 @@ export default function SuperAdminDashboard({ navigation }: any) {
           </View>
         </View>
 
-        {/* Tab Content */}
-        {activeTab === 'verses' ? (
-          <SuperAdminVersesManager searchQuery={searchQuery} />
-        ) : activeTab === 'daily_quiz' ? (
-          <SuperAdminDailyQuizManager searchQuery={searchQuery} />
-        ) : (
-          <SuperAdminRoleManager searchQuery={searchQuery} />
-        )}
+        {/* Tab Content (lazy-loaded per active tab) */}
+        {(() => {
+          if (activeTab === 'verses') {
+            const SuperAdminVersesManager = require('./SuperAdminVersesManager').default;
+            return <SuperAdminVersesManager searchQuery={searchQuery} />;
+          }
+          if (activeTab === 'daily_quiz') {
+            const SuperAdminDailyQuizManager = require('./SuperAdminDailyQuizManager').default;
+            return <SuperAdminDailyQuizManager searchQuery={searchQuery} />;
+          }
+          if (activeTab === 'permissions') {
+            const AdminPermissionsManager = require('./AdminPermissionsManager').default;
+            return <AdminPermissionsManager searchQuery={searchQuery} />;
+          }
+          const SuperAdminRoleManager = require('./SuperAdminRoleManager').default;
+          return <SuperAdminRoleManager searchQuery={searchQuery} />;
+        })()}
       </View>
     </View>
   );
@@ -195,35 +218,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: '#0a0f1e',
     marginHorizontal: -16,
-    paddingHorizontal: 16,
-    marginBottom: 16,
+    paddingHorizontal: 10,
+    marginBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#242e50',
   },
   tab: {
     flex: 1,
-    paddingVertical: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
     borderBottomWidth: 2,
     borderBottomColor: 'transparent',
   },
   tabActive: { borderBottomColor: '#f0b429' },
-  tabText: { color: '#5c6890', fontSize: 14, fontWeight: '700' },
+  tabText: { color: '#5c6890', fontSize: 12.5, fontWeight: '700', textAlign: 'center' },
   tabTextActive: { color: '#f0b429' },
 
   content: { flex: 1, padding: 16, backgroundColor: '#0a0f1e' },
 
   searchBar: {
     backgroundColor: '#0f172a',
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    marginBottom: 20,
+    gap: 10,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: '#1e293b',
   },
-  searchInput: { flex: 1, fontSize: 15, color: '#f4f6fb' },
+  searchInput: { flex: 1, fontSize: 14, color: '#f4f6fb', paddingVertical: Platform.OS === 'ios' ? 11 : 6 },
 });

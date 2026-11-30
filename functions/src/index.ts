@@ -976,6 +976,27 @@ async function handleBroadcastPushDispatch(data: any, churchIdParam?: string, me
   title = title.replace(/[📅🗓️📆]/gu, '').trim();
   const churchId = churchIdParam || data.targetChurchId || DEFAULT_CHURCH_ID;
 
+  // Deduplicate prayer request broadcasts against dedicated onPrayerRequestCreatedAdmin / onPrayerRequestProcessedMember triggers
+  if (
+    (type === 'prayer_request_admin' || type === 'prayer_request_member') &&
+    (data.prayerId || data.requestId)
+  ) {
+    try {
+      const db = getDb();
+      const targetPrayerId = String(data.prayerId || data.requestId);
+      const prayerSnap = await db
+        .collection('Rhema Church')
+        .doc(churchId)
+        .collection('prayerRequests')
+        .doc(targetPrayerId)
+        .get();
+      if (prayerSnap.exists) {
+        console.log(`🛑 [BroadcastPush] Skipping redundant ${type} push for prayer ${targetPrayerId} (handled by prayerRequests trigger)`);
+        return;
+      }
+    } catch (_) {}
+  }
+
   // Atomic coordination with onVolunteerPostCreated so volunteer_post_new is sent once and never skipped
   if (type === 'volunteer_post_new' && data.postId) {
     try {
@@ -1512,7 +1533,8 @@ export const triggerTestYouTubeLive = onCall({ invoker: 'public' }, async (reque
     const churchId = rawChurchId;
 
     const db = getDb();
-    await assertChurchAdminAccess(db, request.auth.uid, request.auth.token, churchId);
+    const { assertAdminModulePermission } = await import('./adminPermissions.js');
+    await assertAdminModulePermission(db, request.auth, churchId, 'notifications');
 
     const liveUrl = validateYouTubeLiveUrl(request.data?.url);
     const rawVideoId = request.data?.videoId;
@@ -1851,6 +1873,7 @@ export {
   onKidsSessionCreated,
   onKidsSessionUpdated,
   onKidsAttendanceAbsentCreated,
+  onKidsChildSafetyUpdated,
   onLedgerExpenseApproval,
 } from './notifications.js';
 
@@ -1984,3 +2007,25 @@ export {
   sendPledgeRemindersScheduled,
   triggerPledgeRemindersManual,
 } from './pledgeReminders.js';
+
+export {
+  sendDailyBirthdayPushScheduled,
+  sendDailyBaptismAnniversaryPushScheduled,
+  sendDailyWeddingAnniversaryPushScheduled,
+  triggerCelebrationPushManual,
+} from './celebrationPushScheduler.js';
+
+export {
+  weCelebrationDailySweepV3,
+  triggerMorningCelebrations,
+  weCelebrationBatchedWishes,
+  executeBatchedWishes,
+} from './celebrations.js';
+
+export {
+  listChurchAdminsWithPermissions,
+  saveAdminModulePermissions,
+  saveDefaultAdminPermissions,
+  promoteOrDemoteChurchAdmin,
+  onMemberAdminRoleWritten,
+} from './adminPermissions.js';

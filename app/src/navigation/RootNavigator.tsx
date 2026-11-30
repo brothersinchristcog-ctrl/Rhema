@@ -4,7 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { Home, Heart, BookOpen, HandCoins, User, ShieldCheck, Users as UsersSwitch, HeartHandshake } from 'lucide-react-native';
 import Svg, { Path as SvgPath, Circle as SvgCircle, Defs as SvgDefs, LinearGradient as SvgLinearGradient, Stop as SvgStop } from 'react-native-svg';
-import { ActivityIndicator, View, Text, StyleSheet, Alert, Platform, TouchableOpacity, AppState, Image, Animated, PanResponder, Dimensions, Linking } from 'react-native';
+import { ActivityIndicator, View, Text, StyleSheet, Alert, Platform, TouchableOpacity, AppState, Image, Animated, PanResponder, Dimensions, Linking, InteractionManager } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import firestore from '@react-native-firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -29,18 +29,35 @@ import FirestoreService from '../services/FirestoreService';
 import InviteLinkService from '../services/InviteLinkService';
 import { phonesMatch } from '../utils/phoneUtils';
 import { isSuperAdminMember } from '../utils/roleUtils';
+import { isTabRouteLoaded, markTabRouteLoaded } from '../utils/tabLoadingHelper';
+import { withAdminModuleGuard } from '../components/AdminModuleGuard';
+import {
+  AdminModuleKey,
+  canViewNotificationRecord,
+  getModuleKeyForAdminNotificationType,
+  getModuleKeyForAdminTab,
+  getRequiredAdminModuleForNotification,
+  isAdminOnlyNotification,
+} from '../constants/AdminModules';
+import AdminPermissionService from '../services/AdminPermissionService';
 
-// Auth & Onboarding
-import AuthNavigator from './AuthNavigator';
+const GUARDED_ADMIN_SCREEN_CACHE = new Map<string, React.ComponentType<any>>();
+
+function getGuardedAdminScreen(
+  routeName: string,
+  moduleKey: AdminModuleKey,
+  loader: () => React.ComponentType<any>
+): React.ComponentType<any> {
+  const cached = GUARDED_ADMIN_SCREEN_CACHE.get(routeName);
+  if (cached) return cached;
+  const wrapped = withAdminModuleGuard(loader(), moduleKey);
+  GUARDED_ADMIN_SCREEN_CACHE.set(routeName, wrapped);
+  return wrapped;
+}
+
+// Eagerly import only SplashScreen for immediate 1st frame; auth & tab screens load lazily via getComponent
 import SplashScreen from '../screens/auth/SplashScreen';
-import OnboardingScreen from '../screens/auth/OnboardingScreen';
-import ApprovalPendingScreen from '../screens/auth/ApprovalPendingScreen';
-import LoginScreen from '../screens/auth/LoginScreen';
-import SignUpScreen from '../screens/auth/SignUpScreen';
-
-// Initial Tab Screen (loaded eagerly for fastest startup; secondary screens load on demand via getComponent)
-import HomeScreen from '../screens/HomeScreen';
-import { FloatingChatFab } from '../modules/church_chat';
+import FloatingChatFab from '../modules/church_chat/components/FloatingChatFab';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -186,7 +203,36 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
 
   const [publicPrayerCount, setPublicPrayerCount] = useState(0);
   const [lastSeenPrayerCount, setLastSeenPrayerCount] = useState(0);
+  const [loadingTabKey, setLoadingTabKey] = useState<string | null>(null);
+  const loadingTabTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigatingTabRef = React.useRef<string | null>(null);
   const pulseAnim = React.useRef(new Animated.Value(1)).current;
+
+  const clearTabLoader = React.useCallback(() => {
+    if (loadingTabTimeoutRef.current) {
+      clearTimeout(loadingTabTimeoutRef.current);
+      loadingTabTimeoutRef.current = null;
+    }
+    navigatingTabRef.current = null;
+    setLoadingTabKey(null);
+  }, []);
+
+  // Mark currently active route as loaded and clear any pending tab indicator on focus change
+  useEffect(() => {
+    const activeRoute = state.routes[state.index];
+    if (activeRoute?.name) {
+      markTabRouteLoaded(activeRoute.name);
+    }
+    clearTabLoader();
+  }, [state.index, state.routes, clearTabLoader]);
+
+  useEffect(() => {
+    const unsubState = navigation.addListener?.('state', clearTabLoader);
+    return () => {
+      if (typeof unsubState === 'function') unsubState();
+      clearTabLoader();
+    };
+  }, [navigation, clearTabLoader]);
 
   useEffect(() => {
     AsyncStorage.getItem('@LastSeenPrayerCount').then((val) => {
@@ -220,6 +266,59 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
   const unseenPrayers = Math.max(0, publicPrayerCount - lastSeenPrayerCount);
   const showPrayerBadge = unseenPrayers > 0;
 
+  const handleTabPress = React.useCallback(
+    (route: any, isFocused: boolean, config: ReturnType<typeof getTabConfig>) => {
+      if (navigatingTabRef.current === config.key) {
+        return;
+      }
+      if (isFocused && !(config.key === 'Prayer' && showPrayerBadge)) {
+        return;
+      }
+
+      if (config.key === 'Prayer' && showPrayerBadge) {
+        setLastSeenPrayerCount(publicPrayerCount);
+        AsyncStorage.setItem('@LastSeenPrayerCount', publicPrayerCount.toString());
+      }
+
+      const event = navigation.emit({
+        type: 'tabPress',
+        target: route.key,
+        canPreventDefault: true,
+      });
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      const performNavigate = () => {
+        markTabRouteLoaded(config.key);
+        if (config.key === 'Prayer' && showPrayerBadge) {
+          navigation.navigate(route.name, { tab: 'public_requests' });
+        } else if (!isFocused) {
+          navigation.navigate(route.name);
+        }
+      };
+
+      // Avoid any unnecessary spinner or frame wait when the tab bundle has already been loaded
+      if (isTabRouteLoaded(config.key)) {
+        performNavigate();
+        return;
+      }
+
+      navigatingTabRef.current = config.key;
+      setLoadingTabKey(config.key);
+      if (loadingTabTimeoutRef.current) {
+        clearTimeout(loadingTabTimeoutRef.current);
+      }
+      loadingTabTimeoutRef.current = setTimeout(clearTabLoader, 900);
+
+      requestAnimationFrame(() => {
+        performNavigate();
+        requestAnimationFrame(clearTabLoader);
+      });
+    },
+    [navigation, showPrayerBadge, publicPrayerCount, clearTabLoader]
+  );
+
   useEffect(() => {
     if (showPrayerBadge) {
       Animated.loop(
@@ -252,27 +351,8 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
             const isFocused = state.index === index;
             const config = getTabConfig(route.name, t);
             const IconComponent = config.Icon;
-
-            const onPress = () => {
-              if (config.key === 'Prayer' && showPrayerBadge) {
-                setLastSeenPrayerCount(publicPrayerCount);
-                AsyncStorage.setItem('@LastSeenPrayerCount', publicPrayerCount.toString());
-              }
-
-              const event = navigation.emit({
-                type: 'tabPress',
-                target: route.key,
-                canPreventDefault: true,
-              });
-
-              if (!event.defaultPrevented) {
-                if (config.key === 'Prayer' && showPrayerBadge) {
-                  navigation.navigate(route.name, { tab: 'public_requests' });
-                } else if (!isFocused) {
-                  navigation.navigate(route.name);
-                }
-              }
-            };
+            const isTabLoading = loadingTabKey === config.key;
+            const onPress = () => handleTabPress(route, isFocused, config);
 
             const activeBg = isDark ? '#1F242D' : (colors.tabBarActiveBg || '#0F766E');
             const activeFg = isDark ? '#FFFFFF' : (colors.tabBarActiveFg || '#FFFFFF');
@@ -293,7 +373,11 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                   <View style={styles.capsuleMatrimonyCard}>
                     <MatrimonySlantedCardBg />
                     <View style={styles.matrimonyCornerIconWrap}>
-                      <MatrimonyCoupleHeartIcon size={17} color="#FFFFFF" />
+                      {isTabLoading ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <MatrimonyCoupleHeartIcon size={17} color="#FFFFFF" />
+                      )}
                     </View>
                     <Text
                       style={styles.matrimonyCardLabel}
@@ -322,11 +406,15 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                 {isFocused ? (
                   <View style={[styles.activeCapsulePill, { backgroundColor: activeBg }]}>
                     <View style={{ position: 'relative' }}>
-                      <IconComponent
-                        color={activeFg}
-                        size={19}
-                        strokeWidth={2.4}
-                      />
+                      {isTabLoading ? (
+                        <ActivityIndicator size="small" color={activeFg} />
+                      ) : (
+                        <IconComponent
+                          color={activeFg}
+                          size={19}
+                          strokeWidth={2.4}
+                        />
+                      )}
                       {config.key === 'Prayer' && showPrayerBadge && (
                         <View style={[styles.capsuleRedDot, { borderColor: activeBg }]} />
                       )}
@@ -342,11 +430,15 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                 ) : (
                   <View style={styles.inactiveCapsuleWrapper}>
                     <View style={{ position: 'relative' }}>
-                      <IconComponent
-                        color={inactiveFg}
-                        size={20}
-                        strokeWidth={2.0}
-                      />
+                      {isTabLoading ? (
+                        <ActivityIndicator size="small" color={inactiveFg} />
+                      ) : (
+                        <IconComponent
+                          color={inactiveFg}
+                          size={20}
+                          strokeWidth={2.0}
+                        />
+                      )}
                       {config.key === 'Prayer' && showPrayerBadge && (
                         <View style={[styles.capsuleRedDot, { borderColor: isDark ? '#09090B' : '#FFFFFF' }]} />
                       )}
@@ -390,27 +482,8 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
         const isFocused = state.index === index;
         const config = getTabConfig(route.name, t);
         const IconComponent = config.Icon;
-
-        const onPress = () => {
-          if (config.key === 'Prayer' && showPrayerBadge) {
-            setLastSeenPrayerCount(publicPrayerCount);
-            AsyncStorage.setItem('@LastSeenPrayerCount', publicPrayerCount.toString());
-          }
-
-          const event = navigation.emit({
-            type: 'tabPress',
-            target: route.key,
-            canPreventDefault: true,
-          });
-
-          if (!event.defaultPrevented) {
-            if (config.key === 'Prayer' && showPrayerBadge) {
-              navigation.navigate(route.name, { tab: 'public_requests' });
-            } else if (!isFocused) {
-              navigation.navigate(route.name);
-            }
-          }
-        };
+        const isTabLoading = loadingTabKey === config.key;
+        const onPress = () => handleTabPress(route, isFocused, config);
 
         if (config.key === 'Matrimony') {
           return (
@@ -427,7 +500,11 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
               <View style={styles.pillMatrimonyCard}>
                 <MatrimonySlantedCardBg />
                 <View style={styles.matrimonyCornerIconWrap}>
-                  <MatrimonyCoupleHeartIcon size={17} color="#FFFFFF" />
+                  {isTabLoading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <MatrimonyCoupleHeartIcon size={17} color="#FFFFFF" />
+                  )}
                 </View>
                 <Text
                   style={styles.matrimonyCardLabel}
@@ -456,7 +533,11 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
             {isFocused ? (
               <View style={[styles.activeCircle, { backgroundColor: colors.tabBarActiveBg }]}>
                 <View>
-                  <IconComponent color={colors.tabBarActiveFg} size={20} strokeWidth={2.5} />
+                  {isTabLoading ? (
+                    <ActivityIndicator size="small" color={colors.tabBarActiveFg} />
+                  ) : (
+                    <IconComponent color={colors.tabBarActiveFg} size={20} strokeWidth={2.5} />
+                  )}
                   {config.key === 'Prayer' && showPrayerBadge && (
                     <View style={styles.badgeActive}>
                       <Text style={styles.badgeText}>{unseenPrayers}</Text>
@@ -480,7 +561,11 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                       { transform: [{ scale: pulseAnim }], opacity: pulseAnim.interpolate({ inputRange: [1, 1.5], outputRange: [0.8, 0] }) }
                     ]} />
                   )}
-                  <IconComponent color={colors.tabBarInactiveFg} size={22} strokeWidth={2} />
+                  {isTabLoading ? (
+                    <ActivityIndicator size="small" color={colors.tabBarInactiveFg} />
+                  ) : (
+                    <IconComponent color={colors.tabBarInactiveFg} size={22} strokeWidth={2} />
+                  )}
                   {config.key === 'Prayer' && showPrayerBadge && (
                     <View style={styles.badgeInactive}>
                       <Text style={styles.badgeText}>{unseenPrayers}</Text>
@@ -506,7 +591,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
 const LockedFeatureScreen = ({ navigation }: any) => {
   const { member, viewMode, isPlatformSuperAdmin } = useAuth();
   const isSuperAdmin = isSuperAdminMember(member, isPlatformSuperAdmin);
-  const isAdmin = isSuperAdmin || String(member?.userType || '').toUpperCase().includes('ADMIN');
+  const isAdmin = isSuperAdmin || Boolean((member as any)?.isAdmin) || String(member?.userType || '').toUpperCase().includes('ADMIN');
   const showAdminView = isAdmin && viewMode === 'admin';
   const [pulseAnim] = React.useState(new Animated.Value(1));
 
@@ -730,7 +815,7 @@ function TabNavigatorContent() {
       >
         <Tab.Screen
           name="Home"
-          component={HomeScreen}
+          getComponent={() => require('../screens/HomeScreen').default}
         />
         <Tab.Screen
           name="Promise"
@@ -813,7 +898,7 @@ function Navigation() {
   const handlingInviteRef = React.useRef(false);
 
   const isSuperAdmin = isSuperAdminMember(member, isPlatformSuperAdmin);
-  const isAdmin = isSuperAdmin || String(member?.userType || '').toUpperCase().includes('ADMIN');
+  const isAdmin = isSuperAdmin || Boolean((member as any)?.isAdmin) || String(member?.userType || '').toUpperCase().includes('ADMIN');
   const showAdminView = isAdmin && viewMode === 'admin';
 
   const [pendingNotification, setPendingNotification] = useState<any>(null);
@@ -912,6 +997,14 @@ function Navigation() {
         ) {
           const type = data.type || (data.screen === 'BibleQuizDetail' ? 'quiz' : undefined);
           const quizTargetId = data.quizId || data.relatedId || data.id;
+          const requiredAdminMod =
+            isAdminOnlyNotification(data)
+              ? getRequiredAdminModuleForNotification({ ...data, type })
+              : null;
+          if (requiredAdminMod && !AdminPermissionService.canCurrentUserAccessModuleKey(requiredAdminMod)) {
+            Alert.alert('Access Restricted', 'You do not have permission to open this admin module.');
+            return;
+          }
 
           if (type === 'daily_verse') {
             const rawPeriod = data.period || '';
@@ -1041,6 +1134,16 @@ function Navigation() {
               setViewMode('admin');
             }
             NotificationService.handleNotificationNavigation({ data }, navigationRef);
+          } else if (type === 'matrimony_profile_admin' || type === 'matrimony_report_admin') {
+            if (isAdmin && viewMode !== 'admin') {
+              setViewMode('admin');
+            }
+            NotificationService.handleNotificationNavigation({ data }, navigationRef);
+          } else if (type === 'kids_safety_admin') {
+            if (isAdmin && AdminPermissionService.canCurrentUserAccessModuleKey('kids_ministry') && viewMode !== 'admin') {
+              setViewMode('admin');
+            }
+            NotificationService.handleNotificationNavigation({ data }, navigationRef);
           } else if (type === 'expense_approval' || type === 'expense_approved' || type === 'expense_rejected' || type === 'invoice') {
             if (isSuperAdmin) {
               if (viewMode !== 'admin') {
@@ -1069,14 +1172,14 @@ function Navigation() {
       const notifDate = String(response?.notification?.date || '');
       const actionId = response?.actionIdentifier || '';
       const d = (response?.notification?.request?.content?.data || {}) as any;
-      return `${notifId}::${notifDate}::${actionId}::${d.type || ''}::${d.videoId || d.id || ''}`;
+      return `${notifId}::${notifDate}::${actionId}::${d.type || ''}::${d.msgId || d.roomId || d.videoId || d.id || ''}`;
     };
 
     const buildFcmMessageKey = (remoteMessage: any) => {
       if (!remoteMessage) return '';
       if (remoteMessage.messageId) return String(remoteMessage.messageId);
       const d = remoteMessage.data || {};
-      return `${remoteMessage.sentTime || ''}::${d.type || ''}::${d.videoId || d.id || ''}`;
+      return `${remoteMessage.sentTime || ''}::${d.type || ''}::${d.msgId || d.roomId || d.videoId || d.id || ''}`;
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener(response => {
@@ -1133,19 +1236,18 @@ function Navigation() {
         navigationRef.getRootState()?.routeNames?.includes('Tabs')
       ) {
         const type = remoteMessage?.data?.type;
+        const payloadObj = { ...(remoteMessage?.data || {}), type };
         const isAdminNotification =
-          type === 'invoice' ||
-          type === 'baptism_request_admin' ||
-          type === 'baptism_request' ||
-          type === 'baptism' ||
-          type === 'prayer_request_admin' ||
-          type === 'prayer_request' ||
-          type === 'prayer' ||
-          type === 'testimony_admin' ||
-          type === 'volunteer_application_admin' ||
-          type === 'job_application_admin' ||
-          type === 'admin_roster_alert';
+          isAdminOnlyNotification(payloadObj) ||
+          (type === 'kids_safety_admin' && isAdmin && AdminPermissionService.canCurrentUserAccessModuleKey('kids_ministry'));
 
+        const requiredAdminMod = isAdminOnlyNotification(payloadObj)
+          ? getRequiredAdminModuleForNotification(payloadObj)
+          : null;
+        if (requiredAdminMod && !AdminPermissionService.canCurrentUserAccessModuleKey(requiredAdminMod)) {
+          Alert.alert('Access Restricted', 'You do not have permission to open this admin module.');
+          return;
+        }
         if (isAdminNotification && isAdmin && viewMode !== 'admin') {
           setViewMode('admin');
         }
@@ -1182,19 +1284,18 @@ function Navigation() {
           navigationRef.getRootState()?.routeNames?.includes('Tabs')
         ) {
           const type = remoteMessage?.data?.type;
+          const payloadObj = { ...(remoteMessage?.data || {}), type };
           const isAdminNotification =
-            type === 'invoice' ||
-            type === 'baptism_request_admin' ||
-            type === 'baptism_request' ||
-            type === 'baptism' ||
-            type === 'prayer_request_admin' ||
-            type === 'prayer_request' ||
-            type === 'prayer' ||
-            type === 'testimony_admin' ||
-            type === 'volunteer_application_admin' ||
-            type === 'job_application_admin' ||
-            type === 'admin_roster_alert';
+            isAdminOnlyNotification(payloadObj) ||
+            (type === 'kids_safety_admin' && isAdmin && AdminPermissionService.canCurrentUserAccessModuleKey('kids_ministry'));
 
+          const initialAdminMod = isAdminOnlyNotification(payloadObj)
+            ? getRequiredAdminModuleForNotification(payloadObj)
+            : null;
+          if (initialAdminMod && !AdminPermissionService.canCurrentUserAccessModuleKey(initialAdminMod)) {
+            Alert.alert('Access Restricted', 'You do not have permission to open this admin module.');
+            return;
+          }
           if (isAdminNotification && isAdmin && viewMode !== 'admin') {
             setViewMode('admin');
           }
@@ -1361,19 +1462,10 @@ function Navigation() {
           navigationRef.getRootState()?.routeNames?.includes('Tabs')
         ) {
           const type = pendingNotification?.data?.type;
-
+          const payloadObj = { ...(pendingNotification?.data || {}), type };
           const isAdminNotification =
-            type === 'invoice' ||
-            type === 'baptism_request_admin' ||
-            type === 'baptism_request' ||
-            type === 'baptism' ||
-            type === 'prayer_request_admin' ||
-            type === 'prayer_request' ||
-            type === 'prayer' ||
-            type === 'testimony_admin' ||
-            type === 'volunteer_application_admin' ||
-            type === 'job_application_admin' ||
-            type === 'admin_roster_alert';
+            isAdminOnlyNotification(payloadObj) ||
+            (type === 'kids_safety_admin' && isAdmin && AdminPermissionService.canCurrentUserAccessModuleKey('kids_ministry'));
 
           if (isAdminNotification && isAdmin && viewMode !== 'admin') {
             console.log(`Switching to admin view to handle ${type} notification`);
@@ -1397,26 +1489,31 @@ function Navigation() {
   }, [user, loading, showSplash, pendingNotification, viewMode]);
 
   useEffect(() => {
-    if (user && !loading) {
+    if (user && !loading && !showSplash) {
+      let cancelled = false;
       let unsubLiveNotifs: (() => void) | null = null;
+      let startTimer: ReturnType<typeof setTimeout> | null = null;
+      let interactionHandle: { cancel?: () => void } | null = null;
       const listenerStartMs = Date.now();
       let initialSnapshotHandled = false;
 
       const initNotifications = async () => {
+        if (cancelled) return;
         await NotificationService.setupCategoriesAndChannels();
+        if (cancelled) return;
         const hasPermission = await NotificationService.requestUserPermission();
+        if (cancelled) return;
         if (hasPermission) {
-          await NotificationService.getFcmToken();
+          NotificationService.getFcmToken().catch(() => { });
         }
 
-        // Initialize Daily Verses Background Sync & Local Notifications
+        // Schedule local notification syncs in background after 1st-launch UI settles
         VerseNotificationService.initialize();
-
-        // Initialize Daily Bible Quiz 5:00 AM Automated Notifications
         DailyQuizNotificationService.initialize();
 
         const targetChurchId = (await FirestoreService.getChurchId()) || 'rhema';
-        await NotificationService.subscribeToChurchTopic(targetChurchId);
+        if (cancelled) return;
+        NotificationService.subscribeToChurchTopic(targetChurchId).catch(() => { });
 
         try {
           const firestoreMod = require('@react-native-firebase/firestore').default;
@@ -1441,22 +1538,18 @@ function Navigation() {
                   // Only trigger for brand-new notifications created after listener started
                   if (createdMs < listenerStartMs - 10000) return;
 
-                  // Filter out admin-only alerts for regular members
-                  if ((d.targetRole === 'admin' || d.recipientRole === 'admin') && !isAdmin) {
+                  // Enforce role, Admin Dashboard module permissions, and recipient targeting
+                  const canShowLiveBanner = canViewNotificationRecord({
+                    data: d,
+                    userIds: [user.uid, member?.id, (member as any)?.accountId],
+                    userPhones: [user.phoneNumber, member?.phone, (member as any)?.mobileNumber],
+                    isAdmin,
+                    isSuperAdmin,
+                    canAccessAdminModule: (modKey) =>
+                      AdminPermissionService.canCurrentUserAccessModuleKey(modKey),
+                  });
+                  if (!canShowLiveBanner) {
                     return;
-                  }
-                  // Filter out member-targeted alerts meant for a different member
-                  const targetMember = String(d.targetMemberId || d.recipientId || '').trim();
-                  if (targetMember && targetMember !== user.uid) {
-                    const userPhone10 = String(user.phoneNumber || member?.phone || '')
-                      .replace(/\D/g, '')
-                      .slice(-10);
-                    const targetPhone10 = String(d.targetPhone || '')
-                      .replace(/\D/g, '')
-                      .slice(-10);
-                    if (!userPhone10 || userPhone10 !== targetPhone10) {
-                      return;
-                    }
                   }
 
                   const nTitle = d.title || 'Church Update';
@@ -1472,17 +1565,26 @@ function Navigation() {
             );
         } catch (_) { }
       };
-      initNotifications();
+
+      interactionHandle = InteractionManager.runAfterInteractions(() => {
+        if (cancelled) return;
+        startTimer = setTimeout(() => {
+          if (!cancelled) initNotifications();
+        }, 900);
+      });
 
       return () => {
+        cancelled = true;
+        interactionHandle?.cancel?.();
+        if (startTimer) clearTimeout(startTimer);
         if (unsubLiveNotifs) unsubLiveNotifs();
       };
     }
-  }, [user, loading, isAdmin, member?.phone]);
+  }, [user, loading, showSplash, isAdmin, member?.phone]);
 
-  // Ensure splash screen always dismisses after a fixed duration and never resets on user state updates
+  // Brief crisp splash reveal that never artificially locks out ready sessions for multi-second durations
   useEffect(() => {
-    const timer = setTimeout(() => setShowSplash(false), 2600);
+    const timer = setTimeout(() => setShowSplash(false), 350);
     return () => clearTimeout(timer);
   }, []);
 
@@ -1551,7 +1653,7 @@ function Navigation() {
       <Stack.Navigator id="approval-pending-navigator" screenOptions={{ headerShown: false, animation: 'none' }}>
         <Stack.Screen
           name="ApprovalPending"
-          component={ApprovalPendingScreen}
+          getComponent={() => require('../screens/auth/ApprovalPendingScreen').default}
           initialParams={{
             phoneNumber: user?.phoneNumber || registrationRequest?.phone || storedPendingData?.phone,
             churchId: activeChurch?.id || registrationRequest?.churchId || storedPendingData?.church,
@@ -1560,8 +1662,8 @@ function Navigation() {
             gender: registrationRequest?.gender || storedPendingData?.gender,
           }}
         />
-        <Stack.Screen name="Login" component={LoginScreen} />
-        <Stack.Screen name="SignUp" component={SignUpScreen} />
+        <Stack.Screen name="Login" getComponent={() => require('../screens/auth/LoginScreen').default} />
+        <Stack.Screen name="SignUp" getComponent={() => require('../screens/auth/SignUpScreen').default} />
       </Stack.Navigator>
     );
   }
@@ -1616,9 +1718,9 @@ function Navigation() {
             <Stack.Screen name="JobCircle" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/job_circle/JobCircleScreen').default)} />
             <Stack.Screen name="JobCircleScreen" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/job_circle/JobCircleScreen').default)} />
             <Stack.Screen name="OpportunityDetailScreen" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/job_circle/OpportunityDetailScreen').default)} />
-            <Stack.Screen name="AdminJobCircleDashboard" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/job_circle/AdminJobCircleDashboard').default)} />
-            <Stack.Screen name="AdminOpportunityEditor" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/job_circle/AdminOpportunityEditor').default)} />
-            <Stack.Screen name="AdminMinistryTeamsScreen" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/job_circle/AdminMinistryTeamsScreen').default)} />
+            <Stack.Screen name="AdminJobCircleDashboard" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('AdminJobCircleDashboard', 'job_circle', () => require('../screens/admin/job_circle/AdminJobCircleDashboard').default))} />
+            <Stack.Screen name="AdminOpportunityEditor" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('AdminOpportunityEditor', 'job_circle', () => require('../screens/admin/job_circle/AdminOpportunityEditor').default))} />
+            <Stack.Screen name="AdminMinistryTeamsScreen" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('AdminMinistryTeamsScreen', 'job_circle', () => require('../screens/admin/job_circle/AdminMinistryTeamsScreen').default))} />
             <Stack.Screen name="Sermons" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/SermonsScreen').default)} />
             <Stack.Screen name="Songs" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/SongsScreen').default)} />
             <Stack.Screen name="EventDetails" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/EventDetailsScreen').default)} />
@@ -1658,20 +1760,20 @@ function Navigation() {
             <Stack.Screen name="BibleQuizReview" getComponent={() => require('../screens/quiz/BibleQuizReviewScreen').default} />
             <Stack.Screen name="BibleQuizLeaderboard" getComponent={() => require('../screens/quiz/BibleQuizLeaderboardScreen').default} />
             {/* Pastor / Admin Specific Screens */}
-            <Stack.Screen name="EventDetail" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/pastor_events/PastorEventDetail').default)} />
-            <Stack.Screen name="CreateEvent" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/pastor_events/CreatePastorEvent').default)} />
-            <Stack.Screen name="RoutePlanner" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/pastor_events/PastorEventRoutePlanner').default)} />
-            <Stack.Screen name="EventMap" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/pastor_events/PastorEventMap').default)} />
-            <Stack.Screen name="AIAssistant" getComponent={() => (isChurchExpired ? LockedFeatureScreen : require('../screens/admin/pastor_events/AIAssistantModal').default)} options={{ presentation: 'modal' }} />
-            <Stack.Screen name="EventAttendees" getComponent={() => require('../screens/admin/EventAttendeesScreen').default} />
-            <Stack.Screen name="AdminRegistrationApprovals" getComponent={() => require('../screens/admin/AdminRegistrationApprovals').default} />
-            <Stack.Screen name="AdminMatrimonyProfileDetail" getComponent={() => require('../screens/admin/AdminMatrimonyProfileDetailScreen').default} />
+            <Stack.Screen name="EventDetail" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('EventDetail', 'pastor_events', () => require('../screens/admin/pastor_events/PastorEventDetail').default))} />
+            <Stack.Screen name="CreateEvent" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('CreateEvent', 'pastor_events', () => require('../screens/admin/pastor_events/CreatePastorEvent').default))} />
+            <Stack.Screen name="RoutePlanner" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('RoutePlanner', 'pastor_events', () => require('../screens/admin/pastor_events/PastorEventRoutePlanner').default))} />
+            <Stack.Screen name="EventMap" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('EventMap', 'pastor_events', () => require('../screens/admin/pastor_events/PastorEventMap').default))} />
+            <Stack.Screen name="AIAssistant" getComponent={() => (isChurchExpired ? LockedFeatureScreen : getGuardedAdminScreen('AIAssistant', 'pastor_events', () => require('../screens/admin/pastor_events/AIAssistantModal').default))} options={{ presentation: 'modal' }} />
+            <Stack.Screen name="EventAttendees" getComponent={() => getGuardedAdminScreen('EventAttendees', 'events', () => require('../screens/admin/EventAttendeesScreen').default)} />
+            <Stack.Screen name="AdminRegistrationApprovals" getComponent={() => getGuardedAdminScreen('AdminRegistrationApprovals', 'approvals', () => require('../screens/admin/AdminRegistrationApprovals').default)} />
+            <Stack.Screen name="AdminMatrimonyProfileDetail" getComponent={() => getGuardedAdminScreen('AdminMatrimonyProfileDetail', 'matrimony', () => require('../screens/admin/AdminMatrimonyProfileDetailScreen').default)} />
           </>
         ) : (
-          <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+          <Stack.Screen name="Onboarding" getComponent={() => require('../screens/auth/OnboardingScreen').default} />
         )
       ) : (
-        <Stack.Screen name="Auth" component={AuthNavigator} />
+        <Stack.Screen name="Auth" getComponent={() => require('./AuthNavigator').default} />
       )}
     </Stack.Navigator>
   );
