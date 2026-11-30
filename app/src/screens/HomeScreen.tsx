@@ -28,6 +28,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Font from 'expo-font';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { formatDateDisplay, formatDateMonthYear, formatSermonDuration, formatTimeTo12Hour } from '../utils/DateUtils';
 import { readInstantCache, writeInstantCache } from '../utils/instantCache';
@@ -625,14 +626,13 @@ const getScreenTheme = (appearance: string = 'warm_white'): ScreenThemeConfig =>
         appearance: 'warm_white',
         bg: '#FAF7F2',
         gradient: [
-          '#FFC59E',
-          '#FFD1AF',
-          '#FFDEC4',
-          '#FFE9D7',
-          '#FFF2E8',
+          '#FBF5EE',
+          '#FAF3EA',
+          '#FCF7F1',
+          '#FAF4EC',
         ],
-        gradientHeight: 180,
-        overscrollTop: '#FFC59E',
+        gradientHeight: 285,
+        overscrollTop: '#FBF5EE',
         overscrollBottom: '#FAF7F2',
         text: '#0B1938',
         textMuted: '#5A708E',
@@ -736,14 +736,13 @@ const getScreenTheme = (appearance: string = 'warm_white'): ScreenThemeConfig =>
         appearance: 'pure_dark',
         bg: '#000000',
         gradient: [
-          '#FFC59E',
-          '#FFD1AF',
-          '#FFDEC4',
-          '#FFE9D7',
-          '#FFF2E8',
+          '#FBF5EE',
+          '#FAF3EA',
+          '#FCF7F1',
+          '#FAF4EC',
         ],
-        gradientHeight: 180,
-        overscrollTop: '#FFC59E',
+        gradientHeight: 285,
+        overscrollTop: '#FBF5EE',
         overscrollBottom: '#000000',
         text: '#FFFFFF',
         textMuted: '#A1A1AA',
@@ -847,14 +846,13 @@ const getScreenTheme = (appearance: string = 'warm_white'): ScreenThemeConfig =>
         appearance: 'pure_white',
         bg: '#FFFFFF',
         gradient: [
-          '#FFC59E',
-          '#FFD1AF',
-          '#FFDEC4',
-          '#FFE9D7',
-          '#FFF2E8',
+          '#FBF5EE',
+          '#FAF3EA',
+          '#FCF7F1',
+          '#FAF4EC',
         ],
-        gradientHeight: 180,
-        overscrollTop: '#FFC59E',
+        gradientHeight: 285,
+        overscrollTop: '#FBF5EE',
         overscrollBottom: '#FFFFFF',
         text: '#0B1938',
         textMuted: '#5A708E',
@@ -983,52 +981,95 @@ const HERO_SLIDES: HeroSlideItem[] = [
     telugu: 'రేమా కుటుంబానికి స్వాగతం',
     subtitle: 'Always with you, wherever you are.',
   },
-  {
-    key: 'sermons',
-    icon: 'sermons',
-    title: 'Hear the Word anywhere',
-    telugu: 'ఎక్కడైనా దేవుని వాక్యం వినండి',
-    subtitle: 'Watch or listen to every Sunday message.',
-    ctaLabel: 'Watch sermons',
-    route: 'Sermons',
-  },
-  {
-    key: 'prayer',
-    icon: 'prayer',
-    title: 'You never pray alone',
-    telugu: 'మీరు ఎప్పుడూ ఒంటరిగా ప్రార్థించరు',
-    subtitle: 'Share a request and the church stands with you.',
-    ctaLabel: 'Open prayer',
-    route: 'Prayer',
-  },
-  {
-    key: 'celebrate',
-    icon: 'celebrate',
-    title: 'Celebrate together',
-    telugu: 'కలిసి ఆనందిద్దాం',
-    subtitle: 'Send birthday and anniversary greetings with a verse.',
-    ctaLabel: 'See celebrations',
-    route: 'Celebration',
-  },
-  {
-    key: 'giving',
-    icon: 'giving',
-    title: 'Give with joy',
-    telugu: 'సంతోషంగా ఇవ్వండి',
-    subtitle: 'Support the ministry securely, with a receipt every time.',
-    ctaLabel: 'Give now',
-    route: 'Give',
-  },
-  {
-    key: 'matrimony',
-    icon: 'matrimony',
-    title: 'Blessed unions in Christ',
-    telugu: 'క్రీస్తులో ఆశీర్వదించబడిన బంధాలు',
-    subtitle: 'Find a Christ-centred match in the church family.',
-    ctaLabel: 'Explore matches',
-    route: 'Matrimony',
-  },
 ];
+
+/* ───────────── Ornate Copperplate Calligraphic "G" Glyph ───────────── */
+const OrnateCalligraphicG = ({ size = 38, color = '#5A141E' }: { size?: number; color?: string }) => (
+  <Svg
+    width={Math.round(size * 0.96)}
+    height={size}
+    viewBox="0 0 48 50"
+    fill="none"
+    style={{ marginRight: -3, marginBottom: -7 }}
+  >
+    {/* Outer calligraphic crown & left bow with graceful swell */}
+    <Path
+      d="M35.5 11.5 C34 5.5, 23 4.5, 15.5 9.5 C8 14.5, 6 24.5, 11.5 31.5 C16.5 37.5, 27.5 36.5, 34 27.5"
+      stroke={color}
+      strokeWidth="2.4"
+      strokeLinecap="round"
+    />
+    {/* Delicate calligraphic inner swell on left curve */}
+    <Path
+      d="M14.5 10.5 C9.2 15.2, 8.2 24, 12.8 30.2 C16.2 34.8, 23.2 35.5, 29 31.5"
+      stroke={color}
+      strokeWidth="1.2"
+      strokeLinecap="round"
+      opacity="0.85"
+    />
+    {/* Top-right decorative Spencerian curl */}
+    <Path
+      d="M35.5 11.5 C37 15.2, 32.5 18.2, 28 16.5 C24.5 15.2, 25 11, 28.5 10.2 C31.5 9.5, 34 11, 35 13"
+      stroke={color}
+      strokeWidth="1.45"
+      strokeLinecap="round"
+    />
+    {/* Descending calligraphic stem & bottom-left flourish loop */}
+    <Path
+      d="M36 21.5 C34.5 28.5, 31 38, 23.5 43.2 C16.5 48, 7.5 46.2, 6.2 40.5 C5 35.2, 10.5 31.5, 16.5 33.2 C20.5 34.4, 22 37.8, 19.5 40.2"
+      stroke={color}
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    {/* Crisp crossbar flourish entry on right */}
+    <Path
+      d="M31.5 22.5 C34.5 21, 38.5 20.5, 41 21.8"
+      stroke={color}
+      strokeWidth="1.4"
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
+/* ───────────── Ornate Antique Gold Calligraphic Flourish ───────────── */
+const GoldFlourish = ({ width = 220 }: { width?: number }) => {
+  const height = Math.round(width * 0.145);
+  return (
+    <Svg width={width} height={height} viewBox="0 0 260 38" fill="none">
+      <Defs>
+        <SvgLinearGradient id="heroGoldGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <Stop offset="0%" stopColor="#9E7B3B" />
+          <Stop offset="25%" stopColor="#C9A351" />
+          <Stop offset="50%" stopColor="#8C6A2B" />
+          <Stop offset="75%" stopColor="#D6B260" />
+          <Stop offset="100%" stopColor="#9E7B3B" />
+        </SvgLinearGradient>
+        <SvgLinearGradient id="heroGoldLight" x1="0%" y1="0%" x2="100%" y2="0%">
+          <Stop offset="0%" stopColor="#B8944C" stopOpacity="0.65" />
+          <Stop offset="50%" stopColor="#DFBE72" stopOpacity="0.95" />
+          <Stop offset="100%" stopColor="#B8944C" stopOpacity="0.65" />
+        </SvgLinearGradient>
+      </Defs>
+      {/* Primary symmetrical sweeping calligraphic scroll */}
+      <Path
+        d="M12 6 C14 14, 24 17, 42 15 C64 12, 82 6, 108 12 C121 15, 130 21, 146 25 C164 29, 180 26, 179 20 C178 14, 162 12, 142 17 C124 21, 106 30, 86 27 C74 25, 72 19, 82 15 C96 10, 118 14, 136 18 C160 23, 186 8, 214 13 C234 16, 246 14, 248 6"
+        stroke="url(#heroGoldGrad)"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Secondary delicate twin ribbon echo */}
+      <Path
+        d="M20 10 C28 16, 44 16, 62 12 C84 7, 104 9, 126 16 C142 21, 160 28, 174 24 C184 21, 182 14, 168 12 C150 9, 128 17, 108 24 C92 29, 76 28, 75 21 C74 15, 88 12, 106 14 C128 17, 152 15, 174 11 C198 6, 224 16, 240 10"
+        stroke="url(#heroGoldLight)"
+        strokeWidth="0.95"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
 
 const PremiumHero = ({
   userName, userPhotoUrl, bellRotate, onBellPress, onProfilePress, onSlideAction, topInset, onHeight, theme,
@@ -1051,6 +1092,22 @@ const PremiumHero = ({
       .join('')
   ) || 'M';
   const [avatarError, setAvatarError] = useState(false);
+  const [heroFontsLoaded, setHeroFontsLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Font.loadAsync({
+      GreatVibes: require('../../assets/fonts/GreatVibes-Regular.ttf'),
+      CinzelSemiBold: require('../../assets/fonts/Cinzel-SemiBold.ttf'),
+    })
+      .then(() => {
+        if (active) setHeroFontsLoaded(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setAvatarError(false);
@@ -1062,171 +1119,132 @@ const PremiumHero = ({
   const isSmallPhone = heroWidth < 350;   // e.g. iPhone SE (~320-340px)
   const deviceScale = isSmallPhone ? 0.86 : isCompactPhone ? 0.92 : 1.0;
 
-  // 1. User Name & Greeting Text: Flexible length-based, scaled proportionally by device
+  // 1. User Name & Greeting Text: Clean sans-serif matching reference image
   const nameLen = fullName.length;
-  const baseUserNameSize = nameLen <= 8 ? 25 : nameLen <= 14 ? 22 : nameLen <= 20 ? 19 : 17;
+  const baseUserNameSize = nameLen <= 10 ? 22 : nameLen <= 16 ? 20 : nameLen <= 22 ? 18.5 : 16.5;
   const dynamicUserNameSize = Math.round(baseUserNameSize * deviceScale);
   const greetingTextSize = dynamicUserNameSize;
 
   // Responsive element widths
-  const avatarSize = isSmallPhone ? 50 : isCompactPhone ? 54 : 58;
-  const bellSize = isSmallPhone ? 36 : isCompactPhone ? 38 : 40;
+  const avatarSize = isSmallPhone ? 52 : isCompactPhone ? 56 : 60;
+  const bellSize = isSmallPhone ? 38 : isCompactPhone ? 40 : 44;
 
-  // Simultaneous native cross-dissolve across pre-mounted slides (zero blink, zero movement, fixed height)
-  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
-  const slideOpacities = useRef(
-    HERO_SLIDES.map((_, i) => new Animated.Value(i === 0 ? 1 : 0))
-  ).current;
+  // Static Welcome showcase (single slide, no rotation)
+  const welcomeSlide = HERO_SLIDES[0];
 
-  useEffect(() => {
-    let currIdx = 0;
-    const interval = setInterval(() => {
-      const oldIdx = currIdx;
-      const nextIdx = (currIdx + 1) % HERO_SLIDES.length;
-      currIdx = nextIdx;
-      setActiveSlideIdx(nextIdx);
-
-      Animated.parallel([
-        Animated.timing(slideOpacities[oldIdx], {
-          toValue: 0,
-          duration: 600,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(slideOpacities[nextIdx], {
-          toValue: 1,
-          duration: 600,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }, 4200);
-
-    return () => clearInterval(interval);
-  }, [slideOpacities]);
-
-  const renderSlideIcon = (iconName: HeroSlideIcon) => {
-    const iconSize = 13;
-    const color = '#FFFFFF';
-    switch (iconName) {
-      case 'sermons':
-        return <Play size={iconSize} color={color} strokeWidth={2.3} />;
-      case 'prayer':
-        return <Heart size={iconSize} color={color} strokeWidth={2.3} />;
-      case 'celebrate':
-        return <Sparkles size={iconSize} color={color} strokeWidth={2.3} />;
-      case 'giving':
-        return <DollarSign size={iconSize} color={color} strokeWidth={2.3} />;
-      case 'matrimony':
-        return (
-          <Svg width={14} height={14} viewBox="0 0 24 24" fill="none">
-            <Circle cx="9.5" cy="13.5" r="5" stroke={color} strokeWidth={2.1} />
-            <Circle cx="14.5" cy="13.5" r="5" stroke={color} strokeWidth={2.1} />
-            <Path d="M12 4.5l1.1 1.7-1.1 1.7-1.1-1.7L12 4.5z" fill={color} />
-          </Svg>
-        );
-    }
-  };
-
-  const renderSlideBody = (slide: HeroSlideItem) => {
-    if (slide.brand) {
-      return (
-        <>
-          <View style={hStyles.welcomeBrandRow}>
-            <Text
-              style={[
-                hStyles.welcomeBrandName,
-                isSmallPhone && { fontSize: 36, lineHeight: 40 },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {slide.brand}
-            </Text>
-            <Text
-              style={[
-                hStyles.welcomeBrandSub,
-                isSmallPhone && { fontSize: 15.5, lineHeight: 19 },
-              ]}
-              numberOfLines={2}
-            >
-              {slide.title.replace(/\s+/, '\n')}
-            </Text>
-          </View>
-
-          <Text
-            style={[
-              hStyles.slideTelugu,
-              { fontSize: isSmallPhone ? 14 : 15.5, marginTop: 4 },
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.78}
-          >
-            {slide.telugu}
-          </Text>
-
-          <Text
-            style={[
-              hStyles.slideSub,
-              { fontSize: isSmallPhone ? 12 : 13, marginTop: 2 },
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.72}
-          >
-            {slide.subtitle}
-          </Text>
-        </>
-      );
-    }
+  const renderWelcomeShowcase = (slide: HeroSlideItem) => {
+    const rhemaSize = isSmallPhone ? 38 : isCompactPhone ? 42 : 46;
+    const subTitleSize = isSmallPhone ? 18 : isCompactPhone ? 20 : 22;
+    const ornateGSize = isSmallPhone ? 32 : isCompactPhone ? 35 : 38;
+    const titleUpper = (slide.title || 'Global Ministries').toUpperCase();
+    const firstChar = titleUpper.charAt(0);
+    const restChars = titleUpper.slice(1);
 
     return (
-      <>
+      <View style={hStyles.royalWelcomeWrap}>
+        {/* Two-Tone Serif Eyebrow: WELCOME (burgundy) + TO (antique gold) */}
         <Text
+          {...({ fixedFontSize: true, allowFontScaling: false } as any)}
           style={[
-            hStyles.slideMainTitle,
-            { fontSize: isSmallPhone ? 19.5 : 22, lineHeight: isSmallPhone ? 24 : 27 },
+            hStyles.royalEyebrow,
+            {
+              fontFamily: heroFontsLoaded ? 'CinzelSemiBold' : SERIF,
+              fontWeight: heroFontsLoaded ? 'normal' : '600',
+            },
+            isSmallPhone && { fontSize: 11.5, letterSpacing: 3.2 },
+          ]}
+        >
+          {(() => {
+            const eyebrowText = (slide.eyebrow || 'WELCOME TO').toUpperCase().trim();
+            const parts = eyebrowText.split(/\s+/);
+            if (parts.length >= 2) {
+              const lastWord = parts.pop();
+              return (
+                <>
+                  <Text style={{ color: '#5C1D24' }}>{parts.join(' ')} </Text>
+                  <Text style={{ color: '#A68238' }}>{lastWord}</Text>
+                </>
+              );
+            }
+            return <Text style={{ color: '#5C1D24' }}>{eyebrowText}</Text>;
+          })()}
+        </Text>
+
+        {/* Cinzel Display Serif: RHEMA (compact height) */}
+        <Text
+          {...({ fixedFontSize: true, allowFontScaling: false } as any)}
+          style={[
+            hStyles.royalBrandName,
+            {
+              fontSize: rhemaSize,
+              lineHeight: Math.round(rhemaSize * 1.02),
+              fontFamily: heroFontsLoaded ? 'CinzelSemiBold' : SERIF,
+              fontWeight: heroFontsLoaded ? 'normal' : '600',
+            },
           ]}
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.8}
         >
-          {slide.title}
+          {(slide.brand || 'Rhema').toUpperCase()}
         </Text>
 
+        {/* Ornate Calligraphic G + Cinzel Burgundy LOBAL MINISTRIES */}
+        <View style={hStyles.royalSubTitleRow}>
+          {firstChar === 'G' ? (
+            <OrnateCalligraphicG size={ornateGSize} color="#5A141E" />
+          ) : (
+            <Text
+              {...({ fixedFontSize: true, allowFontScaling: false } as any)}
+              style={[
+                hStyles.royalOrnateInitial,
+                {
+                  fontSize: ornateGSize,
+                  lineHeight: Math.round(ornateGSize * 1.05),
+                  fontFamily: heroFontsLoaded ? 'GreatVibes' : SERIF,
+                  fontStyle: heroFontsLoaded ? 'normal' : 'italic',
+                },
+              ]}
+            >
+              {firstChar}
+            </Text>
+          )}
+          <Text
+            {...({ fixedFontSize: true, allowFontScaling: false } as any)}
+            style={[
+              hStyles.royalSubTitleText,
+              {
+                fontSize: subTitleSize,
+                lineHeight: Math.round(subTitleSize * 1.16),
+                fontFamily: heroFontsLoaded ? 'CinzelSemiBold' : SERIF,
+                fontWeight: heroFontsLoaded ? 'normal' : '600',
+              },
+            ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {restChars}
+          </Text>
+        </View>
+
+        {/* Antique Gold Calligraphic Flourish */}
+        <View style={hStyles.royalFlourishWrap}>
+          <GoldFlourish width={isSmallPhone ? 180 : isCompactPhone ? 200 : 220} />
+        </View>
+
+        {/* Tagline: Always with you, wherever you are. */}
         <Text
-          style={[hStyles.slideTelugu, { fontSize: 12.5, marginTop: 1 }]}
+          {...({ fixedFontSize: true, allowFontScaling: false } as any)}
+          style={[
+            hStyles.royalTagline,
+            isSmallPhone && { fontSize: 13 },
+          ]}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.78}
         >
-          {slide.telugu}
-        </Text>
-
-        <Text
-          style={[hStyles.slideSub, { fontSize: 12.5, lineHeight: 17, marginTop: 2 }]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.72}
-        >
           {slide.subtitle}
         </Text>
-
-        {slide.ctaLabel && slide.route ? (
-          <TouchableOpacity
-            style={hStyles.celebrateCta}
-            onPress={() => onSlideAction && onSlideAction(slide.route!)}
-            activeOpacity={0.88}
-          >
-            {slide.icon ? renderSlideIcon(slide.icon) : null}
-            <Text style={hStyles.celebrateCtaText}>{slide.ctaLabel}</Text>
-            <View style={hStyles.celebrateCtaArrow}>
-              <ChevronRight size={13} color="#FFFFFF" strokeWidth={2.5} />
-            </View>
-          </TouchableOpacity>
-        ) : null}
-      </>
+      </View>
     );
   };
 
@@ -1236,10 +1254,10 @@ const PremiumHero = ({
   }, [enter]);
 
   return (
-    <View style={[hStyles.hero, { paddingTop: Math.max(0, topInset - 6) }]} onLayout={(e) => onHeight && onHeight(e.nativeEvent.layout.height)}>
+    <View style={[hStyles.hero, { paddingTop: Math.max(4, topInset) }]} onLayout={(e) => onHeight && onHeight(e.nativeEvent.layout.height)}>
       <Animated.View style={{ opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] }}>
 
-        {/* GREETING ROW: Member Profile Circle + Greeting/Name + Bell */}
+        {/* GREETING ROW: Member Profile Circle + Greeting/Name + White Bell Circle */}
         <View style={hStyles.greetingRowDirect}>
           {/* Member Profile Circle */}
           <Pressable
@@ -1255,7 +1273,7 @@ const PremiumHero = ({
               pressed && { opacity: 0.84, transform: [{ scale: 0.95 }] },
             ]}
           >
-            <View style={[hStyles.avatarInner, { borderRadius: (avatarSize - 4) / 2 }]}>
+            <View style={[hStyles.avatarInner, { borderRadius: (avatarSize - 5) / 2 }]}>
               {userPhotoUrl && !avatarError ? (
                 <CachedImage
                   source={{ uri: userPhotoUrl }}
@@ -1265,7 +1283,7 @@ const PremiumHero = ({
                 />
               ) : (
                 <LinearGradient
-                  colors={theme.isDark ? ['#EA580C', '#C2410C'] : ['#2563EB', '#1D4ED8']}
+                  colors={['#5A141E', '#3D0D14']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={hStyles.avatarFallback}
@@ -1278,46 +1296,43 @@ const PremiumHero = ({
             </View>
           </Pressable>
 
-          {/* Center Column: Serif Greeting + Bold Serif User Name */}
-          <View style={{ flex: 1, minWidth: 0, marginLeft: isSmallPhone ? 10 : 12, paddingRight: isCompactPhone ? 8 : 12, justifyContent: 'center' }}>
+          {/* Center Column: Clean Sans-Serif Greeting + Bold User Name */}
+          <View style={{ flex: 1, minWidth: 0, marginLeft: isSmallPhone ? 12 : 14, paddingRight: isCompactPhone ? 8 : 12, justifyContent: 'center' }}>
             <Text
               {...({ fixedFontSize: true, allowFontScaling: false } as any)}
               style={[
                 hStyles.greetingText,
                 {
-                  color: theme.heroGreet,
+                  color: '#1C1917',
                   fontSize: greetingTextSize,
                 }
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.68}
+              minimumFontScale={0.72}
             >
               {greet}
             </Text>
 
-            {/* USER NAME: Flexible responsive sizing (short = big, long = clearly visible) */}
             <Text
               {...({ fixedFontSize: true, allowFontScaling: false } as any)}
               style={[
                 hStyles.userName,
                 {
-                  color: theme.heroText,
-                  textShadowColor: 'transparent',
-                  textShadowRadius: 0,
+                  color: '#141210',
                   marginTop: 1,
                   fontSize: dynamicUserNameSize,
                 }
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.68}
+              minimumFontScale={0.72}
             >
               {fullName}
             </Text>
           </View>
 
-          {/* Right Column: Bell Button */}
+          {/* Right Column: Clean White Circular Bell Button */}
           <TouchableOpacity
             style={[
               hStyles.bellBtn,
@@ -1327,36 +1342,24 @@ const PremiumHero = ({
                 borderRadius: bellSize / 2,
                 marginLeft: 0,
                 backgroundColor: '#FFFFFF',
-                borderColor: 'rgba(255,255,255,0.8)',
+                borderColor: 'rgba(15, 23, 42, 0.04)',
               }
             ]}
             onPress={onBellPress}
             activeOpacity={0.75}
           >
             <Animated.View style={{ transform: [{ rotate: bellRotate }] }}>
-              <Bell color={theme.isDark ? '#EA580C' : '#2563EB'} size={isSmallPhone ? 17 : isCompactPhone ? 18 : 20} strokeWidth={2} />
+              <Bell color="#274685" size={isSmallPhone ? 18 : isCompactPhone ? 19 : 21} strokeWidth={1.9} />
             </Animated.View>
             <View style={[hStyles.bellDot, { borderColor: '#FFFFFF' }]} />
           </TouchableOpacity>
         </View>
 
-        {/* Horizontal border line below member profile & name */}
-        <View style={hStyles.heroDivider} />
-
-        {/* Simultaneous Cross-Dissolve Hero Showcase (fixed height, zero blink) */}
-        <View style={hStyles.celebrationWrap}>
-          {HERO_SLIDES.map((slide, idx) => (
-            <Animated.View
-              key={slide.key}
-              pointerEvents={idx === activeSlideIdx ? 'auto' : 'none'}
-              style={[
-                hStyles.slidePage,
-                { opacity: slideOpacities[idx] },
-              ]}
-            >
-              {renderSlideBody(slide)}
-            </Animated.View>
-          ))}
+        {/* Static Welcome Showcase (no remaining slides) */}
+        <View style={[hStyles.celebrationWrap, { height: isSmallPhone ? 192 : 208 }]}>
+          <View style={hStyles.slidePage}>
+            {renderWelcomeShowcase(welcomeSlide)}
+          </View>
         </View>
 
       </Animated.View>
@@ -1373,21 +1376,21 @@ const hStyles = StyleSheet.create({
   logoFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   logoInitials: { color: C.gold, fontSize: 17, fontWeight: '800', fontFamily: SERIF, letterSpacing: 0.5 },
   avatarRing: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    padding: 2,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    padding: 2.5,
     backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOpacity: 0.14,
-    shadowRadius: 5,
+    shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
     elevation: 4,
     flexShrink: 0,
   },
   avatarInner: {
     flex: 1,
-    borderRadius: 27,
+    borderRadius: 28,
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
   },
@@ -1397,9 +1400,22 @@ const hStyles = StyleSheet.create({
   churchName: { fontSize: 18, fontWeight: '800', fontFamily: SERIF, letterSpacing: 0 },
   taglineRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 5 },
   tagline: { flexShrink: 1, fontSize: 14, fontStyle: 'italic', fontFamily: SERIF, letterSpacing: 0.4 },
-  bellBtn: { width: 40, height: 40, borderRadius: 20, marginLeft: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  bellDot: { position: 'absolute', top: 7, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: '#F95738', borderWidth: 1.5 },
-  greetingRowDirect: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 4 },
+  bellBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    marginLeft: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  bellDot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#EA580C', borderWidth: 1.5 },
+  greetingRowDirect: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 6, paddingBottom: 6 },
   heroDivider: {
     height: 1,
     marginHorizontal: 20,
@@ -1409,72 +1425,115 @@ const hStyles = StyleSheet.create({
   celebrationWrap: {
     position: 'relative',
     overflow: 'hidden',
-    height: 158,
+    height: 208,
   },
   slidePage: {
     ...StyleSheet.absoluteFillObject,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 12,
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
   },
-  welcomeBrandRow: {
+  royalWelcomeWrap: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  royalSlideWrap: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  royalEyebrow: {
+    fontFamily: SERIF,
+    fontSize: 13,
+    letterSpacing: 3.8,
+    color: '#5C1D24',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  royalBrandName: {
+    fontFamily: SERIF,
+    fontSize: 46,
+    lineHeight: 47,
+    letterSpacing: 3.0,
+    color: '#1E1E22',
+    textAlign: 'center',
+    transform: [{ scaleY: 0.92 }],
+    textShadowColor: 'rgba(0, 0, 0, 0.18)',
+    textShadowOffset: { width: 0, height: 2.5 },
+    textShadowRadius: 5,
+  },
+  royalSubTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    marginTop: 1,
+    paddingHorizontal: 8,
   },
-  welcomeBrandName: {
-    fontSize: 44,
-    lineHeight: 48,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-    color: '#231642',
+  royalOrnateInitial: {
+    color: '#5A141E',
+    marginRight: -1,
+    paddingLeft: 4,
+    paddingRight: 2,
   },
-  welcomeBrandSub: {
-    fontSize: 17.5,
-    lineHeight: 21,
-    fontWeight: '700',
-    color: '#231642',
-    textAlign: 'left',
-  },
-  slideMainTitle: {
-    fontSize: 21,
-    lineHeight: 26,
-    fontWeight: '800',
+  royalSubTitleText: {
     fontFamily: SERIF,
-    color: '#2E1A47',
+    letterSpacing: 1.0,
+    color: '#5A141E',
     textAlign: 'center',
   },
-  slideTelugu: {
-    fontSize: 12,
+  royalFlourishWrap: {
+    marginTop: 2,
+    marginBottom: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  royalTagline: {
+    fontSize: 14.5,
+    fontWeight: '400',
+    color: '#4A4542',
+    textAlign: 'center',
+    letterSpacing: 0.2,
+  },
+  slideMainTitle: {
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '700',
-    color: '#9A6700',
+    fontFamily: SERIF,
+    color: '#1E1E22',
+    textAlign: 'center',
+    letterSpacing: 0.4,
+  },
+  slideTelugu: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#5A141E',
     textAlign: 'center',
     marginTop: 1,
   },
   slideSub: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#475569',
+    fontSize: 13,
+    fontWeight: '400',
+    color: '#4A4542',
     textAlign: 'center',
-    lineHeight: 16.5,
+    lineHeight: 18,
     width: '100%',
   },
   celebrateCta: {
-    marginTop: 8,
-    backgroundColor: '#2E1A47',
+    marginTop: 10,
+    backgroundColor: '#5A141E',
     borderRadius: 99,
     paddingLeft: 14,
     paddingRight: 7,
-    paddingVertical: 6,
+    paddingVertical: 6.5,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    shadowColor: '#2E1A47',
-    shadowOpacity: 0.18,
+    shadowColor: '#5A141E',
+    shadowOpacity: 0.2,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 3 },
     elevation: 3,
@@ -1497,8 +1556,8 @@ const hStyles = StyleSheet.create({
   greetingCard: { borderRadius: 24, paddingVertical: 18, paddingHorizontal: 18, borderWidth: 1, overflow: 'hidden', position: 'relative' },
   cardInnerFrame: { position: 'absolute', top: 6, left: 6, right: 6, bottom: 6, borderRadius: 18, borderWidth: 1 },
   cardRow: { flexDirection: 'row', alignItems: 'center' },
-  greetingText: { fontSize: 23, fontWeight: 'normal', fontFamily: SERIF, letterSpacing: 0.2 },
-  userName: { fontSize: 23, fontWeight: '700', fontFamily: SERIF, letterSpacing: 0.2, marginTop: 2, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
+  greetingText: { fontSize: 21, fontWeight: '400', letterSpacing: -0.1 },
+  userName: { fontSize: 21, fontWeight: '800', letterSpacing: -0.2, marginTop: 1 },
   blessedPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingVertical: 4.5, paddingLeft: 8, paddingRight: 12, borderRadius: 20, borderWidth: 1, gap: 6 },
   blessedText: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.5 },
   dateCol: { flexDirection: 'row', alignItems: 'center', marginLeft: 4 },
