@@ -161,25 +161,14 @@ export function KidsQuizExperienceView({
   if (stage === 'intro') {
     return (
       <View style={[styles.root, { backgroundColor: screenBg }]}>
-        <View style={[styles.headerRow, { borderBottomColor: border }]}>
+        <View style={[styles.headerRow, { borderBottomColor: 'transparent' }]}>
           <TouchableOpacity
             onPress={onClose}
-            style={[styles.backCircleBtn, { backgroundColor: cardBg, borderColor: border }]}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={styles.backBtnBare}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <ArrowLeft size={19} color={textPrimary} />
+            <ArrowLeft size={22} color={textPrimary} strokeWidth={2.4} />
           </TouchableOpacity>
-
-          <View style={styles.headerCenter}>
-            <Text style={[styles.headerEyebrow, { color: violetAccent }]}>
-              {isPreview ? 'QUIZ PREVIEW' : 'BIBLE QUIZ'}
-            </Text>
-            <Text style={[styles.headerTitleSerif, { color: textPrimary }]} numberOfLines={1}>
-              {quiz.title}
-            </Text>
-          </View>
-
-          <View style={{ width: 38 }} />
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.introScroll}>
@@ -290,16 +279,13 @@ export function KidsQuizExperienceView({
         <View style={[styles.headerRow, { borderBottomColor: border }]}>
           <TouchableOpacity
             onPress={() => setStage('intro')}
-            style={[styles.backCircleBtn, { backgroundColor: cardBg, borderColor: border }]}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={styles.backBtnBare}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <ArrowLeft size={19} color={textPrimary} />
+            <ArrowLeft size={22} color={textPrimary} strokeWidth={2.4} />
           </TouchableOpacity>
 
           <View style={styles.headerCenter}>
-            <Text style={[styles.headerTitleSerif, { color: textPrimary }]} numberOfLines={1}>
-              {quiz.title}
-            </Text>
             <Text style={[styles.playingProgressSub, { color: textSecondary }]}>
               Question {currentIndex + 1} of {totalQuestions}
             </Text>
@@ -635,6 +621,12 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: 19,
     borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backBtnBare: {
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },

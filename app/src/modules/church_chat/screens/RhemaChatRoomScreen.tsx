@@ -18,15 +18,20 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Reanimated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import * as Clipboard from 'expo-clipboard';
+import * as Contacts from 'expo-contacts';
 import { Audio, ResizeMode, Video } from 'expo-av';
 import {
   ArrowLeft,
   BellOff,
+  Check,
   CheckSquare,
+  CornerUpRight,
+  Download,
   Flag,
   Info,
   Lock,
@@ -47,8 +52,18 @@ import InAppDocumentViewerModal, {
   InAppDocumentViewerDoc,
 } from '../../../components/InAppDocumentViewerModal';
 import { useChatTheme } from '../constants/useChatTheme';
-import { rhemaChatService } from '../services/rhemaChatService';
+import {
+  makeRoomDetailsCacheKey,
+  makeRoomMessagesCacheKey,
+  rhemaChatService,
+} from '../services/rhemaChatService';
 import { rhemaDirectoryService } from '../services/rhemaDirectoryService';
+import {
+  getInstantMemory,
+  readInstantCache,
+  removeInstantCache,
+  writeInstantCache,
+} from '../../../utils/instantCache';
 import { rhemaChatMediaService, PickedLocalAsset } from '../services/rhemaChatMediaService';
 import {
   ChatBlockRecord,
@@ -62,6 +77,7 @@ import {
 import AvatarWithStatus from '../components/AvatarWithStatus';
 import MessageBubble, { formatTime12h } from '../components/MessageBubble';
 import ChatComposerPill from '../components/ChatComposerPill';
+import ChatWallpaperPattern from '../components/ChatWallpaperPattern';
 import AttachmentSheet from '../components/AttachmentSheet';
 import ReactionBarPopup from '../components/ReactionBarPopup';
 import TypingIndicatorBubble from '../components/TypingIndicatorBubble';
@@ -105,8 +121,32 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   const peerUid: string | undefined = route?.params?.peerUid;
   const [peerPhone, setPeerPhone] = useState<string>(route?.params?.peerPhone || '');
 
-  const [roomDetails, setRoomDetails] = useState<ChatRoomDetails | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  useEffect(() => {
+    if (route?.params?.openSearch) {
+      setInChatSearchOpen(true);
+      navigation.setParams({ openSearch: undefined });
+    }
+  }, [route?.params?.openSearch, navigation]);
+
+  const roomMsgsCacheKey = useMemo(
+    () => makeRoomMessagesCacheKey(churchId, myUid, roomId),
+    [churchId, myUid, roomId]
+  );
+  const roomDetailsCacheKey = useMemo(
+    () => makeRoomDetailsCacheKey(churchId, myUid, roomId),
+    [churchId, myUid, roomId]
+  );
+
+  const [roomDetails, setRoomDetails] = useState<ChatRoomDetails | null>(
+    () => getInstantMemory<ChatRoomDetails>(roomDetailsCacheKey) || null
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>(
+    () => getInstantMemory<ChatMessage[]>(roomMsgsCacheKey) || []
+  );
+  const hasLiveMessagesRef = useRef(false);
+  const hasLiveDetailsRef = useRef(false);
+  const [pendingMessages, setPendingMessages] = useState<ChatMessage[]>([]);
+  const cancelledPendingIdsRef = useRef<Set<string>>(new Set());
   const [msgLimit, setMsgLimit] = useState(120);
   const [presence, setPresence] = useState<ChatPresenceState | null>(null);
   const [typingUsers, setTypingUsers] = useState<ChatTypingUser[]>([]);
@@ -130,19 +170,26 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [voiceLevels, setVoiceLevels] = useState<number[]>(() => Array(64).fill(0));
+  const [recordedVoice, setRecordedVoice] = useState<{ uri: string; durationMs: number } | null>(null);
+  const [kbVisible, setKbVisible] = useState(false);
 
   // Media preview modals
-  const [galleryModal, setGalleryModal] = useState<{
-    items: ChatMediaAttachment[];
-    index: number;
-  } | null>(null);
+  const [previewPhotoIndex, setPreviewPhotoIndex] = useState<number | null>(null);
+  const [previewHeaderVisible, setPreviewHeaderVisible] = useState(true);
+  const [saveToastVisible, setSaveToastVisible] = useState(false);
+  const saveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [videoModal, setVideoModal] = useState<ChatMediaAttachment | null>(null);
   const [docModal, setDocModal] = useState<InAppDocumentViewerDoc | null>(null);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reactionSheetMsg, setReactionSheetMsg] = useState<ChatMessage | null>(null);
   const [reportReason, setReportReason] = useState('Inappropriate content');
   const [reportDetails, setReportDetails] = useState('');
   const [e2eeState, setE2eeState] = useState<E2EEStateSnapshot>(() => e2eeService.getState());
   const [e2eeModalMode, setE2eeModalMode] = useState<ChatEncryptionModalMode | null>(null);
+  const [floatingDateLabel, setFloatingDateLabel] = useState<string | null>(null);
+  const isUserScrollingRef = useRef(false);
+  const hideFloatingDateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setE2eeState(e2eeService.getState());
@@ -181,11 +228,30 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
 
   useEffect(() => {
     if (!myUid || !roomId) return;
+    let active = true;
+    hasLiveDetailsRef.current = false;
+
+    const memDetails = getInstantMemory<ChatRoomDetails>(roomDetailsCacheKey);
+    if (memDetails) {
+      setRoomDetails(memDetails);
+    } else {
+      readInstantCache<ChatRoomDetails>(roomDetailsCacheKey).then((cached) => {
+        if (active && !hasLiveDetailsRef.current && cached?.data) {
+          setRoomDetails(cached.data);
+        }
+      });
+    }
 
     rhemaChatService.startPresenceTracking(churchId, myUid, roomId);
     rhemaChatService.setActiveRoom(churchId, myUid, roomId);
 
-    const unsubDetails = rhemaChatService.subscribeRoomDetails(churchId, roomId, setRoomDetails);
+    const unsubDetails = rhemaChatService.subscribeRoomDetails(churchId, roomId, (details) => {
+      hasLiveDetailsRef.current = true;
+      setRoomDetails(details);
+      if (details) {
+        writeInstantCache(roomDetailsCacheKey, details).catch(() => {});
+      }
+    });
     const unsubTyping = rhemaChatService.subscribeTyping(churchId, roomId, myUid, setTypingUsers);
     const unsubBlocks = rhemaDirectoryService.subscribeBlockedUsers(
       churchId,
@@ -205,6 +271,7 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     }
 
     return () => {
+      active = false;
       unsubDetails();
       unsubTyping();
       unsubBlocks();
@@ -222,15 +289,33 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
 
   useEffect(() => {
     if (!myUid || !roomId) return;
+    let active = true;
+    hasLiveMessagesRef.current = false;
     syncedStaleInboxRef.current = false;
     didInitialReadRef.current = false;
+
+    const memMsgs = getInstantMemory<ChatMessage[]>(roomMsgsCacheKey);
+    if (memMsgs) {
+      setMessages(memMsgs);
+    } else {
+      readInstantCache<ChatMessage[]>(roomMsgsCacheKey).then((cached) => {
+        if (active && !hasLiveMessagesRef.current && cached?.data) {
+          setMessages(cached.data);
+        }
+      });
+    }
+
     const unsubMsgs = rhemaChatService.subscribeRoomMessages(
       churchId,
       roomId,
       myUid,
       msgLimit,
       (list) => {
+        hasLiveMessagesRef.current = true;
         setMessages(list);
+        setPendingMessages((prev) =>
+          prev.length > 0 ? prev.filter((p) => !list.some((m) => m.id === p.id)) : prev
+        );
         if (!syncedStaleInboxRef.current && list.length < msgLimit) {
           syncedStaleInboxRef.current = true;
           rhemaChatService.syncStaleInboxPreview(churchId, roomId, myUid, list).catch(() => {});
@@ -240,39 +325,80 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
           .map((m) => m.id);
         if (unreadIncoming.length > 0 || !didInitialReadRef.current) {
           didInitialReadRef.current = true;
+          const inferredPeer =
+            peerUid ||
+            (!isGroup && roomId.startsWith('dm_')
+              ? roomId
+                  .slice(3)
+                  .split('_')
+                  .find((u) => u && u !== myUid)
+              : undefined);
           rhemaChatService.markRoomRead(
             churchId,
             roomId,
             myUid,
             !isGroup,
-            peerUid,
+            inferredPeer,
             unreadIncoming
           );
         }
       }
     );
-    return () => unsubMsgs();
-  }, [churchId, roomId, myUid, msgLimit, isGroup, peerUid]);
+    return () => {
+      active = false;
+      unsubMsgs();
+    };
+  }, [churchId, roomId, myUid, msgLimit, isGroup, peerUid, roomMsgsCacheKey]);
+
+  const isSearchActive = inChatSearch.trim().length > 0;
+  const isSearchActiveRef = useRef(false);
+  isSearchActiveRef.current = isSearchActive;
+
+  const scrollToBottom = (animated = true) => {
+    if (isSearchActiveRef.current) return;
+    listRef.current?.scrollToOffset({ offset: 0, animated });
+  };
 
   useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      () => setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 120)
-    );
-    return () => showSub.remove();
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKbVisible(true);
+      setTimeout(() => scrollToBottom(true), 100);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKbVisible(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
   }, []);
 
   useEffect(() => {
     if (!inChatSearch && typingUsers.length > 0) {
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
+      setTimeout(() => scrollToBottom(true), 80);
     }
   }, [typingUsers.length, inChatSearch]);
 
+  const combinedMessages = useMemo(() => {
+    if (pendingMessages.length === 0) return messages;
+    const liveIds = new Set(messages.map((m) => m.id));
+    const extras = pendingMessages.filter((pm) => !liveIds.has(pm.id));
+    return extras.length > 0 ? [...messages, ...extras] : messages;
+  }, [messages, pendingMessages]);
+
   const displayedMessages = useMemo(() => {
     const q = inChatSearch.trim().toLowerCase();
-    if (!q) return messages;
-    return messages.filter((m) => m.text.toLowerCase().includes(q));
-  }, [messages, inChatSearch]);
+    if (!q) return combinedMessages;
+    return combinedMessages.filter((m) => m.text.toLowerCase().includes(q));
+  }, [combinedMessages, inChatSearch]);
+
+  const invertedMessages = useMemo(
+    () => [...displayedMessages].reverse(),
+    [displayedMessages]
+  );
+  const listData = isSearchActive ? displayedMessages : invertedMessages;
 
   const clearTypingState = () => {
     if (typingTimerRef.current) {
@@ -329,6 +455,22 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     setReplyTo(null);
     clearTypingState();
 
+    const msgId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticMsg: ChatMessage = {
+      id: msgId,
+      senderUid: myUid,
+      senderName: myName,
+      senderAvatar: myPhoto,
+      type: 'text',
+      text: clean,
+      replyTo: currentReply || undefined,
+      createdAt: Date.now(),
+      deliveredTo: {},
+      readBy: { [myUid]: Date.now() },
+    };
+    setPendingMessages((prev) => [...prev, optimisticMsg]);
+    setTimeout(() => scrollToBottom(true), 40);
+
     try {
       await rhemaChatService.sendMessage({
         churchId,
@@ -345,9 +487,10 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         type: 'text',
         text: clean,
         replyTo: currentReply,
+        msgId,
       });
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
     } catch (err: any) {
+      setPendingMessages((prev) => prev.filter((p) => p.id !== msgId));
       setInputText(clean);
       setReplyTo(currentReply);
       if (err?.message === 'PIN_UNLOCK_REQUIRED') {
@@ -364,12 +507,46 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     caption = ''
   ) => {
     if (assets.length === 0 || !guardCanSend()) return;
-    setUploading(true);
     const msgId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const currentReply = replyTo;
+    setReplyTo(null);
+
+    const localMedia: ChatMediaAttachment[] = assets.map((a) => ({
+      url: a.uri,
+      mimeType: a.mimeType,
+      fileName: a.fileName,
+      sizeBytes: a.sizeBytes,
+      durationMs: a.durationMs,
+      width: a.width,
+      height: a.height,
+    }));
+
+    const optimisticMsg: ChatMessage = {
+      id: msgId,
+      senderUid: myUid,
+      senderName: myName,
+      senderAvatar: myPhoto,
+      type: msgType,
+      text: caption,
+      media: localMedia,
+      replyTo: currentReply || undefined,
+      createdAt: Date.now(),
+      deliveredTo: {},
+      readBy: { [myUid]: Date.now() },
+    };
+
+    setPendingMessages((prev) => [...prev, optimisticMsg]);
+    setTimeout(() => scrollToBottom(true), 40);
+
     try {
       const uploaded = await Promise.all(
         assets.map((a) => rhemaChatMediaService.uploadAttachment(churchId, roomId, msgId, a))
       );
+      if (cancelledPendingIdsRef.current.has(msgId)) {
+        cancelledPendingIdsRef.current.delete(msgId);
+        setPendingMessages((prev) => prev.filter((p) => p.id !== msgId));
+        return;
+      }
       await rhemaChatService.sendMessage({
         churchId,
         roomId,
@@ -385,19 +562,16 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         type: msgType,
         text: caption,
         media: uploaded,
-        replyTo,
+        replyTo: currentReply,
         msgId,
       });
-      setReplyTo(null);
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
     } catch (err: any) {
+      setPendingMessages((prev) => prev.filter((p) => p.id !== msgId));
       if (err?.message === 'PIN_UNLOCK_REQUIRED') {
         setE2eeModalMode('unlock_backup');
         return;
       }
       Alert.alert('Upload Failed', err?.message || 'Unable to upload attachment.');
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -425,13 +599,66 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     await sendMediaAssets([asset], 'document');
   };
 
+  const handlePickContact = async () => {
+    if (!guardCanSend()) return;
+    try {
+      const { status } = await Contacts.requestPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Needed', 'Allow contacts access to share a contact.');
+        return;
+      }
+      const picked = await Contacts.presentContactPickerAsync();
+      if (!picked) return;
+      const contactName = picked.name || `${picked.firstName || ''} ${picked.lastName || ''}`.trim() || 'Shared Contact';
+      const phone = picked.phoneNumbers?.[0]?.number || '';
+      const email = picked.emails?.[0]?.email || '';
+      const lines = [`Contact: ${contactName}`];
+      if (phone) lines.push(`Phone: ${phone}`);
+      if (email) lines.push(`Email: ${email}`);
+
+      await rhemaChatService.sendMessage({
+        churchId,
+        roomId,
+        roomType,
+        roomTitle,
+        roomAvatar,
+        category: roomDetails?.meta?.category || (isGroup ? 'group' : 'direct'),
+        participantUids,
+        senderUid: myUid,
+        senderName: myName,
+        senderAvatar: myPhoto,
+        peerOnline: !isGroup && Boolean(presence?.online),
+        type: 'text',
+        text: lines.join('\n'),
+        replyTo,
+      });
+      setReplyTo(null);
+      setTimeout(() => scrollToBottom(true), 80);
+    } catch (err: any) {
+      if (err?.message === 'PIN_UNLOCK_REQUIRED') {
+        setE2eeModalMode('unlock_backup');
+        return;
+      }
+      Alert.alert('Contact Error', err?.message || 'Unable to share contact.');
+    }
+  };
+
   const handleStartRecording = async () => {
     if (!guardCanSend() || isRecording) return;
     const rec = await rhemaChatMediaService.startVoiceRecording();
     if (!rec) return;
     recordingRef.current = rec;
     setRecordingSeconds(0);
+    setVoiceLevels(Array(64).fill(0));
     setIsRecording(true);
+    rec.setOnRecordingStatusUpdate((st) => {
+      if (!st.isRecording) return;
+      if (typeof st.metering === 'number') {
+        const db = st.metering;
+        const norm = db <= -42 ? 0 : Math.min(1, Math.pow((db + 42) / 36, 1.1));
+        setVoiceLevels((prev) => [...prev.slice(1), norm]);
+      }
+    });
     recordingTimerRef.current = setInterval(() => {
       setRecordingSeconds((s) => s + 1);
     }, 1000);
@@ -443,11 +670,13 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
       clearInterval(recordingTimerRef.current);
       recordingTimerRef.current = null;
     }
-    setIsRecording(false);
-    const res = await rhemaChatMediaService.stopVoiceRecording(recordingRef.current);
+    const target = recordingRef.current;
     recordingRef.current = null;
+    setIsRecording(false);
+    setRecordingSeconds(0);
+    const res = await rhemaChatMediaService.stopVoiceRecording(target);
     if (!res || res.durationMs < 500) return;
-    await sendMediaAssets(
+    void sendMediaAssets(
       [
         {
           uri: res.uri,
@@ -460,6 +689,46 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     );
   };
 
+  const handleStopToPreviewRecording = async () => {
+    if (!recordingRef.current) return;
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    const target = recordingRef.current;
+    recordingRef.current = null;
+    const res = await rhemaChatMediaService.stopVoiceRecording(target);
+    if (!res || res.durationMs < 500) {
+      setIsRecording(false);
+      return;
+    }
+    setRecordedVoice({ uri: res.uri, durationMs: res.durationMs });
+    setIsRecording(false);
+  };
+
+  const handleSendRecordedVoice = async () => {
+    if (!recordedVoice) return;
+    const voice = recordedVoice;
+    setRecordedVoice(null);
+    setRecordingSeconds(0);
+    void sendMediaAssets(
+      [
+        {
+          uri: voice.uri,
+          fileName: `voice_${Date.now()}.m4a`,
+          mimeType: 'audio/mp4',
+          durationMs: voice.durationMs,
+        },
+      ],
+      'audio'
+    );
+  };
+
+  const handleResumeRecording = async () => {
+    setRecordedVoice(null);
+    await handleStartRecording();
+  };
+
   const handleCancelRecording = async () => {
     if (recordingTimerRef.current) {
       clearInterval(recordingTimerRef.current);
@@ -467,6 +736,7 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     }
     setIsRecording(false);
     setRecordingSeconds(0);
+    setRecordedVoice(null);
     if (recordingRef.current) {
       await rhemaChatMediaService.stopVoiceRecording(recordingRef.current);
       recordingRef.current = null;
@@ -535,6 +805,87 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
     [displayedMessages]
   );
 
+  const roomPhotoItems = useMemo(() => {
+    const list: {
+      id: string;
+      url: string;
+      senderName: string;
+      createdAt: number;
+      sourceMsg: ChatMessage;
+    }[] = [];
+    combinedMessages.forEach((m) => {
+      if (m.deletedForEveryone || !m.media?.length) return;
+      if (m.type === 'image' || m.type === 'image_group') {
+        const senderLabel = m.senderUid === myUid ? 'You' : m.senderName || roomTitle;
+        m.media.forEach((att, idx) => {
+          list.push({
+            id: `${m.id}_${idx}`,
+            url: att.url,
+            senderName: senderLabel,
+            createdAt: m.createdAt,
+            sourceMsg: m,
+          });
+        });
+      }
+    });
+    return list;
+  }, [combinedMessages, myUid, roomTitle]);
+
+  const activePreviewPhoto =
+    previewPhotoIndex !== null ? roomPhotoItems[previewPhotoIndex] || null : null;
+
+  const formatPreviewDate = (ms: number): string => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const datePart = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+    const h24 = d.getHours();
+    const min = String(d.getMinutes()).padStart(2, '0');
+    const period = h24 >= 12 ? 'pm' : 'am';
+    return `${datePart}, ${h24 % 12 || 12}:${min} ${period}`;
+  };
+
+  const getDayKey = (ms: number): string => {
+    const d = new Date(ms || Date.now());
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  };
+
+  const formatChatDateBadge = (ms: number): string => {
+    const d = new Date(ms || Date.now());
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfMsgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diffDays = Math.round((startOfToday - startOfMsgDay) / (24 * 60 * 60 * 1000));
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Yesterday';
+    return d.toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  };
+
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 20 }).current;
+  const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
+    if (!isUserScrollingRef.current || !viewableItems?.length) return;
+    const topEntry = isSearchActiveRef.current
+      ? viewableItems[0]
+      : viewableItems[viewableItems.length - 1];
+    const topMsg = topEntry?.item as ChatMessage | undefined;
+    if (topMsg?.createdAt) {
+      setFloatingDateLabel(formatChatDateBadge(topMsg.createdAt));
+    }
+  }).current;
+
+  const scheduleHideFloatingDate = () => {
+    if (hideFloatingDateTimerRef.current) {
+      clearTimeout(hideFloatingDateTimerRef.current);
+    }
+    hideFloatingDateTimerRef.current = setTimeout(() => {
+      isUserScrollingRef.current = false;
+      setFloatingDateLabel(null);
+    }, 1100);
+  };
+
   const enterSelectionMode = (initialMsgId?: string) => {
     setSelectionMode(true);
     setSelectedIds(initialMsgId ? [initialMsgId] : []);
@@ -554,27 +905,46 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
 
   const runBulkDelete = async (mode: 'me' | 'everyone', targets: ChatMessage[]) => {
     const ids = targets.map((m) => m.id);
+    ids.forEach((id) => cancelledPendingIdsRef.current.add(id));
+    setPendingMessages((prev) => prev.filter((p) => !ids.includes(p.id)));
     exitSelectionMode();
     try {
+      const persistedIds = ids.filter((id) => messages.some((m) => m.id === id));
+      if (persistedIds.length === 0) return;
       if (mode === 'everyone') {
         const latestRoomMsgId = messages[messages.length - 1]?.id;
         await rhemaChatService.deleteMessagesForEveryone(
           churchId,
           roomId,
-          ids,
+          persistedIds,
           participantUids,
           latestRoomMsgId
         );
       } else {
-        await rhemaChatService.deleteMessagesForMe(churchId, roomId, myUid, ids);
+        await rhemaChatService.deleteMessagesForMe(churchId, roomId, myUid, persistedIds);
       }
     } catch (err: any) {
       Alert.alert('Delete Failed', err?.message || 'Could not delete selected messages.');
     }
   };
 
+  const forwardableSelected = useMemo(
+    () =>
+      combinedMessages.filter(
+        (m) => selectedIds.includes(m.id) && !m.deletedForEveryone && m.type !== 'system'
+      ),
+    [combinedMessages, selectedIds]
+  );
+
+  const handleForwardSelected = () => {
+    if (forwardableSelected.length === 0) return;
+    const sorted = [...forwardableSelected].sort((a, b) => a.createdAt - b.createdAt);
+    exitSelectionMode();
+    navigation.navigate('ForwardMessage', { messages: sorted });
+  };
+
   const handleDeleteSelected = () => {
-    const targets = messages.filter((m) => selectedIds.includes(m.id));
+    const targets = combinedMessages.filter((m) => selectedIds.includes(m.id));
     if (targets.length === 0) return;
     const count = targets.length;
     const allCanDeleteForEveryone = targets.every(
@@ -612,9 +982,24 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
   };
 
   const topPad = Math.max(insets.top + 6, Platform.OS === 'ios' ? 50 : 32);
+  const closedBottomPad = Math.max(insets.bottom + 8, Platform.OS === 'ios' ? 20 : 12);
+  const animatedKeyboard = useAnimatedKeyboard({
+    isStatusBarTranslucentAndroid: true,
+    isNavigationBarTranslucentAndroid: true,
+  });
+
+  const androidKeyboardAvoidStyle = useAnimatedStyle(() => {
+    if (Platform.OS !== 'android') return {};
+    const kbHeight = Math.max(0, animatedKeyboard.height.value);
+    const extraBottom = kbHeight > 0 ? Math.max(0, kbHeight + 8 - closedBottomPad) : 0;
+    return {
+      paddingBottom: extraBottom,
+    };
+  }, [closedBottomPad]);
 
   return (
-    <LinearGradient colors={palette.bgGradient} style={styles.root}>
+    <View style={styles.root}>
+      <ChatWallpaperPattern isDark={palette.isDark} />
       <StatusBar
         barStyle={palette.isDark ? 'light-content' : 'dark-content'}
         backgroundColor="transparent"
@@ -676,6 +1061,29 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
                     ? 'Deselect All'
                     : 'Select All'}
                 </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.circleAction,
+                  {
+                    backgroundColor:
+                      forwardableSelected.length > 0
+                        ? `${palette.accent}22`
+                        : palette.incomingBubbleBg,
+                    borderColor:
+                      forwardableSelected.length > 0 ? palette.accent : palette.glassBorder,
+                    opacity: forwardableSelected.length > 0 ? 1 : 0.45,
+                  },
+                ]}
+                disabled={forwardableSelected.length === 0}
+                onPress={handleForwardSelected}
+                activeOpacity={0.8}
+              >
+                <CornerUpRight
+                  size={16}
+                  color={forwardableSelected.length > 0 ? palette.accent : palette.text}
+                />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -746,19 +1154,17 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
             </TouchableOpacity>
 
             {/* Right Header Actions:
-                1-to-1: Phone (tel:) + Search + More
-                Group:  Search + Participants + More */}
+                1-to-1: Phone (tel:) + More
+                Group:  Participants + More */}
             <View style={styles.headerRight}>
               {!isGroup ? (
                 <TouchableOpacity
-                  style={[
-                    styles.circleAction,
-                    { backgroundColor: palette.incomingBubbleBg, borderColor: palette.glassBorder },
-                  ]}
+                  style={styles.plainHeaderBtn}
                   onPress={handleDialPeer}
-                  activeOpacity={0.8}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
                 >
-                  <Phone size={16} color={palette.text} />
+                  <Phone size={19} color={palette.text} />
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity
@@ -772,23 +1178,6 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
                   <Users size={16} color={palette.text} />
                 </TouchableOpacity>
               )}
-
-              <TouchableOpacity
-                style={[
-                  styles.circleAction,
-                  {
-                    backgroundColor: inChatSearchOpen ? palette.accent : palette.incomingBubbleBg,
-                    borderColor: palette.glassBorder,
-                  },
-                ]}
-                onPress={() => {
-                  setInChatSearchOpen((v) => !v);
-                  if (inChatSearchOpen) setInChatSearch('');
-                }}
-                activeOpacity={0.8}
-              >
-                <Search size={16} color={inChatSearchOpen ? '#FFFFFF' : palette.text} />
-              </TouchableOpacity>
 
               <TouchableOpacity
                 style={[
@@ -832,23 +1221,79 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         </View>
       ) : null}
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={0}
-      >
+      <View style={{ flex: 1, overflow: 'hidden' }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          enabled={Platform.OS === 'ios'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={0}
+        >
+        <Reanimated.View
+          style={[
+            { flex: 1 },
+            Platform.OS === 'android' && androidKeyboardAvoidStyle,
+          ]}
+        >
+        {floatingDateLabel ? (
+          <View pointerEvents="none" style={styles.floatingDateOverlay}>
+            <View
+              style={[
+                styles.dateBadgePill,
+                {
+                  backgroundColor: palette.isDark ? '#1F2C34' : '#FFFFFF',
+                  borderColor: palette.isDark ? 'rgba(255,255,255,0.1)' : '#E2E8F0',
+                },
+              ]}
+            >
+              <Text style={[styles.dateBadgeTxt, { color: palette.textSecondary, fontFamily }]}>
+                {floatingDateLabel}
+              </Text>
+            </View>
+          </View>
+        ) : null}
         <FlatList
           ref={listRef}
-          data={displayedMessages}
+          data={listData}
+          inverted={!isSearchActive}
+          initialNumToRender={20}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
-          onContentSizeChange={() => {
-            if (!inChatSearch && messages.length > 0) {
-              listRef.current?.scrollToEnd({ animated: false });
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.listContent,
+            !isSearchActive && { flexGrow: 1, justifyContent: 'flex-end' },
+          ]}
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={onViewableItemsChanged}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              listRef.current?.scrollToOffset({
+                offset: info.averageItemLength * info.index,
+                animated: true,
+              });
+            }, 100);
+          }}
+          onScrollBeginDrag={() => {
+            isUserScrollingRef.current = true;
+            if (hideFloatingDateTimerRef.current) {
+              clearTimeout(hideFloatingDateTimerRef.current);
             }
           }}
+          onScrollEndDrag={scheduleHideFloatingDate}
+          onMomentumScrollEnd={scheduleHideFloatingDate}
           ListHeaderComponent={
+            !isSearchActive ? (
+              <TypingIndicatorBubble
+                typingUsers={typingUsers}
+                isGroup={isGroup}
+                roomAvatar={roomAvatar}
+                palette={palette}
+                fontFamily={fontFamily}
+                scaleFont={scaleFont}
+              />
+            ) : undefined
+          }
+          ListFooterComponent={
             <View>
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -898,9 +1343,20 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
             </View>
           }
           renderItem={({ item, index }) => {
-            const prev = index > 0 ? displayedMessages[index - 1] : null;
-            const next =
-              index < displayedMessages.length - 1 ? displayedMessages[index + 1] : null;
+            const prev = !isSearchActive
+              ? index < listData.length - 1
+                ? listData[index + 1]
+                : null
+              : index > 0
+              ? listData[index - 1]
+              : null;
+            const next = !isSearchActive
+              ? index > 0
+                ? listData[index - 1]
+                : null
+              : index < listData.length - 1
+              ? listData[index + 1]
+              : null;
             const isMine = item.senderUid === myUid;
 
             const samePrevSender =
@@ -910,17 +1366,43 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
 
             const timeGapBig =
               !prev || Math.abs(item.createdAt - prev.createdAt) > 2 * 60 * 1000;
+            const showDateSeparator =
+              !prev || getDayKey(prev.createdAt) !== getDayKey(item.createdAt);
 
             return (
-              <MessageBubble
+              <View>
+                {showDateSeparator ? (
+                  <View style={styles.dateBadgeWrap}>
+                    <View
+                      style={[
+                        styles.dateBadgePill,
+                        {
+                          backgroundColor: palette.isDark ? '#1F2C34' : '#FFFFFF',
+                          borderColor: palette.isDark ? 'rgba(255,255,255,0.1)' : '#E2E8F0',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dateBadgeTxt,
+                          { color: palette.textSecondary, fontFamily },
+                        ]}
+                      >
+                        {formatChatDateBadge(item.createdAt)}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+                <MessageBubble
                 message={item}
                 isMine={isMine}
                 isGroup={isGroup}
                 showSenderName={!samePrevSender || timeGapBig}
-                showAvatar={!isMine && (!sameNextSender || index === displayedMessages.length - 1)}
+                showAvatar={!isMine && (!sameNextSender || !next)}
                 showTimestampHeader={!samePrevSender || timeGapBig}
                 myUid={myUid}
                 otherParticipantCount={Math.max(1, participantUids.length - 1)}
+                readWatermarks={roomDetails?.readWatermarks}
                 palette={palette}
                 fontFamily={fontFamily}
                 scaleFont={scaleFont}
@@ -936,15 +1418,28 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
                 }}
                 onSwipeReply={handleReplyFromMessage}
                 onPressReplyQuote={(targetId) => {
-                  const idx = displayedMessages.findIndex((m) => m.id === targetId);
+                  const idx = listData.findIndex((m) => m.id === targetId);
                   if (idx >= 0) {
-                    listRef.current?.scrollToIndex({ index: idx, animated: true });
+                    listRef.current?.scrollToIndex({
+                      index: idx,
+                      animated: true,
+                      viewPosition: 0.5,
+                    });
                   }
                 }}
                 onToggleReaction={(m, emoji, reacted) =>
                   rhemaChatService.toggleReaction(churchId, roomId, m.id, myUid, emoji, reacted)
                 }
-                onOpenGallery={(media, idx) => setGalleryModal({ items: media, index: idx })}
+                onPressReactions={setReactionSheetMsg}
+                onOpenGallery={(media, idx) => {
+                  const targetId = `${item.id}_${idx}`;
+                  let found = roomPhotoItems.findIndex((p) => p.id === targetId);
+                  if (found < 0 && media[idx]?.url) {
+                    found = roomPhotoItems.findIndex((p) => p.url === media[idx].url);
+                  }
+                  setPreviewHeaderVisible(true);
+                  setPreviewPhotoIndex(found >= 0 ? found : 0);
+                }}
                 onOpenVideo={setVideoModal}
                 onOpenDocument={(doc) =>
                   setDocModal({
@@ -953,19 +1448,11 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
                     mimeType: doc.mimeType,
                   })
                 }
+                onForward={(msg) => navigation.navigate('ForwardMessage', { message: msg })}
               />
+              </View>
             );
           }}
-          ListFooterComponent={
-            <TypingIndicatorBubble
-              typingUsers={typingUsers}
-              isGroup={isGroup}
-              roomAvatar={roomAvatar}
-              palette={palette}
-              fontFamily={fontFamily}
-              scaleFont={scaleFont}
-            />
-          }
         />
 
         {iBlockedPeer ? (
@@ -996,11 +1483,21 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
             ]}
           >
             <TouchableOpacity
-              style={[styles.selectCancelBtn, { borderColor: palette.glassBorder }]}
-              onPress={exitSelectionMode}
-              activeOpacity={0.8}
+              style={[
+                styles.selectForwardBtn,
+                {
+                  backgroundColor: '#1DAA61',
+                  opacity: forwardableSelected.length > 0 ? 1 : 0.45,
+                },
+              ]}
+              disabled={forwardableSelected.length === 0}
+              onPress={handleForwardSelected}
+              activeOpacity={0.85}
             >
-              <Text style={{ color: palette.text, fontWeight: '700', fontFamily }}>Cancel</Text>
+              <CornerUpRight size={16} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontFamily }}>
+                Forward ({forwardableSelected.length})
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[
@@ -1029,9 +1526,15 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
             onPressPlus={() => setAttachmentSheetOpen(true)}
             onStartRecording={handleStartRecording}
             onStopAndSendRecording={handleStopAndSendRecording}
+            onStopToPreviewRecording={handleStopToPreviewRecording}
+            onSendRecordedVoice={handleSendRecordedVoice}
+            onResumeRecording={handleResumeRecording}
             onCancelRecording={handleCancelRecording}
             isRecording={isRecording}
             recordingSeconds={recordingSeconds}
+            voiceLevels={voiceLevels}
+            recordedVoice={recordedVoice}
+            kbVisible={kbVisible}
             uploading={uploading}
             replyTo={replyTo}
             onCancelReply={() => setReplyTo(null)}
@@ -1043,7 +1546,9 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
             scaleFont={scaleFont}
           />
         )}
-      </KeyboardAvoidingView>
+        </Reanimated.View>
+        </KeyboardAvoidingView>
+      </View>
 
       {/* Attachment Sheet */}
       <AttachmentSheet
@@ -1051,9 +1556,8 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         onClose={() => setAttachmentSheetOpen(false)}
         onPickPhotos={handlePickPhotos}
         onPickVideo={handlePickVideo}
-        onTakePhoto={handleTakePhoto}
         onPickDocument={handlePickDocument}
-        onRecordVoice={handleStartRecording}
+        onPickContact={handlePickContact}
         palette={palette}
         fontFamily={fontFamily}
       />
@@ -1098,19 +1602,27 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         }}
         onDeleteForMe={() => {
           if (selectedMsg) {
-            rhemaChatService.deleteMessageForMe(churchId, roomId, selectedMsg.id, myUid);
+            cancelledPendingIdsRef.current.add(selectedMsg.id);
+            setPendingMessages((prev) => prev.filter((p) => p.id !== selectedMsg.id));
+            if (messages.some((m) => m.id === selectedMsg.id)) {
+              rhemaChatService.deleteMessageForMe(churchId, roomId, selectedMsg.id, myUid);
+            }
           }
         }}
         onDeleteForEveryone={() => {
           if (selectedMsg) {
-            const latestId = messages[messages.length - 1]?.id;
-            rhemaChatService.deleteMessageForEveryone(
-              churchId,
-              roomId,
-              selectedMsg.id,
-              participantUids,
-              latestId === selectedMsg.id
-            );
+            cancelledPendingIdsRef.current.add(selectedMsg.id);
+            setPendingMessages((prev) => prev.filter((p) => p.id !== selectedMsg.id));
+            if (messages.some((m) => m.id === selectedMsg.id)) {
+              const latestId = messages[messages.length - 1]?.id;
+              rhemaChatService.deleteMessageForEveryone(
+                churchId,
+                roomId,
+                selectedMsg.id,
+                participantUids,
+                latestId === selectedMsg.id
+              );
+            }
           }
         }}
         palette={palette}
@@ -1145,6 +1657,19 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
               <Info size={18} color={palette.text} />
               <Text style={[styles.menuTxt, { color: palette.text, fontFamily }]}>
                 {isGroup ? 'Group Info & Admins' : 'Member Info'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.menuRow}
+              onPress={() => {
+                setHeaderMenuOpen(false);
+                setInChatSearchOpen(true);
+              }}
+            >
+              <Search size={18} color={palette.text} />
+              <Text style={[styles.menuTxt, { color: palette.text, fontFamily }]}>
+                Search
               </Text>
             </TouchableOpacity>
 
@@ -1199,13 +1724,16 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
                   {
                     text: 'Clear',
                     style: 'destructive',
-                    onPress: () =>
+                    onPress: () => {
+                      setMessages([]);
+                      writeInstantCache(roomMsgsCacheKey, []).catch(() => {});
                       rhemaChatService.clearChatForMe(
                         churchId,
                         roomId,
                         myUid,
                         messages.map((m) => m.id)
-                      ),
+                      );
+                    },
                   },
                 ]);
               }}
@@ -1230,6 +1758,7 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
                       style: 'destructive',
                       onPress: async () => {
                         try {
+                          removeInstantCache(roomMsgsCacheKey).catch(() => {});
                           await rhemaChatService.deleteChatForMe(
                             churchId,
                             roomId,
@@ -1299,42 +1828,100 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         </Pressable>
       </Modal>
 
-      {/* Photo Lightbox */}
+      {/* Photo Lightbox (WhatsApp-style with sender, date, forward & tap-to-toggle header) */}
       <Modal
-        visible={Boolean(galleryModal)}
+        visible={previewPhotoIndex !== null && roomPhotoItems.length > 0}
         transparent
         animationType="fade"
-        onRequestClose={() => setGalleryModal(null)}
+        onRequestClose={() => setPreviewPhotoIndex(null)}
       >
         <View style={styles.lightbox}>
-          <TouchableOpacity
-            style={[styles.lightboxClose, { top: topPad }]}
-            onPress={() => setGalleryModal(null)}
-          >
-            <X size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          {galleryModal ? (
+          {previewHeaderVisible && activePreviewPhoto ? (
+            <View style={[styles.lightboxTopBar, { paddingTop: topPad }]}>
+              <TouchableOpacity
+                onPress={() => setPreviewPhotoIndex(null)}
+                style={styles.lightboxIconBtn}
+              >
+                <ArrowLeft size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={styles.lightboxSender} numberOfLines={1}>
+                  {activePreviewPhoto.senderName}
+                </Text>
+                <Text style={styles.lightboxDate} numberOfLines={1}>
+                  {formatPreviewDate(activePreviewPhoto.createdAt)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={async () => {
+                  const ok = await rhemaChatMediaService.saveImageToGallery(activePreviewPhoto.url);
+                  if (ok) {
+                    if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
+                    setSaveToastVisible(true);
+                    saveToastTimerRef.current = setTimeout(() => setSaveToastVisible(false), 2200);
+                  }
+                }}
+                style={styles.lightboxIconBtn}
+              >
+                <Download size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  const msg = activePreviewPhoto.sourceMsg;
+                  setPreviewPhotoIndex(null);
+                  navigation.navigate('ForwardMessage', { message: msg });
+                }}
+                style={[styles.lightboxIconBtn, { marginLeft: 6 }]}
+              >
+                <CornerUpRight size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {previewPhotoIndex !== null ? (
             <FlatList
-              data={galleryModal.items}
+              data={roomPhotoItems}
               horizontal
               pagingEnabled
-              initialScrollIndex={galleryModal.index}
+              showsHorizontalScrollIndicator={false}
+              initialScrollIndex={previewPhotoIndex}
               getItemLayout={(_, idx) => ({
                 length: SCREEN_WIDTH,
                 offset: SCREEN_WIDTH * idx,
                 index: idx,
               })}
-              keyExtractor={(_, i) => String(i)}
+              onMomentumScrollEnd={(e) => {
+                const nextIdx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+                if (nextIdx >= 0 && nextIdx < roomPhotoItems.length) {
+                  setPreviewPhotoIndex(nextIdx);
+                }
+              }}
+              keyExtractor={(item) => item.id}
               renderItem={({ item }) => (
-                <View style={styles.lightboxSlide}>
+                <Pressable
+                  style={styles.lightboxSlide}
+                  onPress={() => setPreviewHeaderVisible((v) => !v)}
+                >
                   <Image
                     source={{ uri: item.url }}
                     style={styles.lightboxImg}
                     resizeMode="contain"
                   />
-                </View>
+                </Pressable>
               )}
             />
+          ) : null}
+
+          {saveToastVisible ? (
+            <View
+              pointerEvents="none"
+              style={[styles.saveToastPill, { bottom: Math.max(insets.bottom + 28, 42) }]}
+            >
+              <View style={styles.saveToastIcon}>
+                <Check size={13} color="#FFFFFF" strokeWidth={3} />
+              </View>
+              <Text style={styles.saveToastTxt}>Image saved to gallery</Text>
+            </View>
           ) : null}
         </View>
       </Modal>
@@ -1362,6 +1949,149 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
               shouldPlay
             />
           ) : null}
+        </View>
+      </Modal>
+
+      {/* Reaction Details Bottom Sheet (tap reaction pill to view/remove) */}
+      <Modal
+        visible={Boolean(reactionSheetMsg)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setReactionSheetMsg(null)}
+      >
+        <View style={styles.reactionBackdrop}>
+          <Pressable style={{ flex: 1 }} onPress={() => setReactionSheetMsg(null)} />
+          <View
+            style={[
+              styles.reactionSheet,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.glassBorder,
+                paddingBottom: Math.max(insets.bottom + 16, 24),
+              },
+            ]}
+          >
+              {(() => {
+                if (!reactionSheetMsg) return null;
+                const entries = Object.entries(reactionSheetMsg.reactions || {})
+                  .map(([emoji, users]) => {
+                    const uids = Object.keys(users || {}).filter((u) => users[u]);
+                    return { emoji, uids };
+                  })
+                  .filter((e) => e.uids.length > 0);
+                const totalCount = entries.reduce((sum, e) => sum + e.uids.length, 0);
+                const reactors = entries.flatMap((e) =>
+                  e.uids.map((uid) => {
+                    const senderMsg = uid !== myUid ? messages.find((m) => m.senderUid === uid) : undefined;
+                    return {
+                      uid,
+                      emoji: e.emoji,
+                      isMe: uid === myUid,
+                      name:
+                        uid === myUid
+                          ? 'You'
+                          : senderMsg?.senderName ||
+                            (uid === peerUid ? roomTitle : 'Rhema Member'),
+                      photoUrl:
+                        uid === myUid
+                          ? myPhoto
+                          : senderMsg?.senderAvatar ||
+                            (uid === peerUid ? roomAvatar : null),
+                    };
+                  })
+                );
+
+                return (
+                  <>
+                    <Text style={[styles.reactionSheetTitle, { color: palette.text, fontFamily }]}>
+                      {totalCount} {totalCount === 1 ? 'reaction' : 'reactions'}
+                    </Text>
+
+                    <View style={styles.reactionSheetTabs}>
+                      {entries.map((e) => {
+                        const mine = e.uids.includes(myUid);
+                        return (
+                          <View
+                            key={e.emoji}
+                            style={[
+                              styles.reactionSheetTabPill,
+                              {
+                                backgroundColor: mine
+                                  ? palette.isDark
+                                    ? 'rgba(22,163,74,0.28)'
+                                    : '#DCFCE7'
+                                  : palette.isDark
+                                  ? 'rgba(255,255,255,0.08)'
+                                  : '#F1F5F9',
+                                borderColor: mine ? '#22C55E' : palette.glassBorder,
+                              },
+                            ]}
+                          >
+                            <Text style={{ fontSize: 15 }}>{e.emoji}</Text>
+                            <Text
+                              style={[
+                                styles.reactionSheetTabCount,
+                                { color: palette.text, fontFamily },
+                              ]}
+                            >
+                              {e.uids.length}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+
+                    <View style={[styles.reactionSheetDivider, { backgroundColor: palette.glassBorder }]} />
+
+                    {reactors.map((r) => (
+                      <TouchableOpacity
+                        key={`${r.uid}_${r.emoji}`}
+                        style={styles.reactionUserRow}
+                        disabled={!r.isMe}
+                        onPress={() => {
+                          if (!r.isMe) return;
+                          const target = reactionSheetMsg;
+                          setReactionSheetMsg(null);
+                          rhemaChatService.toggleReaction(
+                            churchId,
+                            roomId,
+                            target.id,
+                            myUid,
+                            r.emoji,
+                            true
+                          );
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <AvatarWithStatus
+                          uri={r.photoUrl}
+                          name={r.name}
+                          size={42}
+                        />
+                        <View style={{ flex: 1, marginLeft: 12 }}>
+                          <Text
+                            style={[styles.reactionUserName, { color: palette.text, fontFamily }]}
+                          >
+                            {r.name}
+                          </Text>
+                          {r.isMe ? (
+                            <Text
+                              style={[
+                                styles.reactionUserSub,
+                                { color: palette.textSecondary, fontFamily },
+                              ]}
+                            >
+                              Click to remove
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Text style={{ fontSize: 22 }}>{r.emoji}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                );
+              })()}
+          </View>
         </View>
       </Modal>
 
@@ -1459,12 +2189,39 @@ export default function RhemaChatRoomScreen({ navigation, route }: any) {
         accentColor={palette.accent}
         onClose={() => setE2eeModalMode(null)}
       />
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  dateBadgeWrap: {
+    alignItems: 'center',
+    marginVertical: 8,
+  },
+  floatingDateOverlay: {
+    position: 'absolute',
+    top: 8,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 15,
+  },
+  dateBadgePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  dateBadgeTxt: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1499,6 +2256,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 7,
   },
+  plainHeaderBtn: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   circleAction: {
     width: 34,
     height: 34,
@@ -1524,16 +2287,17 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
   },
-  selectCancelBtn: {
+  selectForwardBtn: {
     flex: 1,
     height: 44,
     borderRadius: 22,
-    borderWidth: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
   selectDeleteBtn: {
-    flex: 1.4,
+    flex: 1,
     height: 44,
     borderRadius: 22,
     flexDirection: 'row',
@@ -1603,9 +2367,64 @@ const styles = StyleSheet.create({
   },
   lightbox: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.96)',
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  lightboxTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  lightboxIconBtn: {
+    padding: 6,
+  },
+  lightboxSender: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  lightboxDate: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 12,
+    marginTop: 1,
+  },
+  saveToastPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 24,
+    zIndex: 30,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  saveToastIcon: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveToastTxt: {
+    color: '#111827',
+    fontSize: 14,
+    fontWeight: '600',
   },
   lightboxClose: {
     position: 'absolute',
@@ -1672,5 +2491,62 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 12,
+  },
+  reactionBackdrop: {
+    flex: 1,
+    backgroundColor: 'transparent',
+    justifyContent: 'flex-end',
+  },
+  reactionSheet: {
+    width: '100%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    paddingTop: 18,
+  },
+  reactionSheetTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    paddingHorizontal: 18,
+    marginBottom: 12,
+  },
+  reactionSheetTabs: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 18,
+    marginBottom: 14,
+  },
+  reactionSheetTabPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  reactionSheetTabCount: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  reactionSheetDivider: {
+    height: 1,
+    width: '100%',
+    marginBottom: 8,
+  },
+  reactionUserRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  reactionUserName: {
+    fontSize: 15.5,
+    fontWeight: '600',
+  },
+  reactionUserSub: {
+    fontSize: 12.5,
+    marginTop: 1,
   },
 });

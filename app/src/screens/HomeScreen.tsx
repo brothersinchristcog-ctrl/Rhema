@@ -32,7 +32,6 @@ import { formatDateDisplay, formatDateMonthYear, formatSermonDuration, formatTim
 import { readInstantCache, writeInstantCache } from '../utils/instantCache';
 import { CachedImage, CachedImageBackground } from '../components/CachedImage';
 import { registerHomeCacheReset } from '../utils/cacheReset';
-import { FloatingChatFab } from '../modules/church_chat';
 import {
   Bell,
   Hexagon,
@@ -92,7 +91,7 @@ import { useAuth } from '../context/AuthContext';
 import { useChurch } from '../context/ChurchContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
-import { useProfileDrawer } from '../context/ProfileDrawerContext';
+import { useProfileDrawerActions } from '../context/ProfileDrawerContext';
 import Theme from '../theme/Theme';
 import FirestoreService, { DailyPromise, ScheduleEvent, AppMember, Sermon } from '../services/FirestoreService';
 import VerseNotificationService, { DailyVerse } from '../services/VerseNotificationService';
@@ -1242,16 +1241,17 @@ const PremiumHero = ({
         {/* GREETING ROW: Member Profile Circle + Greeting/Name + Bell */}
         <View style={hStyles.greetingRowDirect}>
           {/* Member Profile Circle */}
-          <TouchableOpacity
+          <Pressable
             onPress={onProfilePress}
-            activeOpacity={0.8}
-            style={[
+            hitSlop={8}
+            style={({ pressed }) => [
               hStyles.avatarRing,
               {
                 width: avatarSize,
                 height: avatarSize,
                 borderRadius: avatarSize / 2,
               },
+              pressed && { opacity: 0.84, transform: [{ scale: 0.95 }] },
             ]}
           >
             <View style={[hStyles.avatarInner, { borderRadius: (avatarSize - 4) / 2 }]}>
@@ -1275,7 +1275,7 @@ const PremiumHero = ({
                 </LinearGradient>
               )}
             </View>
-          </TouchableOpacity>
+          </Pressable>
 
           {/* Center Column: Serif Greeting + Bold Serif User Name */}
           <View style={{ flex: 1, minWidth: 0, marginLeft: isSmallPhone ? 10 : 12, paddingRight: isCompactPhone ? 8 : 12, justifyContent: 'center' }}>
@@ -2574,7 +2574,7 @@ const DailyVerseCard = ({ verse, period, onPress }: { verse: DailyVerse | null; 
 
 export default function HomeScreen() {
   const navigation = useNavigation<any>();
-  const profileDrawer = useProfileDrawer();
+  const profileDrawer = useProfileDrawerActions();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const { user, signOut, member: authMember } = useAuth();
@@ -6217,13 +6217,6 @@ export default function HomeScreen() {
           </View>
         </View>
       </Animated.ScrollView>
-
-      <FloatingChatFab
-        churchId={activeChurch?.id || 'rhema'}
-        userId={user?.uid}
-        isGuest={Boolean(user?.isAnonymous)}
-        onPress={() => handleGuestProtectedNavigation('ChurchChat')}
-      />
 
       {liveCelebrations.length > 0 && (
         <Animated.View

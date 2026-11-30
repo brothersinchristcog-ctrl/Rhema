@@ -10,7 +10,6 @@ import {
 import {
   Ban,
   Check,
-  CheckCheck,
   CornerUpRight,
   FileText,
   Play,
@@ -18,7 +17,7 @@ import {
 } from 'lucide-react-native';
 import { ChatThemePalette } from '../constants/chatTheme';
 import { ChatMediaAttachment, ChatMessage } from '../types/chat';
-import AvatarWithStatus from './AvatarWithStatus';
+import ChatDeliveryTicks, { DeliveryTickStatus } from './ChatDeliveryTicks';
 import FannedPhotoStack from './FannedPhotoStack';
 import VoiceMessagePlayer from './VoiceMessagePlayer';
 
@@ -40,6 +39,7 @@ interface MessageBubbleProps {
   showTimestampHeader: boolean;
   myUid: string;
   otherParticipantCount: number;
+  readWatermarks?: Record<string, number>;
   palette: ChatThemePalette;
   fontFamily?: string;
   scaleFont: (s: number) => number;
@@ -47,9 +47,11 @@ interface MessageBubbleProps {
   onSwipeReply: (msg: ChatMessage) => void;
   onPressReplyQuote: (msgId: string) => void;
   onToggleReaction: (msg: ChatMessage, emoji: string, reacted: boolean) => void;
+  onPressReactions?: (msg: ChatMessage) => void;
   onOpenGallery: (media: ChatMediaAttachment[], index: number) => void;
   onOpenVideo: (attachment: ChatMediaAttachment) => void;
   onOpenDocument: (attachment: ChatMediaAttachment) => void;
+  onForward?: (msg: ChatMessage) => void;
   selectionMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (msg: ChatMessage) => void;
@@ -60,10 +62,9 @@ const MessageBubble = React.memo(function MessageBubble({
   isMine,
   isGroup,
   showSenderName,
-  showAvatar,
-  showTimestampHeader,
   myUid,
   otherParticipantCount,
+  readWatermarks,
   palette,
   fontFamily,
   scaleFont,
@@ -71,9 +72,11 @@ const MessageBubble = React.memo(function MessageBubble({
   onSwipeReply,
   onPressReplyQuote,
   onToggleReaction,
+  onPressReactions,
   onOpenGallery,
   onOpenVideo,
   onOpenDocument,
+  onForward,
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
@@ -140,9 +143,18 @@ const MessageBubble = React.memo(function MessageBubble({
   }
 
   const deliveredCount = Object.keys(message.deliveredTo || {}).filter((u) => u !== myUid).length;
-  const readCount = Object.keys(message.readBy || {}).filter((u) => u !== myUid).length;
+  const readerUids = new Set(Object.keys(message.readBy || {}).filter((u) => u !== myUid));
+  if (readWatermarks && message.createdAt) {
+    Object.entries(readWatermarks).forEach(([uid, wm]) => {
+      if (uid !== myUid && typeof wm === 'number' && wm >= message.createdAt) {
+        readerUids.add(uid);
+      }
+    });
+  }
+  const readCount = readerUids.size;
   const isRead = otherParticipantCount > 0 && readCount >= (isGroup ? 1 : otherParticipantCount);
   const isDelivered = isRead || deliveredCount > 0;
+  const tickStatus: DeliveryTickStatus = isRead ? 'read' : isDelivered ? 'delivered' : 'sent';
 
   const reactionEntries = Object.entries(message.reactions || {})
     .map(([emoji, users]) => {
@@ -161,12 +173,34 @@ const MessageBubble = React.memo(function MessageBubble({
   const audioMedia = message.type === 'audio' ? message.media?.[0] : undefined;
   const docMedia = message.type === 'document' ? message.media?.[0] : undefined;
 
+  const isMediaBubble =
+    !message.deletedForEveryone &&
+    (isSinglePhoto || isMultiPhoto || Boolean(videoMedia));
+  const hasOverlayMeta = isMediaBubble && !isMultiPhoto && !message.text;
+
+  const formatVideoLen = (ms?: number) => {
+    if (!ms || ms <= 0) return '';
+    const total = Math.floor(ms / 1000);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+
   const bubbleBg = isMine ? palette.outgoingBubbleBg : palette.incomingBubbleBg;
   const bubbleBorder = isMine ? palette.outgoingBubbleBorder : palette.incomingBubbleBorder;
   const textColor = isMine ? palette.outgoingText : palette.incomingText;
   const secondaryOnBubble = isMine
-    ? 'rgba(255, 255, 255, 0.72)'
+    ? palette.isDark
+      ? 'rgba(255, 255, 255, 0.72)'
+      : '#475569'
     : palette.textSecondary;
+  const canInlineMeta =
+    !message.deletedForEveryone &&
+    Boolean(message.text) &&
+    !isSinglePhoto &&
+    !videoMedia &&
+    !audioMedia &&
+    !docMedia;
 
   const rowHighlightBg =
     selectionMode && isSelected
@@ -186,202 +220,233 @@ const MessageBubble = React.memo(function MessageBubble({
         { transform: [{ translateX }] },
       ]}
     >
-      {/* Incoming left avatar column (shown beside the last message of a burst, matching mockup) */}
-      {!isMine ? (
-        <View style={styles.avatarCol}>
-          {showAvatar ? (
-            <AvatarWithStatus
-              uri={message.senderAvatar}
-              name={message.senderName}
-              size={28}
-              dotBorderColor={palette.bg}
-            />
-          ) : null}
-        </View>
-      ) : null}
-
       <View style={[styles.bubbleCol, isMine ? styles.alignEnd : styles.alignStart]}>
-          {/* Multi-photo fanned card sits directly on canvas like the mockup */}
-          {isMultiPhoto && !message.deletedForEveryone && message.media ? (
+        <View style={styles.mediaRowWithForward}>
+          {isMediaBubble && isMine && !selectionMode && onForward ? (
             <TouchableOpacity
-              onLongPress={() => onLongPress(message)}
-              activeOpacity={0.95}
-              style={styles.fannedContainer}
-            >
-              {isGroup && showSenderName && !isMine ? (
-                <Text
-                  style={[
-                    styles.senderLabel,
-                    { color: palette.textSecondary, fontFamily, fontSize: scaleFont(11.5), marginBottom: 4 },
-                  ]}
-                >
-                  {message.senderName}
-                </Text>
-              ) : null}
-              <FannedPhotoStack
-                media={message.media}
-                borderColor={palette.glassBorder}
-                onPressPhoto={(idx) => onOpenGallery(message.media!, idx)}
-              />
-              {message.text ? (
-                <View
-                  style={[
-                    styles.captionBubble,
-                    { backgroundColor: bubbleBg, borderColor: bubbleBorder },
-                  ]}
-                >
-                  <Text style={[styles.msgText, { color: textColor, fontFamily, fontSize: scaleFont(14) }]}>
-                    {message.text}
-                  </Text>
-                </View>
-              ) : null}
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              activeOpacity={0.86}
-              onLongPress={() => onLongPress(message)}
               style={[
-                styles.bubble,
+                styles.quickForwardBtn,
                 {
-                  backgroundColor: bubbleBg,
-                  borderColor: bubbleBorder,
-                  borderBottomRightRadius: isMine ? 8 : 20,
-                  borderBottomLeftRadius: !isMine ? 8 : 20,
+                  backgroundColor: palette.isDark
+                    ? 'rgba(255,255,255,0.14)'
+                    : 'rgba(15,23,42,0.12)',
+                  marginRight: 10,
                 },
               ]}
+              onPress={() => onForward(message)}
+              activeOpacity={0.75}
             >
-              {message.forwarded && !message.deletedForEveryone ? (
-                <View style={styles.forwardedRow}>
-                  <CornerUpRight size={11} color={secondaryOnBubble} />
-                  <Text style={[styles.forwardedText, { color: secondaryOnBubble, fontFamily }]}>
-                    Forwarded
-                  </Text>
-                </View>
-              ) : null}
+              <CornerUpRight size={16} color={palette.isDark ? '#FFFFFF' : '#475569'} />
+            </TouchableOpacity>
+          ) : null}
 
-              {isGroup && showSenderName && !isMine && !message.deletedForEveryone ? (
+          <View style={{ position: 'relative' }}>
+          <View
+            pointerEvents="none"
+            style={[
+              styles.bubbleTail,
+              isMine
+                ? {
+                    right: -6,
+                    borderTopColor: bubbleBg,
+                    borderRightWidth: 7,
+                    borderRightColor: 'transparent',
+                  }
+                : {
+                    left: -6,
+                    borderTopColor: bubbleBg,
+                    borderLeftWidth: 7,
+                    borderLeftColor: 'transparent',
+                  },
+            ]}
+          />
+          <TouchableOpacity
+            activeOpacity={0.86}
+            onLongPress={() => onLongPress(message)}
+            style={[
+              styles.bubble,
+              isMediaBubble && styles.mediaBubble,
+              {
+                backgroundColor: bubbleBg,
+                borderColor: bubbleBorder,
+                borderTopRightRadius: isMine ? 0 : 14,
+                borderTopLeftRadius: !isMine ? 0 : 14,
+                borderBottomRightRadius: 14,
+                borderBottomLeftRadius: 14,
+              },
+            ]}
+          >
+            {message.forwarded && !message.deletedForEveryone ? (
+              <View style={[styles.forwardedRow, isMediaBubble && { paddingHorizontal: 6, paddingTop: 2 }]}>
+                <CornerUpRight size={11} color={secondaryOnBubble} />
+                <Text style={[styles.forwardedText, { color: secondaryOnBubble, fontFamily }]}>
+                  Forwarded
+                </Text>
+              </View>
+            ) : null}
+
+            {isGroup && showSenderName && !isMine && !message.deletedForEveryone ? (
+              <Text
+                style={[
+                  styles.senderLabel,
+                  isMediaBubble && { paddingHorizontal: 6 },
+                  { color: secondaryOnBubble, fontFamily, fontSize: scaleFont(11.5) },
+                ]}
+                numberOfLines={1}
+              >
+                {message.senderName}
+              </Text>
+            ) : null}
+
+            {/* Reply Preview Quote */}
+            {message.replyTo && !message.deletedForEveryone ? (
+              <TouchableOpacity
+                style={[
+                  styles.replyBox,
+                  {
+                    borderLeftColor: palette.accent,
+                    backgroundColor: isMine
+                      ? palette.isDark
+                        ? 'rgba(0,0,0,0.22)'
+                        : 'rgba(0,0,0,0.05)'
+                      : palette.isDark
+                      ? 'rgba(0,0,0,0.28)'
+                      : 'rgba(15,23,42,0.06)',
+                  },
+                ]}
+                onPress={() => onPressReplyQuote(message.replyTo!.msgId)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.replySender, { color: palette.accent }]} numberOfLines={1}>
+                  {message.replyTo.senderName}
+                </Text>
+                <Text style={[styles.replySnippet, { color: secondaryOnBubble }]} numberOfLines={1}>
+                  {message.replyTo.snippet}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {message.deletedForEveryone ? (
+              <View style={styles.deletedRow}>
+                <Ban size={13} color={secondaryOnBubble} style={{ marginRight: 6 }} />
                 <Text
                   style={[
-                    styles.senderLabel,
-                    { color: secondaryOnBubble, fontFamily, fontSize: scaleFont(11.5) },
+                    styles.deletedText,
+                    { color: secondaryOnBubble, fontFamily, fontSize: scaleFont(13.5) },
                   ]}
-                  numberOfLines={1}
                 >
-                  {message.senderName}
+                  This message was deleted
                 </Text>
-              ) : null}
-
-              {/* Reply Preview Quote */}
-              {message.replyTo && !message.deletedForEveryone ? (
-                <TouchableOpacity
-                  style={[
-                    styles.replyBox,
-                    {
-                      borderLeftColor: palette.accent,
-                      backgroundColor: isMine
-                        ? 'rgba(0,0,0,0.22)'
-                        : palette.isDark
-                        ? 'rgba(0,0,0,0.28)'
-                        : 'rgba(15,23,42,0.06)',
-                    },
-                  ]}
-                  onPress={() => onPressReplyQuote(message.replyTo!.msgId)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[styles.replySender, { color: palette.accent }]} numberOfLines={1}>
-                    {message.replyTo.senderName}
-                  </Text>
-                  <Text style={[styles.replySnippet, { color: secondaryOnBubble }]} numberOfLines={1}>
-                    {message.replyTo.snippet}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-
-              {message.deletedForEveryone ? (
-                <View style={styles.deletedRow}>
-                  <Ban size={13} color={secondaryOnBubble} style={{ marginRight: 6 }} />
-                  <Text
-                    style={[
-                      styles.deletedText,
-                      { color: secondaryOnBubble, fontFamily, fontSize: scaleFont(13.5) },
-                    ]}
-                  >
-                    This message was deleted
-                  </Text>
-                </View>
-              ) : (
-                <>
-                  {isSinglePhoto && message.media ? (
-                    <View style={{ marginBottom: message.text ? 6 : 2 }}>
-                      <FannedPhotoStack
-                        media={message.media}
-                        borderColor={palette.glassBorder}
-                        onPressPhoto={(idx) => onOpenGallery(message.media!, idx)}
-                      />
-                    </View>
-                  ) : null}
-
-                  {videoMedia ? (
-                    <TouchableOpacity
-                      style={[styles.videoCard, { borderColor: palette.glassBorder }]}
-                      onPress={() => onOpenVideo(videoMedia)}
-                      activeOpacity={0.85}
-                    >
-                      <View style={styles.videoPlayOverlay}>
-                        <Play size={22} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
-                      </View>
-                      <View style={styles.videoMeta}>
-                        <VideoIcon size={13} color="#FFFFFF" />
-                        <Text style={styles.videoLabel} numberOfLines={1}>
-                          {videoMedia.fileName || 'Video clip'}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  ) : null}
-
-                  {audioMedia ? (
-                    <VoiceMessagePlayer
-                      uri={audioMedia.url}
-                      durationMs={audioMedia.durationMs}
-                      textColor={textColor}
-                      accentColor={palette.accent}
-                      mutedColor={secondaryOnBubble}
+              </View>
+            ) : (
+              <>
+                {(isSinglePhoto || isMultiPhoto) && message.media ? (
+                  <View style={{ position: 'relative' }}>
+                    <FannedPhotoStack
+                      media={message.media}
+                      borderColor={palette.glassBorder}
+                      onPressPhoto={(idx) => onOpenGallery(message.media!, idx)}
+                      onLongPress={() => onLongPress(message)}
                     />
-                  ) : null}
+                    {hasOverlayMeta ? (
+                      <View style={styles.mediaOverlayMeta}>
+                        <Text style={styles.mediaOverlayTime}>
+                          {formatTime12h(message.createdAt)}
+                        </Text>
+                        {isMine ? (
+                          <View style={{ marginLeft: 3 }}>
+                            <ChatDeliveryTicks status={tickStatus} onOverlay size={11} />
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
 
-                  {docMedia ? (
-                    <TouchableOpacity
-                      style={[
-                        styles.docCard,
-                        {
-                          backgroundColor: isMine
+                {videoMedia ? (
+                  <TouchableOpacity
+                    style={styles.videoCard}
+                    onPress={() => onOpenVideo(videoMedia)}
+                    onLongPress={() => onLongPress(message)}
+                    activeOpacity={0.88}
+                  >
+                    <View style={styles.videoPlayOverlay}>
+                      <Play size={24} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+                    </View>
+                    <View style={styles.videoBottomBar}>
+                      <View style={styles.videoDurationPill}>
+                        <VideoIcon size={12} color="#FFFFFF" />
+                        {videoMedia.durationMs ? (
+                          <Text style={styles.videoDurationTxt}>
+                            {formatVideoLen(videoMedia.durationMs)}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {hasOverlayMeta ? (
+                        <View style={styles.videoMetaRight}>
+                          <Text style={styles.mediaOverlayTime}>
+                            {formatTime12h(message.createdAt)}
+                          </Text>
+                          {isMine ? (
+                            <View style={{ marginLeft: 3 }}>
+                              <ChatDeliveryTicks status={tickStatus} onOverlay size={11} />
+                            </View>
+                          ) : null}
+                        </View>
+                      ) : null}
+                    </View>
+                  </TouchableOpacity>
+                ) : null}
+
+                {audioMedia ? (
+                  <VoiceMessagePlayer
+                    uri={audioMedia.url}
+                    durationMs={audioMedia.durationMs}
+                    textColor={textColor}
+                    accentColor={palette.accent}
+                    mutedColor={secondaryOnBubble}
+                    onLongPress={() => onLongPress(message)}
+                  />
+                ) : null}
+
+                {docMedia ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.docCard,
+                      {
+                        backgroundColor: isMine
+                          ? palette.isDark
                             ? 'rgba(0,0,0,0.22)'
-                            : palette.isDark
-                            ? 'rgba(0,0,0,0.26)'
-                            : 'rgba(15,23,42,0.06)',
-                        },
-                      ]}
-                      onPress={() => onOpenDocument(docMedia)}
-                      activeOpacity={0.8}
-                    >
-                      <View style={[styles.docIconWrap, { backgroundColor: palette.accent }]}>
-                        <FileText size={16} color="#FFFFFF" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={[styles.docTitle, { color: textColor, fontFamily }]}
-                          numberOfLines={1}
-                        >
-                          {docMedia.fileName || 'Document'}
-                        </Text>
-                        <Text style={[styles.docSub, { color: secondaryOnBubble }]}>
-                          Tap to view document
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  ) : null}
+                            : 'rgba(0,0,0,0.05)'
+                          : palette.isDark
+                          ? 'rgba(0,0,0,0.26)'
+                          : 'rgba(15,23,42,0.06)',
+                      },
+                    ]}
+                    onPress={() => onOpenDocument(docMedia)}
+                    onLongPress={() => onLongPress(message)}
+                    delayLongPress={280}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.docIconWrap, { backgroundColor: palette.accent }]}>
+                      <FileText size={16} color="#FFFFFF" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[styles.docTitle, { color: textColor, fontFamily }]}
+                        numberOfLines={1}
+                      >
+                        {docMedia.fileName || 'Document'}
+                      </Text>
+                      <Text style={[styles.docSub, { color: secondaryOnBubble }]}>
+                        Tap to view document
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ) : null}
 
-                  {message.text ? (
+                {canInlineMeta ? (
+                  <View style={styles.inlineTextWrap}>
                     <Text
                       style={[
                         styles.msgText,
@@ -389,63 +454,116 @@ const MessageBubble = React.memo(function MessageBubble({
                       ]}
                     >
                       {message.text}
+                      {isMine
+                        ? '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0'
+                        : '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0'}
                     </Text>
-                  ) : null}
-                </>
-              )}
+                    <View style={styles.metaRowAbs}>
+                      <Text style={[styles.metaTime, { color: secondaryOnBubble }]}>
+                        {formatTime12h(message.createdAt)}
+                      </Text>
+                      {isMine ? (
+                        <View style={{ marginLeft: 3 }}>
+                          <ChatDeliveryTicks
+                            status={tickStatus}
+                            isDark={palette.isDark}
+                            size={11}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                ) : message.text ? (
+                  <Text
+                    style={[
+                      styles.msgText,
+                      isMediaBubble && { paddingHorizontal: 7, paddingTop: 4 },
+                      { color: textColor, fontFamily, fontSize: scaleFont(14.5) },
+                    ]}
+                  >
+                    {message.text}
+                  </Text>
+                ) : null}
+              </>
+            )}
 
-              {/* Meta Row: timestamp + delivery/read ticks */}
-              <View style={styles.metaRow}>
+            {/* Meta Row: timestamp + delivery/read ticks (when not inline or overlaid on media) */}
+            {!canInlineMeta && !hasOverlayMeta ? (
+              <View style={[styles.metaRow, isMediaBubble && { paddingHorizontal: 6, paddingTop: 3, paddingBottom: 1 }]}>
                 <Text style={[styles.metaTime, { color: secondaryOnBubble }]}>
                   {formatTime12h(message.createdAt)}
                 </Text>
                 {isMine && !message.deletedForEveryone ? (
-                  <View style={{ marginLeft: 4 }}>
-                    {isRead ? (
-                      <CheckCheck size={13} color={palette.tickRead} strokeWidth={2.5} />
-                    ) : isDelivered ? (
-                      <CheckCheck size={13} color={palette.tickMuted} strokeWidth={2.2} />
-                    ) : (
-                      <Check size={13} color={palette.tickMuted} strokeWidth={2.2} />
-                    )}
+                  <View style={{ marginLeft: 3 }}>
+                    <ChatDeliveryTicks
+                      status={tickStatus}
+                      isDark={palette.isDark}
+                      size={11}
+                    />
                   </View>
                 ) : null}
               </View>
-            </TouchableOpacity>
-          )}
+            ) : null}
+          </TouchableOpacity>
+        </View>
 
-          {/* Reaction Pills Below Bubble (matching 🔥 06 ❤️ 09 in mockup) */}
+          {isMediaBubble && !isMine && !selectionMode && onForward ? (
+            <TouchableOpacity
+              style={[
+                styles.quickForwardBtn,
+                {
+                  backgroundColor: palette.isDark
+                    ? 'rgba(255,255,255,0.14)'
+                    : 'rgba(15,23,42,0.12)',
+                  marginLeft: 10,
+                },
+              ]}
+              onPress={() => onForward(message)}
+              activeOpacity={0.75}
+            >
+              <CornerUpRight size={16} color={palette.isDark ? '#FFFFFF' : '#475569'} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+          {/* Compact WhatsApp-style Overlapping Reaction Pill */}
           {reactionEntries.length > 0 && !message.deletedForEveryone ? (
-            <View style={styles.reactionsRow}>
-              {reactionEntries.map((r) => (
-                <TouchableOpacity
-                  key={r.emoji}
-                  style={[
-                    styles.reactionPill,
-                    {
-                      backgroundColor: r.reactedByMe
-                        ? palette.isDark
-                          ? 'rgba(255,255,255,0.2)'
-                          : `${palette.accent}22`
-                        : palette.incomingBubbleBg,
-                      borderColor: r.reactedByMe ? palette.accent : palette.glassBorder,
-                    },
-                  ]}
-                  onPress={() => onToggleReaction(message, r.emoji, r.reactedByMe)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.reactionEmoji}>{r.emoji}</Text>
-                  <Text
-                    style={[
-                      styles.reactionCount,
-                      { color: palette.text, fontFamily },
-                    ]}
-                  >
-                    {String(r.count).padStart(2, '0')}
-                  </Text>
-                </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.reactionBadgePill,
+                {
+                  backgroundColor: palette.isDark ? '#1F2C34' : '#FFFFFF',
+                  borderColor: palette.isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0',
+                  marginRight: isMine ? 8 : 0,
+                  marginLeft: !isMine ? 8 : 0,
+                },
+              ]}
+              onPress={() => {
+                if (onPressReactions) {
+                  onPressReactions(message);
+                } else {
+                  const first = reactionEntries[0];
+                  onToggleReaction(message, first.emoji, first.reactedByMe);
+                }
+              }}
+              activeOpacity={0.85}
+            >
+              {reactionEntries.slice(0, 3).map((r) => (
+                <Text key={r.emoji} style={styles.reactionEmoji}>
+                  {r.emoji}
+                </Text>
               ))}
-            </View>
+              {reactionEntries.reduce((sum, r) => sum + r.count, 0) > 1 ? (
+                <Text
+                  style={[
+                    styles.reactionCount,
+                    { color: palette.textSecondary, fontFamily },
+                  ]}
+                >
+                  {reactionEntries.reduce((sum, r) => sum + r.count, 0)}
+                </Text>
+              ) : null}
+            </TouchableOpacity>
           ) : null}
         </View>
       </Animated.View>
@@ -453,17 +571,6 @@ const MessageBubble = React.memo(function MessageBubble({
 
   return (
     <View style={[styles.block, { backgroundColor: rowHighlightBg }]}>
-      {showTimestampHeader && !isMine ? (
-        <Text
-          style={[
-            styles.greenTimestamp,
-            { color: palette.timestampGreen, fontFamily, fontSize: scaleFont(11.5) },
-          ]}
-        >
-          {formatTime12h(message.createdAt)}
-        </Text>
-      ) : null}
-
       {selectionMode ? (
         <TouchableOpacity
           style={styles.selectRow}
@@ -496,7 +603,7 @@ export default MessageBubble;
 const styles = StyleSheet.create({
   block: {
     marginVertical: 2,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
   },
   selectRow: {
     flexDirection: 'row',
@@ -534,7 +641,18 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   bubbleCol: {
-    maxWidth: '79%',
+    maxWidth: '84%',
+  },
+  mediaRowWithForward: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  quickForwardBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   alignEnd: {
     alignItems: 'flex-end',
@@ -543,11 +661,40 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   bubble: {
-    borderRadius: 20,
+    borderRadius: 14,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingTop: 9,
-    paddingBottom: 7,
+    paddingHorizontal: 10,
+    paddingTop: 5,
+    paddingBottom: 4,
+  },
+  mediaBubble: {
+    paddingHorizontal: 3,
+    paddingTop: 3,
+    paddingBottom: 3,
+  },
+  mediaOverlayMeta: {
+    position: 'absolute',
+    right: 6,
+    bottom: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  mediaOverlayTime: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  bubbleTail: {
+    position: 'absolute',
+    top: 0,
+    width: 0,
+    height: 0,
+    borderTopWidth: 8,
+    zIndex: 1,
   },
   fannedContainer: {
     alignItems: 'center',
@@ -588,8 +735,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 1,
   },
+  inlineTextWrap: {
+    position: 'relative',
+  },
   msgText: {
-    lineHeight: 20,
+    lineHeight: 19,
   },
   deletedRow: {
     flexDirection: 'row',
@@ -598,71 +748,95 @@ const styles = StyleSheet.create({
   deletedText: {
     fontStyle: 'italic',
   },
+  metaRowAbs: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    marginTop: 4,
+    marginTop: 1,
   },
   metaTime: {
     fontSize: 10,
     fontWeight: '500',
   },
-  reactionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 6,
-  },
-  reactionPill: {
+  reactionBadgePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
+    marginTop: -10,
+    marginBottom: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 13,
     borderWidth: 1,
-    gap: 5,
+    gap: 3,
+    zIndex: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.16,
+    shadowRadius: 3,
+    elevation: 3,
   },
   reactionEmoji: {
     fontSize: 13,
   },
   reactionCount: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '600',
+    marginLeft: 2,
   },
   videoCard: {
-    width: 214,
-    height: 126,
-    borderRadius: 14,
+    width: 244,
+    height: 240,
+    borderRadius: 11,
     backgroundColor: '#0F172A',
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 6,
     overflow: 'hidden',
   },
   videoPlayOverlay: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(0,0,0,0.52)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  videoMeta: {
+  videoBottomBar: {
     position: 'absolute',
-    bottom: 8,
-    left: 10,
-    right: 10,
+    bottom: 6,
+    left: 6,
+    right: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
   },
-  videoLabel: {
+  videoDurationPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  videoDurationTxt: {
     color: '#FFFFFF',
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '600',
-    flex: 1,
+  },
+  videoMetaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
   docCard: {
     flexDirection: 'row',

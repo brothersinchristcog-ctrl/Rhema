@@ -17,6 +17,7 @@ import {
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
 import {
+  ArrowLeft,
   X,
   Calendar,
   Clock,
@@ -521,55 +522,27 @@ export default function KidsAttendanceSafetyModal({
 
           {/* ── TOP HEADER ── */}
           <View style={[styles.header, { borderBottomColor: palette.border, backgroundColor: palette.screenBg }]}>
-            <View
-              style={[
-                styles.headerIconBadge,
-                {
-                  backgroundColor:
-                    modalMode === 'consent'
-                      ? isDark
-                        ? 'rgba(16, 185, 129, 0.16)'
-                        : '#ECFDF5'
-                      : isDark
-                      ? 'rgba(124, 58, 237, 0.16)'
-                      : '#F5F3FF',
-                  borderColor:
-                    modalMode === 'consent'
-                      ? isDark
-                        ? 'rgba(52, 211, 153, 0.35)'
-                        : '#A7F3D0'
-                      : isDark
-                      ? 'rgba(139, 92, 246, 0.35)'
-                      : '#DDD6FE',
-                },
-              ]}
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.backBtnBare}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              activeOpacity={0.8}
             >
-              {modalMode === 'consent' ? (
-                <ShieldCheck size={18} color={palette.accentEmerald} />
-              ) : (
-                <Calendar size={18} color={palette.accentPurple} />
-              )}
-            </View>
+              <ArrowLeft size={22} color={palette.textPrimary} strokeWidth={2.4} />
+            </TouchableOpacity>
 
-            <View style={{ flex: 1, paddingRight: 10 }}>
-              <Text style={[styles.headerTitle, { color: palette.textPrimary }]} numberOfLines={1}>
+            <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 8 }}>
+              <Text style={[styles.headerTitle, { color: palette.textPrimary, textAlign: 'center' }]} numberOfLines={1}>
                 {modalMode === 'consent' ? 'Parent Consent & Safety' : 'Child Attendance'}
               </Text>
-              <Text style={[styles.headerSub, { color: palette.textSecondary }]}>
+              <Text style={[styles.headerSub, { color: palette.textSecondary, textAlign: 'center' }]}>
                 {modalMode === 'consent'
                   ? 'Release permissions, approved pickups & emergency info'
                   : 'Check-in times, pickup security & program history'}
               </Text>
             </View>
 
-            <TouchableOpacity
-              style={[styles.closeBtn, { backgroundColor: palette.cardBg, borderColor: palette.border }]}
-              onPress={onClose}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              activeOpacity={0.8}
-            >
-              <X size={18} color={palette.textPrimary} />
-            </TouchableOpacity>
+            <View style={{ width: 36 }} />
           </View>
 
           {/* ── REDESIGNED ATTENDANCE MODE SWITCHER (PROGRAM OVERVIEW vs HISTORY) ── */}
@@ -1425,13 +1398,6 @@ export default function KidsAttendanceSafetyModal({
                           { backgroundColor: palette.cardBg, borderColor: palette.border },
                         ]}
                       >
-                        <View
-                          style={[
-                            styles.cardTopAccent,
-                            { backgroundColor: consentInfo.isConfirmed ? '#10B981' : '#F59E0B' },
-                          ]}
-                        />
-
                         <View style={styles.accentCardBody}>
                           {/* Header Row */}
                           <View style={styles.consentHeaderRow}>
@@ -2074,6 +2040,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 13,
     borderBottomWidth: 1,
+  },
+  backBtnBare: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerIconBadge: {
     width: 38,

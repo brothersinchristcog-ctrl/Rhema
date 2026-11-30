@@ -1,6 +1,15 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Camera, FileText, Image as ImageIcon, Mic, Video, X } from 'lucide-react-native';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FileText, Image as ImageIcon, User, Video } from 'lucide-react-native';
 import { ChatThemePalette } from '../constants/chatTheme';
 
 interface AttachmentSheetProps {
@@ -8,9 +17,8 @@ interface AttachmentSheetProps {
   onClose: () => void;
   onPickPhotos: () => void;
   onPickVideo: () => void;
-  onTakePhoto: () => void;
   onPickDocument: () => void;
-  onRecordVoice: () => void;
+  onPickContact: () => void;
   palette: ChatThemePalette;
   fontFamily?: string;
 }
@@ -20,40 +28,45 @@ export default function AttachmentSheet({
   onClose,
   onPickPhotos,
   onPickVideo,
-  onTakePhoto,
   onPickDocument,
-  onRecordVoice,
+  onPickContact,
   palette,
   fontFamily,
 }: AttachmentSheetProps) {
+  const insets = useSafeAreaInsets();
+
   const options = [
-    { label: 'Photos', Icon: ImageIcon, color: '#3B82F6', onPress: onPickPhotos },
-    { label: 'Camera', Icon: Camera, color: '#10B981', onPress: onTakePhoto },
+    { label: 'Gallery', Icon: ImageIcon, color: '#2563EB', onPress: onPickPhotos },
+    { label: 'Contact', Icon: User, color: '#0EA5E9', onPress: onPickContact },
+    { label: 'Document', Icon: FileText, color: '#7C3AED', onPress: onPickDocument },
     { label: 'Video', Icon: Video, color: '#EC4899', onPress: onPickVideo },
-    { label: 'Document', Icon: FileText, color: '#8B5CF6', onPress: onPickDocument },
-    { label: 'Voice Note', Icon: Mic, color: '#F59E0B', onPress: onRecordVoice },
   ];
 
+  const tileBg = palette.isDark ? 'rgba(255, 255, 255, 0.08)' : '#FFFFFF';
+  const tileBorder = palette.isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.1)';
+  const sheetBottomPad = Math.max(insets.bottom + 14, Platform.OS === 'ios' ? 28 : 20);
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable style={styles.backdropTouch} onPress={onClose} />
+
+        <View
           style={[
             styles.sheet,
             {
               backgroundColor: palette.surface,
               borderColor: palette.glassBorder,
+              paddingBottom: sheetBottomPad,
             },
           ]}
         >
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: palette.text, fontFamily }]}>
-              Share in Chat
-            </Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <X size={18} color={palette.textSecondary} />
-            </TouchableOpacity>
-          </View>
+          <View
+            style={[
+              styles.handle,
+              { backgroundColor: palette.isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1' },
+            ]}
+          />
 
           <View style={styles.grid}>
             {options.map((opt) => (
@@ -66,17 +79,25 @@ export default function AttachmentSheet({
                 }}
                 activeOpacity={0.8}
               >
-                <View style={[styles.iconWrap, { backgroundColor: `${opt.color}20` }]}>
+                <View
+                  style={[
+                    styles.iconPill,
+                    {
+                      backgroundColor: tileBg,
+                      borderColor: tileBorder,
+                    },
+                  ]}
+                >
                   <opt.Icon size={22} color={opt.color} />
                 </View>
-                <Text style={[styles.label, { color: palette.text, fontFamily }]}>
+                <Text style={[styles.label, { color: palette.text, fontFamily }]} numberOfLines={1}>
                   {opt.label}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -84,43 +105,42 @@ export default function AttachmentSheet({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'transparent',
     justifyContent: 'flex-end',
-    padding: 16,
+  },
+  backdropTouch: {
+    flex: 1,
   },
   sheet: {
-    borderRadius: 26,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     borderWidth: 1,
-    padding: 20,
-    marginBottom: 12,
+    borderBottomWidth: 0,
+    paddingTop: 10,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  handle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
     marginBottom: 18,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  closeBtn: {
-    padding: 4,
   },
   grid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 18,
+    justifyContent: 'space-around',
+    paddingHorizontal: 14,
+    paddingBottom: 6,
   },
   option: {
-    width: '28%',
+    width: '23%',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
-  iconWrap: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+  iconPill: {
+    width: 64,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

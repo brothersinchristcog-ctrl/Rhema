@@ -214,14 +214,14 @@ export default function KidsLessonDetailModal({
           <View style={[styles.headerRow, { borderBottomColor: border }]}>
             <TouchableOpacity
               onPress={onClose}
-              style={[styles.iconCircleBtn, { backgroundColor: cardBg, borderColor: border }]}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.backBtnBare}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <ArrowLeft size={19} color={textPrimary} />
+              <ArrowLeft size={22} color={textPrimary} strokeWidth={2.4} />
             </TouchableOpacity>
 
             <View style={styles.headerCenter}>
-              <Text style={[styles.headerEyebrow, { color: violetAccent }]} numberOfLines={1}>
+              <Text style={[styles.headerEyebrow, { color: textSecondary }]} numberOfLines={1}>
                 {lesson.type === 'custom'
                   ? 'SUNDAY LESSON'
                   : `WEEK ${lesson.weekNumber} · ${(lesson.quarterTheme || 'BIBLE STUDY').toUpperCase()}`}
@@ -776,6 +776,12 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 12,
     borderBottomWidth: 1,
+  },
+  backBtnBare: {
+    width: 36,
+    height: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   iconCircleBtn: {
     width: 38,

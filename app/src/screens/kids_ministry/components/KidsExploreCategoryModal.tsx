@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useWindowDimensions } from 'react-native';
 import {
   StyleSheet,
   View,
@@ -14,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 import {
   X,
   Search,
@@ -22,6 +23,7 @@ import {
   Award,
   Calendar,
   Music,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   ArrowUpRight,
@@ -46,6 +48,81 @@ import { getFullStoryContent, estimateStoryReadTime } from './BibleStoryReaderCo
 import { estimateQuizMinutes } from '../../../services/KidsQuizDocumentService';
 import { getSongCardColor, isColorLight } from '../../SongsScreen';
 import { getSermonCardColor, POSTER as SERMON_POSTER_GRADIENTS } from '../../SermonsScreen';
+
+const BIBLE_STORY_PASTELS = [
+  { bg: '#C8F3DD', border: 'rgba(34, 197, 94, 0.28)' }, // Mint (Shapes)
+  { bg: '#FCE6D0', border: 'rgba(249, 115, 22, 0.28)' }, // Warm peach/cream (Alphabet)
+  { bg: '#C9EBFF', border: 'rgba(14, 165, 233, 0.28)' }, // Sky blue (Colors)
+  { bg: '#FCDCD4', border: 'rgba(244, 63, 94, 0.28)' },  // Soft coral/pink (Animals)
+  { bg: '#E7DEFE', border: 'rgba(139, 92, 246, 0.28)' }, // Lavender (Numbers)
+];
+
+function buildStoryCardCutoutPath(w: number, h: number = 108) {
+  const r = 20; // outer corner radius
+  const btnSize = 38;
+  const btnOffset = 6;
+  const cx = w - btnOffset - btnSize / 2;
+  const cy = h - btnOffset - btnSize / 2;
+  const R = 27; // radius of concave notch
+  const rf = 10; // radius of tangent fillet
+
+  const dx = (w - rf) - cx;
+  const dy = Math.sqrt((R + rf) * (R + rf) - dx * dx);
+  const fy1 = cy - dy; // right edge fillet start
+
+  const dy_bot = (h - rf) - cy;
+  const dx_bot = Math.sqrt((R + rf) * (R + rf) - dy_bot * dy_bot);
+  const fx2 = cx - dx_bot; // bottom edge fillet end
+
+  // Tangent point 1 (fillet 1 meets notch arc)
+  const t1x = (cx * rf + (w - rf) * R) / (R + rf);
+  const t1y = (cy * rf + fy1 * R) / (R + rf);
+
+  // Tangent point 2 (notch arc meets fillet 2)
+  const t2x = (cx * rf + fx2 * R) / (R + rf);
+  const t2y = (cy * rf + (h - rf) * R) / (R + rf);
+
+  return [
+    `M ${r} 0`,
+    `L ${w - r} 0`,
+    `A ${r} ${r} 0 0 1 ${w} ${r}`,
+    `L ${w} ${fy1.toFixed(1)}`,
+    `A ${rf} ${rf} 0 0 1 ${t1x.toFixed(1)} ${t1y.toFixed(1)}`,
+    `A ${R} ${R} 0 0 0 ${t2x.toFixed(1)} ${t2y.toFixed(1)}`,
+    `A ${rf} ${rf} 0 0 1 ${fx2.toFixed(1)} ${h}`,
+    `L ${r} ${h}`,
+    `A ${r} ${r} 0 0 1 0 ${h - r}`,
+    `L 0 ${r}`,
+    `A ${r} ${r} 0 0 1 ${r} 0`,
+    'Z'
+  ].join(' ');
+}
+
+
+function buildCutoutCurveOnlyPath(w: number, h: number = 108) {
+  const btnSize = 38;
+  const btnOffset = 6;
+  const cx = w - btnOffset - btnSize / 2;
+  const cy = h - btnOffset - btnSize / 2;
+  const R = 27;
+  const rf = 10;
+
+  const dx = (w - rf) - cx;
+  const dy = Math.sqrt((R + rf) * (R + rf) - dx * dx);
+  const fy1 = cy - dy;
+
+  const dy_bot = (h - rf) - cy;
+  const dx_bot = Math.sqrt((R + rf) * (R + rf) - dy_bot * dy_bot);
+  const fx2 = cx - dx_bot;
+
+  const t1x = (cx * rf + (w - rf) * R) / (R + rf);
+  const t1y = (cy * rf + fy1 * R) / (R + rf);
+
+  const t2x = (cx * rf + fx2 * R) / (R + rf);
+  const t2y = (cy * rf + (h - rf) * R) / (R + rf);
+
+  return `M ${w} ${fy1.toFixed(1)} A ${rf} ${rf} 0 0 1 ${t1x.toFixed(1)} ${t1y.toFixed(1)} A ${R} ${R} 0 0 0 ${t2x.toFixed(1)} ${t2y.toFixed(1)} A ${rf} ${rf} 0 0 1 ${fx2.toFixed(1)} ${h}`;
+}
 
 export type KidsExploreCategory = 'stories' | 'quizzes' | 'lessons' | 'songs';
 
@@ -81,6 +158,8 @@ export default function KidsExploreCategoryModal({
   onClose,
 }: Props) {
   const { isDark, colors: themeColors } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const storyCardWidth = Math.max(280, windowWidth - 32);
   const [searchQuery, setSearchQuery] = useState('');
   const [openingLessonId, setOpeningLessonId] = useState<string | null>(null);
 
@@ -179,24 +258,14 @@ export default function KidsExploreCategoryModal({
           <View style={[styles.headerRow, { borderBottomColor: 'transparent' }]}>
             <TouchableOpacity
               onPress={onClose}
-              style={[
-                styles.closeBtn,
-                {
-                  backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-                  borderWidth: 1,
-                  borderColor: border,
-                },
-              ]}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.backBtnBare}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <ChevronLeft size={20} color={textPrimary} strokeWidth={2.5} />
+              <ArrowLeft size={22} color={textPrimary} strokeWidth={2.4} />
             </TouchableOpacity>
             <View style={styles.headerCenter}>
               <Text style={[styles.headerTitle, { color: textPrimary }]} numberOfLines={1}>
                 {headerMeta[category].title}
-              </Text>
-              <Text style={[styles.headerSub, { color: textSecondary }]} numberOfLines={1}>
-                {headerMeta[category].subtitle}
               </Text>
             </View>
             <View style={{ width: 36 }} />
@@ -229,61 +298,71 @@ export default function KidsExploreCategoryModal({
                 filteredStories.map((s, idx) => {
                   const fullBody = getFullStoryContent(s);
                   const readTimeLabel = s.readTime || estimateStoryReadTime(fullBody);
-                  const baseIndex = stories.findIndex(item => item.id === s.id);
-                  const colorIndex = baseIndex >= 0 ? baseIndex : idx;
-                  const cardColor = getSongCardColor(colorIndex).color;
-                  const isLight = isColorLight(cardColor);
-
-                  const cardBorderColor = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.16)';
-                  const titleColor = isLight ? '#0F172A' : '#FFFFFF';
-                  const eyebrowColor = isLight ? '#334155' : 'rgba(255, 255, 255, 0.84)';
-                  const pillBg = isLight ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.16)';
-                  const pillBorder = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.22)';
-                  const pillTextColor = isLight ? '#1E293B' : '#FFFFFF';
-                  const ringColor = isLight ? 'rgba(255, 255, 255, 0.42)' : 'rgba(255, 255, 255, 0.12)';
-                  const actionBg = isLight ? '#111827' : 'rgba(255, 255, 255, 0.94)';
-                  const actionIconColor = isLight ? '#FFFFFF' : '#0F172A';
-                  const thumbBorderColor = isLight ? 'rgba(15, 23, 42, 0.10)' : 'rgba(255, 255, 255, 0.28)';
+                  const pastel = BIBLE_STORY_PASTELS[idx % BIBLE_STORY_PASTELS.length];
+                  const cardH = 108;
+                  const cardW = storyCardWidth;
+                  const bgPath = buildStoryCardCutoutPath(cardW, cardH);
+                  const curveShadowPath = buildCutoutCurveOnlyPath(cardW, cardH);
 
                   return (
                     <TouchableOpacity
                       key={s.id}
-                      style={[
-                        styles.pastelStoryCard,
-                        {
-                          backgroundColor: cardColor,
-                          borderColor: cardBorderColor,
-                          shadowColor: '#000',
-                          shadowOpacity: isLight ? 0.06 : 0.22,
-                          shadowRadius: 5,
-                          shadowOffset: { width: 0, height: 2 },
-                          elevation: 2.5,
-                        },
-                      ]}
+                      style={[styles.pastelStoryCardContainer, { width: cardW }]}
                       onPress={() => onSelectStory(s)}
-                      activeOpacity={0.86}
+                      activeOpacity={0.88}
                     >
-                      {/* Decorative overlapping curved rings */}
-                      <View
-                        style={[styles.storyDecorRingA, { borderColor: ringColor }]}
+                      {/* SVG Card Surface with Inward Scooped Bottom-Right Corner, Pure White Backing & Shadow */}
+                      <Svg
+                        width={cardW}
+                        height={cardH}
+                        style={StyleSheet.absoluteFill}
                         pointerEvents="none"
-                      />
-                      <View
-                        style={[styles.storyDecorRingB, { borderColor: ringColor }]}
-                        pointerEvents="none"
-                      />
+                      >
+                        {/* Pure white backing for the corner cutout */}
+                        <Rect width={cardW} height={cardH} rx={20} fill="#FFFFFF" />
 
+                        {/* Curved drop shadow along the scooped edge */}
+                        <Path
+                          d={curveShadowPath}
+                          stroke="rgba(15, 23, 42, 0.08)"
+                          strokeWidth="6"
+                          fill="none"
+                        />
+                        <Path
+                          d={curveShadowPath}
+                          stroke="rgba(15, 23, 42, 0.12)"
+                          strokeWidth="2.5"
+                          fill="none"
+                        />
+
+                        {/* Pastel Card Surface */}
+                        <Path d={bgPath} fill={pastel.bg} />
+
+                        {/* Subtle inner stroke on curve for crisp depth */}
+                        <Path
+                          d={curveShadowPath}
+                          stroke="rgba(15, 23, 42, 0.07)"
+                          strokeWidth="1.5"
+                          fill="none"
+                        />
+                        {/* Looping curved doodle lines like reference image */}
+                        <Path
+                          d={`M ${cardW - 110} 50 C ${cardW - 110} 18, ${cardW - 14} 18, ${cardW - 14} 50 C ${cardW - 14} 82, ${cardW - 110} 82, ${cardW - 110} 50`}
+                          stroke="rgba(255, 255, 255, 0.65)"
+                          strokeWidth="1.8"
+                          fill="none"
+                        />
+                        <Path
+                          d={`M ${cardW - 95} 56 C ${cardW - 95} 28, ${cardW - 25} 28, ${cardW - 25} 56 C ${cardW - 25} 80, ${cardW - 95} 80, ${cardW - 95} 56`}
+                          stroke="rgba(255, 255, 255, 0.45)"
+                          strokeWidth="1.8"
+                          fill="none"
+                        />
+                      </Svg>
+
+                      {/* Top Row: Square Thumbnail (Left) + Text & Time Pill (Center) */}
                       <View style={styles.pastelStoryTopRow}>
-                        <View
-                          style={[
-                            styles.pastelStoryThumb16x9,
-                            {
-                              backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
-                              borderWidth: 1.5,
-                              borderColor: thumbBorderColor,
-                            },
-                          ]}
-                        >
+                        <View style={styles.pastelStoryThumbSquare}>
                           {s.coverImageUrl ? (
                             <Image
                               source={{ uri: s.coverImageUrl }}
@@ -292,105 +371,53 @@ export default function KidsExploreCategoryModal({
                             />
                           ) : (
                             <View style={styles.storyFallbackHero}>
-                              <Text style={{ fontSize: 30 }}>{s.coverEmoji || '📖'}</Text>
+                              <Text style={{ fontSize: 26 }}>{s.coverEmoji || '📖'}</Text>
                             </View>
                           )}
                         </View>
 
                         <View style={styles.pastelStoryInfoCol}>
-                          <Text
-                            style={[
-                              styles.pastelStoryEyebrow,
-                              { color: eyebrowColor },
-                            ]}
-                            numberOfLines={1}
-                          >
+                          <Text style={styles.pastelStoryEyebrow} numberOfLines={1}>
                             {s.scriptureRef || 'Bible Story'}
                           </Text>
-                          <Text
-                            style={[
-                              styles.pastelStoryTitle,
-                              { color: titleColor },
-                            ]}
-                            numberOfLines={2}
-                          >
+                          <Text style={styles.pastelStoryTitle} numberOfLines={1}>
                             {s.title}
                           </Text>
-                          <View
-                            style={[
-                              styles.pastelTimeChip,
-                              {
-                                backgroundColor: pillBg,
-                                borderWidth: 1,
-                                borderColor: pillBorder,
-                              },
-                            ]}
-                          >
-                            <Clock
-                              size={11}
-                              color={pillTextColor}
-                              strokeWidth={2.4}
-                            />
-                            <Text
-                              style={[
-                                styles.pastelTimeText,
-                                { color: pillTextColor },
-                              ]}
-                            >
+                          <View style={styles.pastelTimeChip}>
+                            <Clock size={10} color="#0F172A" strokeWidth={2.5} />
+                            <Text style={styles.pastelTimeText}>
                               {readTimeLabel}
                             </Text>
                           </View>
                         </View>
                       </View>
 
+                      {/* Bottom Row: Story {idx + 1} on Left + Space for Scooped Button on Right */}
                       <View style={styles.pastelStoryBottomRow}>
-                        <Text
-                          style={[
-                            styles.pastelStoryFooterTag,
-                            { color: titleColor },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          <Text style={{ fontWeight: '900' }}>Story {idx + 1}</Text>
-                          <Text style={{ fontWeight: '500', opacity: 0.82 }}> · Read Story</Text>
+                        <Text style={styles.pastelStoryFooterTag} numberOfLines={1}>
+                          <Text style={{ fontWeight: '800', fontSize: 14, color: '#0F172A' }}>Story {idx + 1}</Text>
+                          <Text style={{ fontWeight: '600', fontSize: 11.5, color: '#475569', opacity: 0.85 }}> · Read Story</Text>
                         </Text>
+                      </View>
 
-                        <View style={[styles.pastelActionCircle, { backgroundColor: actionBg }]}>
-                          <ArrowUpRight size={17} color={actionIconColor} strokeWidth={2.5} />
-                        </View>
+                      {/* Black Circular Action Button Nestled Exactly Inside the Bottom-Right Curve */}
+                      <View style={styles.pastelActionCircleNest}>
+                        <ArrowUpRight size={18} color="#FFFFFF" strokeWidth={2.6} />
                       </View>
                     </TouchableOpacity>
                   );
                 })
               ))}
 
-            {/* ONLY KIDS QUIZZES (Sleek Compact Challenge Cards with 16:9 Thumbnails) */}
             {category === 'quizzes' &&
               (filteredQuizzes.length === 0 ? (
                 <EmptyCategory icon={<Award size={30} color={textSecondary} />} title="No Kids Quizzes Yet" textPrimary={textPrimary} textSecondary={textSecondary} cardBg={cardBg} border={border} />
               ) : (
                 filteredQuizzes.map((q, idx) => {
-                  const quizPalettes = isDark
-                    ? [
-                        { accent: '#A78BFA', border: '#2D264B', footerBg: 'rgba(139, 92, 246, 0.10)', softBg: '#1F1B38', divider: 'rgba(139, 92, 246, 0.18)' },
-                        { accent: '#38BDF8', border: '#1E3A54', footerBg: 'rgba(56, 189, 248, 0.10)', softBg: '#13283A', divider: 'rgba(56, 189, 248, 0.18)' },
-                        { accent: '#34D399', border: '#1D4235', footerBg: 'rgba(16, 185, 129, 0.10)', softBg: '#122E24', divider: 'rgba(16, 185, 129, 0.18)' },
-                        { accent: '#FBBF24', border: '#4A3619', footerBg: 'rgba(245, 158, 11, 0.10)', softBg: '#2F2211', divider: 'rgba(245, 158, 11, 0.18)' },
-                        { accent: '#F472B6', border: '#4C2139', footerBg: 'rgba(236, 72, 153, 0.10)', softBg: '#301725', divider: 'rgba(236, 72, 153, 0.18)' },
-                        { accent: '#2DD4BF', border: '#1B4347', footerBg: 'rgba(20, 184, 166, 0.10)', softBg: '#132C30', divider: 'rgba(20, 184, 166, 0.18)' },
-                      ]
-                    : [
-                        { accent: '#7C3AED', border: '#E4DBFE', footerBg: '#F6F3FF', softBg: '#EFE9FE', divider: '#EAE3FD' },
-                        { accent: '#0284C7', border: '#CBE9FC', footerBg: '#F0F9FF', softBg: '#E0F2FE', divider: '#DCEFFB' },
-                        { accent: '#059669', border: '#C6F4D9', footerBg: '#EFFDF5', softBg: '#DCFCE7', divider: '#D5F7E3' },
-                        { accent: '#D97706', border: '#FCE4B0', footerBg: '#FFFBEB', softBg: '#FEF3C7', divider: '#FBECC3' },
-                        { accent: '#DB2777', border: '#FBD1E5', footerBg: '#FDF2F8', softBg: '#FCE7F3', divider: '#FADCEB' },
-                        { accent: '#0D9488', border: '#B9F2E9', footerBg: '#F0FDFA', softBg: '#CCFBF1', divider: '#C6F4EC' },
-                      ];
-                  const baseIdx = quizzes.findIndex(item => item.id === q.id);
-                  const qPalette = quizPalettes[(baseIdx >= 0 ? baseIdx : idx) % quizPalettes.length];
                   const qCount = q.questions?.length || 0;
                   const estMins = estimateQuizMinutes(q);
+                  const pastel = BIBLE_STORY_PASTELS[idx % BIBLE_STORY_PASTELS.length];
+                  const cardW = storyCardWidth;
 
                   return (
                     <TouchableOpacity
@@ -398,99 +425,96 @@ export default function KidsExploreCategoryModal({
                       style={[
                         styles.quizChallengeCard,
                         {
-                          backgroundColor: isDark ? '#151B2B' : '#FFFFFF',
-                          borderColor: qPalette.border,
+                          backgroundColor: pastel.bg,
+                          width: cardW,
                         },
-                        !isDark && styles.quizCardShadow,
                       ]}
                       onPress={() => onSelectQuiz(q)}
-                      activeOpacity={0.86}
+                      activeOpacity={0.88}
                     >
-                      {/* Vibrant Top Accent Strip */}
-                      <View style={[styles.quizTopAccentBar, { backgroundColor: qPalette.accent }]} />
+                      {/* Looping Curved Doodle Lines in Background */}
+                      <Svg width={cardW} height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
+                        <Path
+                          d={`M ${cardW - 120} 46 C ${cardW - 120} 14, ${cardW - 10} 14, ${cardW - 10} 46 C ${cardW - 10} 82, ${cardW - 120} 82, ${cardW - 120} 46`}
+                          stroke="rgba(255, 255, 255, 0.65)"
+                          strokeWidth="1.8"
+                          fill="none"
+                        />
+                        <Path
+                          d={`M ${cardW - 105} 52 C ${cardW - 105} 24, ${cardW - 24} 24, ${cardW - 24} 52 C ${cardW - 24} 78, ${cardW - 105} 78, ${cardW - 105} 52`}
+                          stroke="rgba(255, 255, 255, 0.45)"
+                          strokeWidth="1.8"
+                          fill="none"
+                        />
+                      </Svg>
 
-                      {/* Main Horizontal Content Row: Clean 16:9 Thumbnail + Clear Details */}
-                      <View style={styles.quizMainRow}>
-                        <View
-                          style={[
-                            styles.quizThumb16x9Compact,
-                            {
-                              backgroundColor: qPalette.softBg,
-                              borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.07)',
-                            },
-                          ]}
-                        >
-                          {q.thumbnailUrl ? (
-                            <Image
-                              source={{ uri: q.thumbnailUrl }}
-                              style={styles.thumbImg}
-                              resizeMode="cover"
-                            />
-                          ) : (
-                            <View style={styles.storyFallbackHero}>
-                              <Text style={{ fontSize: 28 }}>{q.coverEmoji || '🏆'}</Text>
-                            </View>
-                          )}
-                        </View>
-
-                        <View style={styles.quizInfoCol}>
-                          <View style={styles.quizTopMetaRow}>
-                            <Text style={[styles.quizScriptureLabel, { color: qPalette.accent }]} numberOfLines={1}>
-                              {q.scriptureRef || 'Bible Quiz'}
-                            </Text>
-                            <View
-                              style={[
-                                styles.quizStarMiniPill,
-                                { backgroundColor: isDark ? 'rgba(251, 191, 36, 0.16)' : '#FEF3C7' },
-                              ]}
-                            >
-                              <Text style={[styles.quizStarMiniText, { color: isDark ? '#FBBF24' : '#B45309' }]}>
-                                ★ +{q.pointsReward || qCount * 10 || 50}
-                              </Text>
-                            </View>
-                          </View>
-
-                          <Text style={[styles.quizCardTitle, { color: textPrimary }]} numberOfLines={2}>
-                            {q.title}
+                      <View style={styles.quizCardInner}>
+                        {/* Top Header Row Above Image Box: Bible Reference (Normal Text) on Left + Star Points Badge on Right */}
+                        <View style={styles.quizCardHeaderRow}>
+                          <Text style={styles.quizScriptureTextNormal} numberOfLines={1}>
+                            {q.scriptureRef || 'Bible Quiz'}
                           </Text>
 
-                          {q.titleTelugu && q.titleTelugu.trim() !== q.title.trim() ? (
-                            <Text style={[styles.quizCardSubTe, { color: textSecondary }]} numberOfLines={1}>
-                              {q.titleTelugu}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-
-                      {/* Structured Footer Strip: Question Count, Est. Time & Easy Start Quiz Button */}
-                      <View
-                        style={[
-                          styles.quizFooterStrip,
-                          {
-                            backgroundColor: qPalette.footerBg,
-                            borderTopColor: qPalette.divider,
-                          },
-                        ]}
-                      >
-                        <View style={styles.quizFooterMetrics}>
-                          <View style={styles.quizMetricItem}>
-                            <HelpCircle size={13} color={qPalette.accent} />
-                            <Text style={[styles.quizMetricText, { color: textPrimary }]}>
-                              {qCount} {qCount === 1 ? 'Question' : 'Questions'}
-                            </Text>
-                          </View>
-                          <Text style={[styles.quizMetricDot, { color: textSecondary }]}>·</Text>
-                          <View style={styles.quizMetricItem}>
-                            <Clock size={12.5} color={textSecondary} />
-                            <Text style={[styles.quizMetricText, { color: textSecondary }]}>
-                              ~{estMins} min
+                          <View style={styles.quizStarMiniPill}>
+                            <Text style={styles.quizStarMiniText}>
+                              ★ +{q.pointsReward || qCount * 10 || 50}
                             </Text>
                           </View>
                         </View>
 
-                        <View style={[styles.startQuizCta, { backgroundColor: qPalette.accent }]}>
-                          <Play size={11} color="#FFFFFF" fill="#FFFFFF" />
-                          <Text style={styles.startQuizCtaText}>Start Quiz</Text>
+                        {/* Content Row: Image Box (Left) + Details (Right) */}
+                        <View style={styles.quizBodyRow}>
+                          {/* Compact Rounded Square Thumbnail on Crisp White Base */}
+                          <View style={styles.quizThumbSquare}>
+                            {q.thumbnailUrl ? (
+                              <Image
+                                source={{ uri: q.thumbnailUrl }}
+                                style={styles.thumbImg}
+                                resizeMode="cover"
+                              />
+                            ) : (
+                              <View style={styles.quizFallbackHero}>
+                                <Text style={{ fontSize: 28 }}>{q.coverEmoji || '🏆'}</Text>
+                              </View>
+                            )}
+                          </View>
+
+                          {/* Content column */}
+                          <View style={styles.quizInfoCol}>
+                            {/* Quiz Title */}
+                            <Text style={styles.quizCardTitle} numberOfLines={2}>
+                              {q.title}
+                            </Text>
+
+                            {q.titleTelugu && q.titleTelugu.trim() !== q.title.trim() ? (
+                              <Text style={styles.quizCardSubTe} numberOfLines={1}>
+                                {q.titleTelugu}
+                              </Text>
+                            ) : null}
+
+                            {/* Bottom Row: Metrics & Start Button */}
+                            <View style={styles.quizBottomRow}>
+                              <View style={styles.quizMetricsWrap}>
+                                <View style={styles.quizMetricChip}>
+                                  <HelpCircle size={10.5} color="#0F172A" strokeWidth={2.4} />
+                                  <Text style={styles.quizMetricText}>
+                                    {qCount} {qCount === 1 ? 'Q' : 'Qs'}
+                                  </Text>
+                                </View>
+                                <View style={styles.quizMetricChip}>
+                                  <Clock size={10} color="#0F172A" strokeWidth={2.4} />
+                                  <Text style={styles.quizMetricText}>
+                                    ~{estMins}m
+                                  </Text>
+                                </View>
+                              </View>
+
+                              <View style={styles.startQuizCta}>
+                                <Play size={10} color="#FFFFFF" fill="#FFFFFF" />
+                                <Text style={styles.startQuizCtaText}>Start Quiz</Text>
+                              </View>
+                            </View>
+                          </View>
                         </View>
                       </View>
                     </TouchableOpacity>
@@ -525,38 +549,22 @@ export default function KidsExploreCategoryModal({
 
                   const baseIndex = visibleLessons.findIndex(item => item.id === lesson.id);
                   const colorIndex = baseIndex >= 0 ? baseIndex : idx;
-                  const cardColor = getSongCardColor(colorIndex).color;
-                  const isLight = isColorLight(cardColor);
+                  const pastel = BIBLE_STORY_PASTELS[colorIndex % BIBLE_STORY_PASTELS.length];
+                  const cardH = 138;
+                  const cardW = storyCardWidth;
+                  const bgPath = buildStoryCardCutoutPath(cardW, cardH);
+                  const curveShadowPath = buildCutoutCurveOnlyPath(cardW, cardH);
 
-                  const cardBorderColor = isActive
-                    ? (isLight ? '#0F172A' : '#FFFFFF')
-                    : (isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.16)');
-                  const titleColor = isLight ? '#0F172A' : '#FFFFFF';
-                  const subColor = isLight ? '#334155' : 'rgba(255, 255, 255, 0.86)';
-                  const metaColor = isLight ? '#475569' : 'rgba(255, 255, 255, 0.80)';
-                  const pillBg = isLight ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.18)';
-                  const pillBorder = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.22)';
-                  const pillTextColor = isLight ? '#0F172A' : '#FFFFFF';
-                  const ringColor = isLight ? 'rgba(255, 255, 255, 0.42)' : 'rgba(255, 255, 255, 0.12)';
-                  const actionBg = isLight ? '#111827' : 'rgba(255, 255, 255, 0.92)';
-                  const actionIconColor = isLight ? '#FFFFFF' : '#0F172A';
+                  const weekLabel = lesson.type === 'custom'
+                    ? lessonDate
+                      ? formatCurriculumDateDisplay(lessonDate)
+                      : `Lesson ${idx + 1}`
+                    : `Week ${lesson.weekNumber || idx + 1}`;
 
                   return (
                     <TouchableOpacity
                       key={lesson.id}
-                      style={[
-                        styles.lessonCard,
-                        {
-                          backgroundColor: cardColor,
-                          borderColor: cardBorderColor,
-                          borderWidth: isActive ? 2 : 1,
-                          shadowColor: '#000',
-                          shadowOpacity: isLight ? 0.06 : 0.22,
-                          shadowRadius: 5,
-                          shadowOffset: { width: 0, height: 2 },
-                          elevation: 2.5,
-                        },
-                      ]}
+                      style={[styles.pastelStoryCardContainer, { width: cardW, height: cardH }]}
                       onPress={() => {
                         if (openingLessonId) return;
                         setOpeningLessonId(lesson.id);
@@ -566,76 +574,117 @@ export default function KidsExploreCategoryModal({
                         }, 90);
                       }}
                       disabled={!!openingLessonId}
-                      activeOpacity={0.86}
+                      activeOpacity={0.88}
                     >
-                      {/* Subtle decorative rings */}
-                      <View style={[styles.storyDecorRingA, { borderColor: ringColor }]} pointerEvents="none" />
-                      <View style={[styles.storyDecorRingB, { borderColor: ringColor }]} pointerEvents="none" />
+                      {/* SVG Card Surface with scooped bottom-right corner */}
+                      <Svg
+                        width={cardW}
+                        height={cardH}
+                        style={StyleSheet.absoluteFill}
+                        pointerEvents="none"
+                      >
+                        {/* White backing for the corner cutout */}
+                        <Rect width={cardW} height={cardH} rx={20} fill="#FFFFFF" />
 
-                      <View style={styles.lessonTopRow}>
-                        <View
-                          style={[
-                            styles.weekPill,
-                            {
-                              backgroundColor: pillBg,
-                              borderWidth: 1,
-                              borderColor: pillBorder,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.weekPillText, { color: pillTextColor }]}>
-                            {lesson.type === 'custom'
-                              ? lessonDate
-                                ? formatCurriculumDateDisplay(lessonDate)
-                                : `LESSON ${idx + 1}`
-                              : `WEEK ${lesson.weekNumber || idx + 1}`}
-                          </Text>
-                        </View>
-                        {lesson.type !== 'custom' && lessonDate ? (
-                          <Text style={[styles.lessonDateText, { color: metaColor }]}>
-                            {formatCurriculumDateDisplay(lessonDate)}
-                          </Text>
-                        ) : null}
+                        {/* Curved drop shadow */}
+                        <Path
+                          d={curveShadowPath}
+                          stroke="rgba(15, 23, 42, 0.08)"
+                          strokeWidth="6"
+                          fill="none"
+                        />
+                        <Path
+                          d={curveShadowPath}
+                          stroke="rgba(15, 23, 42, 0.12)"
+                          strokeWidth="2.5"
+                          fill="none"
+                        />
+
+                        {/* Pastel Card Surface */}
+                        <Path d={bgPath} fill={pastel.bg} />
+
+                        {/* Subtle inner stroke */}
+                        <Path
+                          d={curveShadowPath}
+                          stroke="rgba(15, 23, 42, 0.07)"
+                          strokeWidth="1.5"
+                          fill="none"
+                        />
+                        {/* White doodle loops */}
+                        <Path
+                          d={`M ${cardW - 110} 55 C ${cardW - 110} 20, ${cardW - 14} 20, ${cardW - 14} 55 C ${cardW - 14} 90, ${cardW - 110} 90, ${cardW - 110} 55`}
+                          stroke="rgba(255, 255, 255, 0.65)"
+                          strokeWidth="1.8"
+                          fill="none"
+                        />
+                        <Path
+                          d={`M ${cardW - 95} 60 C ${cardW - 95} 30, ${cardW - 25} 30, ${cardW - 25} 60 C ${cardW - 25} 86, ${cardW - 95} 86, ${cardW - 95} 60`}
+                          stroke="rgba(255, 255, 255, 0.45)"
+                          strokeWidth="1.8"
+                          fill="none"
+                        />
+                      </Svg>
+
+                      {/* Header Row: Week label above icon box */}
+                      <View style={styles.quizCardHeaderRow}>
+                        <Text style={styles.lessonWeekHighlightText}>
+                          {weekLabel}
+                        </Text>
                         {isActive && (
-                          <View
-                            style={[
-                              styles.activeBadge,
-                              { backgroundColor: isLight ? '#059669' : '#34D399' },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.activeBadgeText,
-                                { color: isLight ? '#FFFFFF' : '#064E3B' },
-                              ]}
-                            >
-                              ACTIVE
-                            </Text>
+                          <View style={styles.lessonActivePill}>
+                            <Text style={styles.lessonActivePillText}>ACTIVE</Text>
                           </View>
                         )}
                       </View>
 
-                      <Text style={[styles.lessonTitleText, { color: titleColor }]} numberOfLines={2}>
-                        {lesson.title}
-                      </Text>
-                      {lesson.titleTelugu ? (
-                        <Text style={[styles.lessonSubTe, { color: subColor }]} numberOfLines={1}>
-                          {lesson.titleTelugu}
-                        </Text>
-                      ) : null}
-
-                      <View style={styles.lessonBottomRow}>
-                        <Text style={[styles.lessonMetaText, { color: metaColor, flex: 1 }]} numberOfLines={1}>
-                          📖 {lesson.scriptureRef}
-                          {lesson.memoryVerse?.reference ? ` · ⭐ ${lesson.memoryVerse.reference}` : ''}
-                        </Text>
-                        <View style={[styles.lessonArrowCircle, { backgroundColor: actionBg }]}>
-                          {isOpeningThis ? (
-                            <ActivityIndicator size="small" color={actionIconColor} />
+                      {/* Body Row: Thumbnail + Info */}
+                      <View style={styles.pastelStoryTopRow}>
+                        <View style={styles.pastelStoryThumbSquare}>
+                          {lesson.coverImageUrl ? (
+                            <Image
+                              source={{ uri: lesson.coverImageUrl }}
+                              style={styles.thumbImg}
+                              resizeMode="cover"
+                            />
                           ) : (
-                            <ChevronRight size={15} color={actionIconColor} strokeWidth={2.5} />
+                            <View style={styles.storyFallbackHero}>
+                              <Text style={{ fontSize: 26 }}>{lesson.coverEmoji || '📖'}</Text>
+                            </View>
                           )}
                         </View>
+
+                        <View style={styles.pastelStoryInfoCol}>
+                          <Text style={styles.pastelStoryTitle} numberOfLines={2}>
+                            {lesson.title}
+                          </Text>
+                          {lesson.scriptureRef ? (
+                            <View style={styles.pastelTimeChip}>
+                              <BookOpen size={10} color="#0F172A" strokeWidth={2.5} />
+                              <Text style={styles.pastelTimeText}>
+                                {lesson.scriptureRef}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+
+                      {/* Bottom Row: Lesson count */}
+                      <View style={styles.pastelStoryBottomRow}>
+                        <Text style={styles.pastelStoryFooterTag} numberOfLines={1}>
+                          <Text style={{ fontWeight: '800', fontSize: 14, color: '#0F172A' }}>
+                            {lesson.weekNumber || idx + 1}
+                          </Text>
+                          <Text style={{ fontWeight: '600', fontSize: 11.5, color: '#475569', opacity: 0.85 }}>/Lesson</Text>
+                        </Text>
+                      </View>
+
+                      {/* Black Circular Action Button in bottom-right curve */}
+                      <View style={styles.pastelActionCircleNest}>
+                        {isOpeningThis ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <ArrowUpRight size={18} color="#FFFFFF" strokeWidth={2.6} />
+                        )}
                       </View>
                     </TouchableOpacity>
                   );
@@ -846,6 +895,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  backBtnBare: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerCenter: {
     flex: 1,
     alignItems: 'center',
@@ -853,8 +908,8 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 18,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     fontWeight: '800',
+    letterSpacing: -0.2,
   },
   headerSub: {
     fontSize: 11.5,
@@ -909,15 +964,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  pastelStoryCard: {
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 16,
-    overflow: 'hidden',
-    position: 'relative',
-    marginBottom: 4,
-    gap: 12,
-  },
   storyDecorRingA: {
     position: 'absolute',
     right: -18,
@@ -936,15 +982,38 @@ const styles = StyleSheet.create({
     borderRadius: 56,
     borderWidth: 1.5,
   },
+  pastelStoryCardContainer: {
+    height: 108,
+    borderRadius: 20,
+    position: 'relative',
+    marginBottom: 16,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
+    justifyContent: 'space-between',
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
   pastelStoryTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
-  pastelStoryThumb16x9: {
-    width: 120,
-    aspectRatio: 16 / 9,
-    borderRadius: 14,
+  pastelStoryThumbSquare: {
+    width: 52,
+    height: 52,
+    borderRadius: 13,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.95)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1.5,
     overflow: 'hidden',
     flexShrink: 0,
   },
@@ -952,50 +1021,70 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
   },
   pastelStoryInfoCol: {
     flex: 1,
-    gap: 4,
+    justifyContent: 'center',
+    gap: 1.5,
+    paddingRight: 10,
   },
   pastelStoryEyebrow: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '600',
+    color: '#334155',
+    letterSpacing: 0.15,
   },
   pastelStoryTitle: {
-    fontSize: 16,
+    fontSize: 14.5,
     fontWeight: '800',
-    lineHeight: 21,
+    color: '#0F172A',
+    lineHeight: 18,
   },
   pastelTimeChip: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 3.5,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: 999,
+    backgroundColor: '#FFFFFF',
     marginTop: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
   },
   pastelTimeText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
+    color: '#0F172A',
   },
   pastelStoryBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 2,
+    paddingRight: 56,
   },
   pastelStoryFooterTag: {
-    fontSize: 13.5,
+    fontSize: 13,
   },
-  pastelActionCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#111827',
+  pastelActionCircleNest: {
+    position: 'absolute',
+    right: 6,
+    bottom: 6,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#0F172A',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    elevation: 3,
   },
   itemTitle: {
     fontSize: 14.5,
@@ -1025,72 +1114,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  lessonCard: {
-    borderRadius: 20,
-    padding: 15,
-    borderWidth: 1,
-    gap: 7,
-    overflow: 'hidden',
-    position: 'relative',
-    marginBottom: 4,
-  },
-  lessonTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  weekPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  weekPillText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-  lessonDateText: {
+  lessonWeekHighlightText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontWeight: '800',
+    color: '#334155',
+    letterSpacing: 0.3,
   },
-  activeBadge: {
-    marginLeft: 'auto',
+  lessonActivePill: {
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
+    backgroundColor: '#059669',
+    marginLeft: 6,
   },
-  activeBadgeText: {
+  lessonActivePillText: {
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.4,
-  },
-  lessonTitleText: {
-    fontSize: 16,
-    fontWeight: '800',
-    lineHeight: 21,
-  },
-  lessonSubTe: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    marginTop: -2,
-  },
-  lessonBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 2,
-  },
-  lessonMetaText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  lessonArrowCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
+    color: '#FFFFFF',
   },
   emptyCard: {
     borderRadius: 16,
@@ -1111,112 +1152,143 @@ const styles = StyleSheet.create({
   },
   quizChallengeCard: {
     borderRadius: 20,
-    borderWidth: 1,
     overflow: 'hidden',
-    marginBottom: 4,
-  },
-  quizCardShadow: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
+    position: 'relative',
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
-  quizTopAccentBar: {
-    height: 4,
-    width: '100%',
-  },
-  quizMainRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
+  quizCardInner: {
     paddingHorizontal: 14,
-    paddingTop: 13,
+    paddingTop: 10,
     paddingBottom: 12,
+    gap: 8,
   },
-  quizThumb16x9Compact: {
-    width: 124,
-    aspectRatio: 16 / 9,
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  quizInfoCol: {
-    flex: 1,
-    gap: 4,
-  },
-  quizTopMetaRow: {
+  quizCardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
   },
-  quizScriptureLabel: {
+  quizScriptureTextNormal: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+    letterSpacing: 0.15,
+  },
+  quizBodyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  quizThumbSquare: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.95)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1.5,
+    overflow: 'hidden',
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quizFallbackHero: {
     flex: 1,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  quizInfoCol: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 3,
   },
   quizStarMiniPill: {
-    paddingHorizontal: 7,
+    paddingHorizontal: 7.5,
     paddingVertical: 2,
     borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
     flexShrink: 0,
+    alignSelf: 'flex-start',
   },
   quizStarMiniText: {
     fontSize: 10.5,
     fontWeight: '800',
+    color: '#B45309',
   },
   quizCardTitle: {
-    fontSize: 15.5,
+    fontSize: 14.5,
     fontWeight: '800',
-    lineHeight: 20,
+    color: '#0F172A',
+    lineHeight: 18.5,
   },
   quizCardSubTe: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
+    color: '#334155',
+    marginTop: -1,
   },
-  quizFooterStrip: {
+  quizBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderTopWidth: 1,
+    marginTop: 2,
   },
-  quizFooterMetrics: {
-    flex: 1,
+  quizMetricsWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
-  quizMetricItem: {
+  quizMetricChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3.5,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
   },
   quizMetricText: {
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: '700',
-  },
-  quizMetricDot: {
-    fontSize: 13,
-    fontWeight: '700',
+    color: '#0F172A',
   },
   startQuizCta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    gap: 4.5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
+    backgroundColor: '#0F172A',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 2,
   },
   startQuizCtaText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
+    fontSize: 11.5,
     fontWeight: '800',
+    color: '#FFFFFF',
   },
   // ── EXACT SERMONS SCREEN FOLDER-TAB DESIGN FOR ACTION SONGS ──
   sermonItem: {

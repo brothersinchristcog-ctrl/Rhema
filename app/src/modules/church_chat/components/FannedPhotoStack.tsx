@@ -5,120 +5,161 @@ import { ChatMediaAttachment } from '../types/chat';
 interface FannedPhotoStackProps {
   media: ChatMediaAttachment[];
   onPressPhoto: (index: number) => void;
+  onLongPress?: () => void;
   borderColor?: string;
 }
 
 export default function FannedPhotoStack({
   media,
   onPressPhoto,
-  borderColor = 'rgba(255,255,255,0.2)',
+  onLongPress,
 }: FannedPhotoStackProps) {
   if (!media || media.length === 0) return null;
 
   if (media.length === 1) {
     return (
-      <TouchableOpacity onPress={() => onPressPhoto(0)} activeOpacity={0.9}>
+      <TouchableOpacity onPress={() => onPressPhoto(0)} onLongPress={onLongPress} activeOpacity={0.9}>
         <Image
           source={{ uri: media[0].url }}
-          style={[styles.singleImage, { borderColor }]}
+          style={styles.singleImage}
           resizeMode="cover"
         />
       </TouchableOpacity>
     );
   }
 
-  const leftPhoto = media[1];
-  const centerPhoto = media[0];
-  const rightPhoto = media[2] || media[1];
-  const extraCount = media.length > 3 ? media.length - 3 : 0;
+  if (media.length === 2) {
+    return (
+      <View style={styles.twoRow}>
+        {media.slice(0, 2).map((item, idx) => (
+          <TouchableOpacity
+            key={`${item.url}_${idx}`}
+            style={styles.twoTile}
+            onPress={() => onPressPhoto(idx)}
+            onLongPress={onLongPress}
+            activeOpacity={0.9}
+          >
+            <Image source={{ uri: item.url }} style={styles.cardImg} resizeMode="cover" />
+          </TouchableOpacity>
+        ))}
+      </View>
+    );
+  }
 
-  return (
-    <View style={styles.stackWrap}>
-      {/* Left tilted photo */}
-      <TouchableOpacity
-        style={[styles.sideCard, styles.leftCard, { borderColor }]}
-        onPress={() => onPressPhoto(1)}
-        activeOpacity={0.9}
-      >
-        <Image source={{ uri: leftPhoto.url }} style={styles.cardImg} resizeMode="cover" />
-      </TouchableOpacity>
-
-      {/* Right tilted photo */}
-      {media.length >= 3 ? (
+  if (media.length === 3) {
+    return (
+      <View style={styles.gridWrap}>
+        <View style={styles.gridRow}>
+          {media.slice(0, 2).map((item, idx) => (
+            <TouchableOpacity
+              key={`${item.url}_${idx}`}
+              style={styles.gridTile}
+              onPress={() => onPressPhoto(idx)}
+              onLongPress={onLongPress}
+              activeOpacity={0.9}
+            >
+              <Image source={{ uri: item.url }} style={styles.cardImg} resizeMode="cover" />
+            </TouchableOpacity>
+          ))}
+        </View>
         <TouchableOpacity
-          style={[styles.sideCard, styles.rightCard, { borderColor }]}
+          style={styles.wideBottomTile}
           onPress={() => onPressPhoto(2)}
+          onLongPress={onLongPress}
           activeOpacity={0.9}
         >
-          <Image source={{ uri: rightPhoto.url }} style={styles.cardImg} resizeMode="cover" />
-          {extraCount > 0 ? (
-            <View style={styles.extraOverlay}>
-              <Text style={styles.extraText}>+{extraCount}</Text>
-            </View>
-          ) : null}
+          <Image source={{ uri: media[2].url }} style={styles.cardImg} resizeMode="cover" />
         </TouchableOpacity>
-      ) : null}
+      </View>
+    );
+  }
 
-      {/* Center upright foreground photo */}
-      <TouchableOpacity
-        style={[styles.centerCard, { borderColor }]}
-        onPress={() => onPressPhoto(0)}
-        activeOpacity={0.92}
-      >
-        <Image source={{ uri: centerPhoto.url }} style={styles.cardImg} resizeMode="cover" />
-      </TouchableOpacity>
+  // 4+ photos: 2x2 WhatsApp collage grid with +N on the 4th tile
+  const visible = media.slice(0, 4);
+  const extraCount = media.length > 4 ? media.length - 4 : 0;
+
+  return (
+    <View style={styles.gridWrap}>
+      <View style={styles.gridRow}>
+        {visible.slice(0, 2).map((item, idx) => (
+          <TouchableOpacity
+            key={`${item.url}_${idx}`}
+            style={styles.gridTile}
+            onPress={() => onPressPhoto(idx)}
+            onLongPress={onLongPress}
+            activeOpacity={0.9}
+          >
+            <Image source={{ uri: item.url }} style={styles.cardImg} resizeMode="cover" />
+          </TouchableOpacity>
+        ))}
+      </View>
+      <View style={styles.gridRow}>
+        {visible.slice(2, 4).map((item, idx) => {
+          const actualIdx = idx + 2;
+          const isLastWithMore = actualIdx === 3 && extraCount > 0;
+          return (
+            <TouchableOpacity
+              key={`${item.url}_${actualIdx}`}
+              style={styles.gridTile}
+              onPress={() => onPressPhoto(actualIdx)}
+              onLongPress={onLongPress}
+              activeOpacity={0.9}
+            >
+              <Image source={{ uri: item.url }} style={styles.cardImg} resizeMode="cover" />
+              {isLastWithMore ? (
+                <View style={styles.extraOverlay}>
+                  <Text style={styles.extraText}>+ {extraCount}</Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   singleImage: {
-    width: 224,
-    height: 184,
-    borderRadius: 18,
-    borderWidth: 1,
-    backgroundColor: '#1E293B',
-  },
-  stackWrap: {
     width: 244,
-    height: 152,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    marginVertical: 4,
+    height: 260,
+    borderRadius: 11,
+    backgroundColor: '#E2E8F0',
   },
-  sideCard: {
-    position: 'absolute',
-    width: 108,
+  twoRow: {
+    width: 244,
+    height: 150,
+    flexDirection: 'row',
+    gap: 2,
+    borderRadius: 11,
+    overflow: 'hidden',
+  },
+  twoTile: {
+    flex: 1,
+    height: '100%',
+    backgroundColor: '#E2E8F0',
+  },
+  gridWrap: {
+    width: 244,
+    gap: 2,
+    borderRadius: 11,
+    overflow: 'hidden',
+  },
+  gridRow: {
+    flexDirection: 'row',
+    gap: 2,
     height: 120,
-    borderRadius: 18,
-    overflow: 'hidden',
-    borderWidth: 1,
-    backgroundColor: '#1E293B',
   },
-  leftCard: {
-    left: 6,
-    transform: [{ rotate: '-8deg' }],
-    zIndex: 1,
+  gridTile: {
+    flex: 1,
+    height: '100%',
+    backgroundColor: '#E2E8F0',
+    position: 'relative',
   },
-  rightCard: {
-    right: 6,
-    transform: [{ rotate: '8deg' }],
-    zIndex: 1,
-  },
-  centerCard: {
-    width: 128,
-    height: 138,
-    borderRadius: 20,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    zIndex: 3,
-    backgroundColor: '#0F172A',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45,
-    shadowRadius: 12,
-    elevation: 10,
+  wideBottomTile: {
+    width: '100%',
+    height: 120,
+    backgroundColor: '#E2E8F0',
   },
   cardImg: {
     width: '100%',
@@ -126,13 +167,13 @@ const styles = StyleSheet.create({
   },
   extraOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.52)',
+    backgroundColor: 'rgba(0,0,0,0.48)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   extraText: {
     color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
   },
 });
