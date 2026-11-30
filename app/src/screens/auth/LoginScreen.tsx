@@ -26,6 +26,10 @@ import Theme from '../../theme/Theme';
 import FirestoreService from '../../services/FirestoreService';
 import InviteLinkService from '../../services/InviteLinkService';
 import { isGuestMemberDoc, normalizePhone10, stripGuestSuffix } from '../../utils/phoneUtils';
+import {
+  classifyPhoneLoginLookup,
+  PENDING_APPROVAL_STORAGE_KEYS,
+} from '../../utils/memberVerificationHelper';
 import { useAuth } from '../../context/AuthContext';
 import { useChurch } from '../../context/ChurchContext';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -68,6 +72,7 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
     route.params?.invitedPhone ? normalizePhone10(route.params.invitedPhone) : ''
   );
   const [loading, setLoading] = useState(false);
+  const [isCheckingMember, setIsCheckingMember] = useState(false);
   const [verifyingStatus, setVerifyingStatus] = useState('');
   const [memberName, setMemberName] = useState(route.params?.invitedName || '');
   const [contactId, setContactId] = useState<string | undefined>(undefined);
@@ -76,6 +81,7 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
   const [pendingReqData, setPendingReqData] = useState<any>(null);
   const [isRejected, setIsRejected] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
+  const lookupSeqRef = useRef(0);
   const [isGuestInviteRecord, setIsGuestInviteRecord] = useState(
     Boolean(route.params?.invitedPhone)
   );
@@ -161,40 +167,56 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
 
   // ── Auto-lookup member or invited guest as user types ──
   useEffect(() => {
+    const seq = ++lookupSeqRef.current;
     const checkMembership = async () => {
       const cleanNum = phoneNumber.replace(/[^0-9]/g, '');
       if (cleanNum.length === 10) {
-        setVerifyingStatus('Checking church records...');
+        setIsCheckingMember(true);
+        setIsMember(false);
+        setIsPendingApproval(false);
+        setIsRejected(false);
+        setRejectionReason('');
+        setPendingReqData(null);
+        setContactId(undefined);
+        setVerifyingStatus('Verifying church member records...');
         try {
+          const AsyncStorage = require('@react-native-async-storage/async-storage').default;
           const churchTarget = inviteContext?.churchId || activeChurch?.id || 'rhema';
           const result = await FirestoreService.checkContactExists(cleanNum, churchTarget);
+          if (seq !== lookupSeqRef.current) return;
 
-          if (result && result.exists) {
-            const rawDisplay = result.member?.firstName 
-              ? `${result.member.firstName} ${result.member.lastName || ''}`.trim()
-              : (result.member?.name || result.member?.displayName || '');
+          const classified = classifyPhoneLoginLookup(result);
+
+          if (classified.state === 'approved_member' && classified.member) {
+            const rawDisplay = classified.member?.firstName
+              ? `${classified.member.firstName} ${classified.member.lastName || ''}`.trim()
+              : (classified.member?.name || classified.member?.displayName || '');
             const displayName = stripGuestSuffix(rawDisplay) || inviteContext?.guestName || '';
-            const guestFlag = isGuestMemberDoc(result.member);
+            const guestFlag = isGuestMemberDoc(classified.member);
+
+            await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
+            if (seq !== lookupSeqRef.current) return;
+
             setMemberName(displayName);
-            setContactId(result.member?.id);
+            setContactId(classified.member?.id);
             setIsMember(true);
             setIsPendingApproval(false);
             setIsRejected(false);
             setRejectionReason('');
             setIsGuestInviteRecord(guestFlag || Boolean(inviteContext?.phone10 === cleanNum));
-            if (guestFlag && result.member?.invitedByMemberName && !inviteContext?.invitedByMemberName) {
+            if (guestFlag && classified.member?.invitedByMemberName && !inviteContext?.invitedByMemberName) {
               setInviteContext((prev) => ({
                 ...(prev || {}),
                 churchId: churchTarget,
                 guestName: displayName,
-                invitedByMemberName: result.member?.invitedByMemberName,
-                relation: result.member?.relation,
+                invitedByMemberName: classified.member?.invitedByMemberName,
+                relation: classified.member?.relation,
                 phone10: cleanNum,
               }));
             }
-            setVerifyingStatus('');
-          } else if (result && result.isPending) {
-            const req = result.registrationRequest;
+            setVerifyingStatus('Verified church member found.');
+          } else if (classified.state === 'pending_approval') {
+            const req = classified.registrationRequest;
             const full = req?.fullName || `${req?.firstName || ''} ${req?.lastName || ''}`.trim() || req?.firstName || '';
             setMemberName(full);
             setPendingReqData(req);
@@ -204,13 +226,13 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
             setIsRejected(false);
             setRejectionReason('');
             setVerifyingStatus('');
-          } else if (result && result.isRejected) {
+          } else if (classified.state === 'rejected') {
             setMemberName('');
             setContactId(undefined);
             setIsMember(false);
             setIsPendingApproval(false);
             setIsRejected(true);
-            setRejectionReason(result.registrationRequest?.rejectionReason || '');
+            setRejectionReason(classified.registrationRequest?.rejectionReason || '');
             setVerifyingStatus('Registration was not approved. You can register again.');
           } else {
             if (!inviteContext?.phone10 || inviteContext.phone10 !== cleanNum) {
@@ -222,16 +244,26 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
             setIsPendingApproval(false);
             setIsRejected(false);
             setRejectionReason('');
-            setVerifyingStatus('Number not found in church records.');
+            setVerifyingStatus('Number not found in church member records. Please register first.');
           }
         } catch (err) {
           console.error(err);
+          if (seq === lookupSeqRef.current) {
+            setIsMember(false);
+            setVerifyingStatus('Unable to verify mobile number right now. Please try again.');
+          }
+        } finally {
+          if (seq === lookupSeqRef.current) {
+            setIsCheckingMember(false);
+          }
         }
       } else {
+        setIsCheckingMember(false);
         setMemberName('');
         setContactId(undefined);
         setIsMember(false);
         setIsPendingApproval(false);
+        setPendingReqData(null);
         setIsRejected(false);
         setRejectionReason('');
         setVerifyingStatus('');
@@ -341,54 +373,67 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
     setLoading(true);
     try {
       const targetChurch = inviteContext?.churchId || activeChurch?.id || 'rhema';
-      let resolvedContactId = contactId;
-      let resolvedName = memberName;
-      let resolvedGuestFlag = isGuestInviteRecord;
+      const cleanNum = normalizePhone10(formattedNumber);
+      const lookup = cleanNum
+        ? await FirestoreService.checkContactExists(cleanNum, targetChurch).catch(() => null)
+        : null;
+      const classified = classifyPhoneLoginLookup(lookup);
 
-      if (!resolvedContactId) {
-        const cleanNum = normalizePhone10(formattedNumber);
-        if (cleanNum) {
-          const lookup = await FirestoreService.checkContactExists(cleanNum, targetChurch, true).catch(() => null);
-          if (lookup?.exists && lookup.member) {
-            resolvedContactId = lookup.member.id;
-            resolvedName = stripGuestSuffix(lookup.member.name || lookup.member.firstName || '') || resolvedName;
-            resolvedGuestFlag = resolvedGuestFlag || isGuestMemberDoc(lookup.member);
-          } else if (lookup?.isPending) {
-            setLoading(false);
-            setPendingReqData(lookup.registrationRequest);
-            setIsPendingApproval(true);
-            await handleViewApprovalStatus();
-            return;
-          } else if (lookup?.isRejected) {
-            setLoading(false);
-            setIsRejected(true);
-            setRejectionReason(lookup.registrationRequest?.rejectionReason || '');
-            setValidationModal({
-              visible: true,
-              title: 'Registration Not Approved',
-              message: lookup.registrationRequest?.rejectionReason || 'Your previous registration was not approved. You can register again.',
-            });
-            return;
-          } else if (!isMember && !isGuestInviteRecord) {
-            setLoading(false);
-            setValidationModal({
-              visible: true,
-              title: 'Number Not Found',
-              message: 'This mobile number is not registered in our church records. Please register first.',
-            });
-            return;
-          }
-        }
+      if (classified.state === 'pending_approval') {
+        setLoading(false);
+        setPendingReqData(classified.registrationRequest);
+        setIsPendingApproval(true);
+        setIsMember(false);
+        await handleViewApprovalStatus();
+        return;
       }
 
-      setVerifyingStatus('Sending OTP...');
+      if (classified.state === 'rejected') {
+        setLoading(false);
+        setIsRejected(true);
+        setIsMember(false);
+        setRejectionReason(classified.registrationRequest?.rejectionReason || '');
+        setValidationModal({
+          visible: true,
+          title: 'Registration Not Approved',
+          message:
+            classified.registrationRequest?.rejectionReason ||
+            'Your previous registration was not approved. You can register again.',
+        });
+        return;
+      }
+
+      if (classified.state !== 'approved_member' || !classified.member) {
+        setLoading(false);
+        setIsMember(false);
+        setValidationModal({
+          visible: true,
+          title: 'Member Verification Required',
+          message: 'Please enter a mobile number registered and approved in our church member records, or register as a new member.',
+        });
+        return;
+      }
+
+      const resolvedContactId = classified.member.id || contactId;
+      const resolvedName =
+        stripGuestSuffix(
+          classified.member.firstName
+            ? `${classified.member.firstName} ${classified.member.lastName || ''}`.trim()
+            : classified.member.name || classified.member.displayName || ''
+        ) || memberName;
+      const resolvedGuestFlag = isGuestInviteRecord || isGuestMemberDoc(classified.member);
+
+      const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+      await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
+
+      setVerifyingStatus('Sending verification code...');
       const confirmation = await auth().signInWithPhoneNumber(formattedNumber);
       navigation.navigate('VerifyOtp', { 
         confirmation, 
         phoneNumber: formattedNumber,
         contactId: resolvedContactId,
         memberName: resolvedName,
-        invitedChurchId: targetChurch,
+        invitedChurchId: classified.member.churchId || targetChurch,
         isGuestInvite: resolvedGuestFlag,
       });
     } catch (error: any) {
@@ -605,11 +650,12 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
             <TouchableOpacity 
               style={[
                 styles.verificationBtn,
+                !isPendingApproval && !isRejected && (!isMember || isCheckingMember) && styles.verificationBtnDisabled,
                 isPendingApproval && { shadowColor: '#F59E0B' },
                 isRejected && { shadowColor: '#2563EB' }
               ]}
               onPress={handleSendCode}
-              disabled={loading}
+              disabled={loading || (!isPendingApproval && !isRejected && (isCheckingMember || !isMember))}
               activeOpacity={0.88}
             >
               <LinearGradient
@@ -618,20 +664,29 @@ export default function LoginScreen({ navigation, route }: LoginScreenProps) {
                     ? ['#F59E0B', '#D97706'] 
                     : isRejected 
                     ? ['#3B82F6', '#2563EB'] 
+                    : (!isMember || isCheckingMember)
+                    ? ['#CBD5E1', '#94A3B8']
                     : ['#18181B', '#000000']
                 }
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.verificationBtnGradient}
               >
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                {loading || isCheckingMember ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                    <Text style={styles.verificationBtnTxt}>
+                      {isCheckingMember ? 'Verifying Member...' : 'Sending Code...'}
+                    </Text>
+                  </View>
                 ) : isPendingApproval ? (
                   <Text style={styles.verificationBtnTxt}>View Approval Status</Text>
                 ) : isRejected ? (
                   <Text style={styles.verificationBtnTxt}>Submit New Registration</Text>
                 ) : (
-                  <Text style={styles.verificationBtnTxt}>Send Verification</Text>
+                  <Text style={[styles.verificationBtnTxt, !isMember && styles.verificationBtnTxtDisabled]}>
+                    Send Verification Code
+                  </Text>
                 )}
               </LinearGradient>
             </TouchableOpacity>

@@ -18,6 +18,11 @@ import {
   isEmptyGhostRegistrationRequest,
   normalizeRegistrationDocId,
 } from '../utils/registrationRequestHelper';
+import {
+  isApprovedMemberRecord,
+  isPendingMemberRecord,
+  isRejectedMemberRecord,
+} from '../utils/memberVerificationHelper';
 
 // ─── Data Interfaces ─────────────────────────────────────────────────────────
 
@@ -1501,17 +1506,22 @@ class FirestoreService {
 
       const matchProcessor = (doc: any) => {
         const data = doc.data();
+        const cand = { id: doc.id, churchId: targetChurchId, ...data };
         const hasName = Boolean((data.name || data.firstName || data.displayName || '').trim());
         const bestHasName = Boolean((bestMember?.name || bestMember?.firstName || bestMember?.displayName || '').trim());
         const isElevated = String(data.userType || '').toUpperCase().includes('ADMIN') || 
                            String(data.userType || '').toUpperCase().includes('SUPER') || 
                            String(data.userType || '').toUpperCase().includes('PASTOR');
+        const candApproved = isApprovedMemberRecord(cand);
+        const bestApproved = isApprovedMemberRecord(bestMember);
 
         if (!bestMember) {
-          bestMember = { id: doc.id, churchId: targetChurchId, ...data };
-        } else {
+          bestMember = cand;
+        } else if (!bestApproved && candApproved) {
+          bestMember = cand;
+        } else if (bestApproved === candApproved) {
           if (!bestHasName && hasName) {
-            bestMember = { id: doc.id, churchId: targetChurchId, ...data, ...bestMember, name: data.name || data.displayName, firstName: data.firstName || '', lastName: data.lastName || '' };
+            bestMember = { ...cand, ...bestMember, id: bestMember.id || doc.id, name: data.name || data.displayName, firstName: data.firstName || '', lastName: data.lastName || '' };
           } else {
             if (!bestMember.name && data.name) bestMember.name = data.name;
             if (!bestMember.firstName && data.firstName) bestMember.firstName = data.firstName;
@@ -1597,9 +1607,17 @@ class FirestoreService {
 
       if (strictChurch) {
         if (bestMember) {
-          const result = { exists: true, member: bestMember };
-          this.contactExistsCache.set(cacheKey, { ts: Date.now(), result });
-          return result;
+          if (isPendingMemberRecord(bestMember)) {
+            return { exists: false, isPending: true, registrationRequest: bestMember };
+          }
+          if (isRejectedMemberRecord(bestMember)) {
+            return { exists: false, isRejected: true, registrationRequest: bestMember };
+          }
+          if (isApprovedMemberRecord(bestMember)) {
+            const result = { exists: true, member: bestMember };
+            this.contactExistsCache.set(cacheKey, { ts: Date.now(), result });
+            return result;
+          }
         }
         // Before returning false in strictChurch mode, check registration_requests in targetChurchId
         try {
@@ -1668,9 +1686,17 @@ class FirestoreService {
         if (bestMember.firstName && !bestMember.name) {
           bestMember.name = `${bestMember.firstName} ${bestMember.lastName || ''}`.trim();
         }
-        const result = { exists: true, member: bestMember as AppMember };
-        this.contactExistsCache.set(cacheKey, { ts: Date.now(), result });
-        return result;
+        if (isPendingMemberRecord(bestMember)) {
+          return { exists: false, isPending: true, registrationRequest: bestMember };
+        }
+        if (isRejectedMemberRecord(bestMember)) {
+          return { exists: false, isRejected: true, registrationRequest: bestMember };
+        }
+        if (isApprovedMemberRecord(bestMember)) {
+          const result = { exists: true, member: bestMember as AppMember };
+          this.contactExistsCache.set(cacheKey, { ts: Date.now(), result });
+          return result;
+        }
       }
 
       // Check registration_requests in target church
@@ -5530,6 +5556,7 @@ class FirestoreService {
         .doc(docId)
         .set(this.omitUndefinedFields(payload), { merge: true });
 
+      this.contactExistsCache.clear();
       return { success: true, id: docId };
     } catch (e: any) {
       console.error('createOrUpdateRegistrationRequest error:', e);
@@ -5838,6 +5865,7 @@ class FirestoreService {
         })
       );
 
+      this.contactExistsCache.clear();
       return { success: true, memberId: targetMemberId };
     } catch (e: any) {
       console.error('approveRegistrationRequest error:', e);
