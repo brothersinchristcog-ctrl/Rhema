@@ -130,6 +130,7 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
   } = useAdminTheme();
 
   const accentColor = isDark ? '#38BDF8' : '#2563EB';
+  const activeTabColor = isDark ? '#2563EB' : (adminColors?.accent || '#2563EB');
 
   const { user, member, isPlatformSuperAdmin } = useAuth();
   const { activeChurch } = useChurch();
@@ -679,18 +680,38 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
 
   const getBadgeStyle = (status: TestimonyStatus, isPriv: boolean) => {
     if (isPriv || status === 'Private') {
-      return { bg: 'rgba(139, 92, 246, 0.14)', text: '#8B5CF6', icon: Lock };
+      return {
+        bg: isDark ? 'rgba(139, 92, 246, 0.16)' : 'rgba(124, 58, 237, 0.12)',
+        text: isDark ? '#A78BFA' : '#6D28D9',
+        icon: Lock,
+      };
     }
     switch (status) {
       case 'Published':
-        return { bg: 'rgba(16, 185, 129, 0.14)', text: '#10B981', icon: CheckCircle2 };
+        return {
+          bg: isDark ? 'rgba(16, 185, 129, 0.16)' : 'rgba(5, 150, 105, 0.12)',
+          text: isDark ? '#34D399' : '#047857',
+          icon: CheckCircle2,
+        };
       case 'Approved':
-        return { bg: 'rgba(59, 130, 246, 0.14)', text: '#3B82F6', icon: CheckCircle2 };
+        return {
+          bg: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(37, 99, 235, 0.12)',
+          text: isDark ? '#60A5FA' : '#1D4ED8',
+          icon: CheckCircle2,
+        };
       case 'Pending Review':
-        return { bg: 'rgba(245, 158, 11, 0.14)', text: '#F59E0B', icon: Clock };
+        return {
+          bg: isDark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(217, 119, 6, 0.12)',
+          text: isDark ? '#FBBF24' : '#B45309',
+          icon: Clock,
+        };
       case 'Rejected':
       default:
-        return { bg: 'rgba(239, 68, 68, 0.14)', text: '#EF4444', icon: XCircle };
+        return {
+          bg: isDark ? 'rgba(239, 68, 68, 0.16)' : 'rgba(220, 38, 38, 0.12)',
+          text: isDark ? '#FCA5A5' : '#B91C1C',
+          icon: XCircle,
+        };
     }
   };
 
@@ -786,10 +807,10 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
                   styles.categoryTab,
                   {
                     backgroundColor: active
-                      ? adminColors.accentBlue
+                      ? activeTabColor
                       : cardSurface,
                     borderColor: active
-                      ? adminColors.accentBlue
+                      ? activeTabColor
                       : adminBorderColor,
                   },
                 ]}
@@ -797,7 +818,7 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
                 <Text
                   style={[
                     styles.categoryTabText,
-                    { color: active ? '#FFFFFF' : secondaryText },
+                    { color: active ? '#FFFFFF' : primaryText },
                   ]}
                 >
                   {cat}
@@ -830,11 +851,11 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
       {/* Submissions List */}
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={adminColors.accentBlue} />
+          <ActivityIndicator size="large" color={accentColor} />
         </View>
       ) : filteredTestimonies.length === 0 ? (
         <View style={styles.centerBox}>
-          <Sparkles size={40} color={adminColors.accentBlue} />
+          <Sparkles size={40} color={accentColor} />
           <Text style={[styles.emptyTitle, { color: primaryText }]}>
             No {selectedCategory} Testimonies
           </Text>
