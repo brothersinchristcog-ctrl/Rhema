@@ -22,6 +22,10 @@ import InviteLinkService from '../../services/InviteLinkService';
 import { useAuth } from '../../context/AuthContext';
 import { useChurch } from '../../context/ChurchContext';
 import { sendOtpWithoutAutoSignIn, submitPendingRegistration } from '../../utils/phoneAuthHelper';
+import {
+  classifyPhoneLoginLookup,
+  PENDING_APPROVAL_STORAGE_KEYS,
+} from '../../utils/memberVerificationHelper';
 import { ChevronLeft } from 'lucide-react-native';
 
 type VerifyOtpScreenProps = NativeStackScreenProps<AuthStackParamList, 'VerifyOtp'>;
@@ -36,12 +40,13 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
   const [currVerificationId, setCurrVerificationId] = useState(verificationId || '');
 
   useEffect(() => {
-    if (!isSignUp) return;
+    // Keep AuthNavigator mounted while OTP confirmation & member profile sync complete
+    // so RootNavigator never interrupts VerifyOtp or flashes ApprovalPending mid-login.
     setIsCompletingSignUp(true);
     return () => {
       setIsCompletingSignUp(false);
     };
-  }, [isSignUp, setIsCompletingSignUp]);
+  }, [setIsCompletingSignUp]);
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState('');
@@ -150,9 +155,7 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
     setStatus('Verifying your code...');
 
     try {
-      if (isSignUp) {
-        setIsCompletingSignUp(true);
-      }
+      setIsCompletingSignUp(true);
       let result: any;
       if (currConfirmation) {
         result = await currConfirmation.confirm(code);
@@ -178,6 +181,7 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
 
         if (!submitRes.success) {
           await auth().signOut().catch(() => {});
+          setIsCompletingSignUp(false);
           Alert.alert('Registration Error', submitRes.error || 'Failed to submit registration for approval.');
           setLoading(false);
           return;
@@ -207,13 +211,13 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
       }
 
       const pendingInvite = await InviteLinkService.getPendingInvite().catch(() => null);
-      const effectiveChurchId = invitedChurchId || pendingInvite?.churchId || activeChurchId || 'rhema';
+      let effectiveChurchId = invitedChurchId || pendingInvite?.churchId || activeChurchId || 'rhema';
       if (effectiveChurchId && effectiveChurchId !== activeChurchId) {
         await setChurchId(effectiveChurchId).catch(() => {});
       }
-      const { firestore, FieldValue } = require('../../services/firebaseConfig');
 
       let hasLinked = false;
+      let matchedMemberRecord: any = null;
       if (result?.user && contactId && !isSignUp) {
         setStatus('Linking church profile...');
         try {
@@ -229,11 +233,13 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
         const userPhone = result.user.phoneNumber || phoneNumber;
         if (userPhone) {
           try {
-            const contactCheck = await FirestoreService.checkContactExists(userPhone, effectiveChurchId, true);
-            if (contactCheck?.exists && contactCheck.member) {
-              const targetChurch = contactCheck.member.churchId || effectiveChurchId;
+            const contactCheck = await FirestoreService.checkContactExists(userPhone, effectiveChurchId);
+            const classified = classifyPhoneLoginLookup(contactCheck);
+            if (classified.state === 'approved_member' && classified.member) {
+              matchedMemberRecord = classified.member;
+              effectiveChurchId = classified.member.churchId || effectiveChurchId;
               setStatus('Linking church profile...');
-              await FirestoreService.syncMember(targetChurch, contactCheck.member.id, result.user.uid);
+              await FirestoreService.syncMember(effectiveChurchId, classified.member.id, result.user.uid);
               hasLinked = true;
             }
           } catch (fallbackErr) {
@@ -243,8 +249,9 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
       }
 
       if (result?.user && !hasLinked && !isSignUp) {
-        const existingUidProfile = await FirestoreService.getMemberProfile(result.user.uid, effectiveChurchId).catch(() => null);
+        const existingUidProfile = await FirestoreService.getMemberProfile(effectiveChurchId, result.user.uid).catch(() => null);
         if (existingUidProfile) {
+          matchedMemberRecord = existingUidProfile;
           await FirestoreService.syncMember(effectiveChurchId, result.user.uid, result.user.uid);
           hasLinked = true;
         }
@@ -252,33 +259,51 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
 
       if (result?.user && hasLinked) {
         await InviteLinkService.clearPendingInvite().catch(() => {});
-        const linkedProfile = await FirestoreService.getMemberProfile(result.user.uid, effectiveChurchId).catch(() => null);
+        const linkedProfile =
+          (await FirestoreService.getMemberProfile(effectiveChurchId, result.user.uid).catch(() => null)) ||
+          (matchedMemberRecord
+            ? {
+                ...matchedMemberRecord,
+                id: result.user.uid,
+                uid: result.user.uid,
+                churchId: effectiveChurchId,
+                primaryChurchId: effectiveChurchId,
+                status: matchedMemberRecord.status || 'Active',
+              }
+            : null);
+
+        await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
+        setPendingApprovalState(false, false, null);
+
         if (linkedProfile) {
           setMember(linkedProfile as any);
           await AsyncStorage.setItem('@cached_member', JSON.stringify(linkedProfile)).catch(() => {});
         }
+        setStatus('Loading dashboard...');
+        setIsCompletingSignUp(false);
+        return;
       }
 
-      // If not linked, check if this user has a pending or rejected registration request
+      // If not linked, check if this user genuinely has a pending or rejected registration request
       if (result?.user && !hasLinked && !isSignUp) {
         const userPhone = result.user.phoneNumber || phoneNumber;
         if (userPhone) {
           try {
-            const reqCheck = await FirestoreService.getRegistrationRequest(activeChurchId || 'rhema', userPhone);
+            const reqCheck = await FirestoreService.getRegistrationRequest(effectiveChurchId, userPhone);
             if (reqCheck && (reqCheck.status === 'pending' || reqCheck.status === 'rejected')) {
-              await auth().signOut();
-              const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+              await auth().signOut().catch(() => {});
               await AsyncStorage.setItem('@pending_registration_phone', userPhone).catch(() => {});
-              await AsyncStorage.setItem('@pending_registration_church', activeChurchId || 'rhema').catch(() => {});
+              await AsyncStorage.setItem('@pending_registration_church', effectiveChurchId).catch(() => {});
               await AsyncStorage.setItem('@pending_registration_name', reqCheck.fullName || `${reqCheck.firstName || ''} ${reqCheck.lastName || ''}`.trim() || '').catch(() => {});
               await AsyncStorage.setItem('@pending_registration_city', reqCheck.city || '').catch(() => {});
               await AsyncStorage.setItem('@pending_registration_gender', reqCheck.gender || '').catch(() => {});
               await AsyncStorage.setItem('@pending_registration_status', reqCheck.status).catch(() => {});
               await AsyncStorage.setItem('@is_pending_approval', reqCheck.status === 'pending' ? 'true' : 'false').catch(() => {});
 
+              setIsCompletingSignUp(false);
               navigation.replace('ApprovalPending', {
                 phoneNumber: userPhone,
-                churchId: activeChurchId || 'rhema',
+                churchId: effectiveChurchId,
                 applicantName: reqCheck.fullName || `${reqCheck.firstName || ''} ${reqCheck.lastName || ''}`.trim() || reqCheck.firstName,
                 city: reqCheck.city,
                 gender: reqCheck.gender,
@@ -294,24 +319,13 @@ export default function VerifyOtpScreen({ route, navigation }: VerifyOtpScreenPr
         const globalUser = await FirestoreService.getGlobalUser(result.user.uid);
         
         if (!globalUser?.primaryChurchId) {
+          setIsCompletingSignUp(false);
           navigation.replace('SignUp');
           return;
         }
-      }
-      
-      if (hasLinked) {
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-        await AsyncStorage.multiRemove([
-          '@is_pending_approval',
-          '@pending_registration_status',
-          '@pending_registration_phone',
-          '@pending_registration_name',
-          '@pending_registration_city',
-          '@pending_registration_gender',
-          '@pending_registration_church',
-        ]).catch(() => {});
-        setStatus('Loading dashboard...');
-        return;
+        await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
+        setPendingApprovalState(false, false, null);
+        setIsCompletingSignUp(false);
       }
     } catch (error: any) {
       console.error('❌ Error:', error?.code);

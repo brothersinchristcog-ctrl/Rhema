@@ -33,6 +33,7 @@ import { firestore, messaging } from '../../services/firebaseConfig';
 import { useChurch } from '../../context/ChurchContext';
 import { useAuth } from '../../context/AuthContext';
 import { RHEMA_CHURCH_ID } from '../../constants/ChurchConfig';
+import { PENDING_APPROVAL_STORAGE_KEYS } from '../../utils/memberVerificationHelper';
 
 export default function ApprovalPendingScreen({ route, navigation }: any) {
   const { churchId: activeChurchId, activeChurch } = useChurch();
@@ -56,29 +57,36 @@ export default function ApprovalPendingScreen({ route, navigation }: any) {
     gender?: string;
   }>({});
 
+  const returnToLoginAfterExit = (hadSignedInUser: boolean, showPhoneInput = false) => {
+    // When a signed-in user signs out, RootNavigator automatically unmounts ApprovalPending
+    // and renders Auth -> Login. Manually navigating to 'Login' during that switch triggers
+    // an unhandled navigator action error because 'Login' is nested inside 'Auth'.
+    if (hadSignedInUser) {
+      return;
+    }
+    if (navigation?.canGoBack && navigation.canGoBack()) {
+      navigation.goBack();
+      return;
+    }
+    const routeNames: string[] = navigation?.getState?.()?.routeNames || [];
+    if (routeNames.includes('Login')) {
+      navigation.navigate('Login', showPhoneInput ? { showPhoneInput: true } : undefined);
+    } else if (routeNames.includes('Auth')) {
+      navigation.navigate('Auth', {
+        screen: 'Login',
+        params: showPhoneInput ? { showPhoneInput: true } : undefined,
+      });
+    }
+  };
+
   // Back to Sign In handler
   const handleBackToSignIn = async () => {
     isLeavingRef.current = true;
+    const hadSignedInUser = Boolean(user);
     try {
-      await AsyncStorage.multiRemove([
-        '@is_pending_approval',
-        '@pending_registration_status',
-        '@pending_registration_phone',
-        '@pending_registration_name',
-        '@pending_registration_city',
-        '@pending_registration_gender',
-        '@pending_registration_church',
-      ]).catch(() => {});
+      await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
       await signOut().catch(() => {});
-      if (navigation?.canGoBack && navigation.canGoBack()) {
-        navigation.goBack();
-      } else if (navigation?.navigate) {
-        try {
-          navigation.navigate('Login');
-        } catch {
-          // Handled by RootNavigator auth state transition
-        }
-      }
+      returnToLoginAfterExit(hadSignedInUser, true);
     } catch (e) {
       console.warn('handleBackToSignIn error:', e);
     }
@@ -245,25 +253,14 @@ export default function ApprovalPendingScreen({ route, navigation }: any) {
   // When approved: clear pending lock and sign in
   const handleProceedToSignIn = async () => {
     setActionBusy(true);
+    const hadSignedInUser = Boolean(user);
     try {
-      await AsyncStorage.multiRemove([
-        '@is_pending_approval',
-        '@pending_registration_status',
-        '@pending_registration_phone',
-        '@pending_registration_name',
-        '@pending_registration_city',
-        '@pending_registration_gender',
-        '@pending_registration_church',
-      ]).catch(() => {});
+      await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
 
       const success = await refreshApprovalStatus();
       if (!success) {
-        await signOut();
-        if (navigation?.navigate) {
-          try {
-            navigation.navigate('Login', { showPhoneInput: true });
-          } catch {}
-        }
+        await signOut().catch(() => {});
+        returnToLoginAfterExit(hadSignedInUser, true);
       }
     } catch (e) {
       console.warn('handleProceedToSignIn error:', e);
@@ -276,6 +273,7 @@ export default function ApprovalPendingScreen({ route, navigation }: any) {
   const handleAcknowledgeRejection = async () => {
     isLeavingRef.current = true;
     setActionBusy(true);
+    const hadSignedInUser = Boolean(user);
     try {
       const phoneToDelete = phoneNumber || storedData.phone || request?.phone || request?.id;
       const normalizedDocId = phoneToDelete ? phoneToDelete.replace(/\D/g, '').slice(-10) : '';
@@ -286,22 +284,10 @@ export default function ApprovalPendingScreen({ route, navigation }: any) {
           normalizedDocId || String(phoneToDelete)
         ).catch(() => {});
       }
-      await AsyncStorage.multiRemove([
-        '@is_pending_approval',
-        '@pending_registration_status',
-        '@pending_registration_phone',
-        '@pending_registration_name',
-        '@pending_registration_city',
-        '@pending_registration_gender',
-        '@pending_registration_church',
-      ]).catch(() => {});
+      await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
 
-      await signOut();
-      if (navigation?.navigate) {
-        try {
-          navigation.navigate('Login');
-        } catch {}
-      }
+      await signOut().catch(() => {});
+      returnToLoginAfterExit(hadSignedInUser, true);
     } catch (e) {
       console.warn('handleAcknowledgeRejection error:', e);
     } finally {

@@ -10,6 +10,10 @@ import { RHEMA_CHURCH_ID } from '../constants/ChurchConfig';
 import { AdminModuleKey, canAdminAccessModule } from '../constants/AdminModules';
 import AdminPermissionService, { LiveAdminPermissionState } from '../services/AdminPermissionService';
 import { isSuperAdminMember } from '../utils/roleUtils';
+import {
+  isApprovedMemberRecord,
+  PENDING_APPROVAL_STORAGE_KEYS,
+} from '../utils/memberVerificationHelper';
 
 interface AuthContextType {
   user: FirebaseAuthTypes.User | null;
@@ -272,6 +276,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (lastActiveUid && lastActiveUid !== userState.uid) {
             await require('../utils/cacheReset').resetAllClientCaches('account_switch');
           }
+          if (!cachedUserObj || cachedUserObj.uid !== userState.uid) {
+            setLoading(true);
+          }
           lastActiveUid = userState.uid;
           // Persist user session so user is NEVER asked to log in again unless they tap Sign Out
           const persistentUser = {
@@ -388,58 +395,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
 
             const hasValidMemberProfile = Boolean(
-              memberProfile && (
-                memberProfile.status === 'Active' ||
-                memberProfile.firstName ||
-                memberProfile.name ||
-                memberProfile.userType
-              )
+              memberProfile && isApprovedMemberRecord(memberProfile)
             );
 
             if (!hasValidMemberProfile && !isSuperResult) {
-              // If the user is actively completing OTP + saving registration details, let VerifyOtp finish
-              // persisting formData to Firestore & AsyncStorage before switching to ApprovalPending.
+              // If the user is actively completing OTP + saving registration details or linking profile,
+              // let VerifyOtpScreen finish before evaluating pending status.
               if (isCompletingSignUpRef.current) {
                 setLoading(false);
                 return;
               }
 
-              // This is a registering user or applicant awaiting admin approval!
-              console.log('⏳ [Auth] User is not an active approved member yet. Checking registration request...');
-              setMember(null);
-              await AsyncStorage.removeItem('@cached_member').catch(() => {});
-
               const phoneToCheck = userState.phoneNumber || searchPhone || '';
-              const reqData = await FirestoreService.getRegistrationRequest(targetChurchId, phoneToCheck);
-
-              if (reqData?.status === 'rejected') {
-                setIsPendingApproval(false);
-                setIsRejected(true);
-                setRegistrationRequest(reqData);
-              } else {
-                setIsPendingApproval(true);
-                setIsRejected(false);
-                setRegistrationRequest((prev: any) =>
-                  reqData || (prev?.fullName || prev?.firstName ? prev : { phone: phoneToCheck, status: 'pending' })
-                );
+              // One last check across church phone records in case approval/linking just completed
+              if (phoneToCheck) {
+                const recheck = await FirestoreService.checkContactExists(phoneToCheck, targetChurchId).catch(() => null);
+                if (recheck?.exists && recheck.member && isApprovedMemberRecord(recheck.member)) {
+                  const syncedChurch = recheck.member.churchId || targetChurchId;
+                  await FirestoreService.syncMember(syncedChurch, recheck.member.id, userState.uid).catch(() => {});
+                  memberProfile = { ...recheck.member, id: userState.uid, churchId: syncedChurch } as AppMember;
+                }
               }
-              setLoading(false);
-              return;
+
+              const resolvedAfterRecheck = Boolean(memberProfile && isApprovedMemberRecord(memberProfile));
+              if (!resolvedAfterRecheck) {
+                console.log('⏳ [Auth] User is not an active approved member yet. Checking registration request...');
+                setMember(null);
+                await AsyncStorage.removeItem('@cached_member').catch(() => {});
+
+                const reqData = await FirestoreService.getRegistrationRequest(targetChurchId, phoneToCheck);
+
+                if (reqData?.status === 'rejected') {
+                  setIsPendingApproval(false);
+                  setIsRejected(true);
+                  setRegistrationRequest(reqData);
+                } else if (reqData?.status === 'pending' || (!reqData && (await AsyncStorage.getItem('@is_pending_approval').catch(() => null)) === 'true')) {
+                  setIsPendingApproval(true);
+                  setIsRejected(false);
+                  setRegistrationRequest((prev: any) =>
+                    reqData || (prev?.fullName || prev?.firstName ? prev : { phone: phoneToCheck, status: 'pending' })
+                  );
+                } else {
+                  setIsPendingApproval(false);
+                  setIsRejected(false);
+                  setRegistrationRequest(null);
+                }
+                setLoading(false);
+                return;
+              }
             }
 
             // User is an approved active member!
             setIsPendingApproval(false);
             setIsRejected(false);
             setRegistrationRequest(null);
-            AsyncStorage.multiRemove([
-              '@is_pending_approval',
-              '@pending_registration_status',
-              '@pending_registration_phone',
-              '@pending_registration_name',
-              '@pending_registration_city',
-              '@pending_registration_gender',
-              '@pending_registration_church',
-            ]).catch(() => {});
+            AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
 
             if (memberProfile || globalUser) {
               const effectiveName = (
@@ -648,13 +658,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         '@cached_user', 
         '@guest_intent', 
         '@cached_is_super_admin',
-        '@is_pending_approval',
-        '@pending_registration_phone',
-        '@pending_registration_name',
-        '@pending_registration_city',
-        '@pending_registration_gender',
-        '@pending_registration_status',
-        '@pending_registration_church',
+        ...PENDING_APPROVAL_STORAGE_KEYS,
       ]).catch(() => {});
       setUser(null);
       setMember(null);
@@ -687,19 +691,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           profile = check.member;
         }
       }
-      if (profile && (profile.status === 'Active' || profile.firstName || profile.name)) {
+      if (profile && isApprovedMemberRecord(profile)) {
         setIsPendingApproval(false);
         setIsRejected(false);
         setMember(profile);
-        await AsyncStorage.multiRemove([
-          '@is_pending_approval',
-          '@pending_registration_status',
-          '@pending_registration_phone',
-          '@pending_registration_name',
-          '@pending_registration_city',
-          '@pending_registration_gender',
-          '@pending_registration_church',
-        ]).catch(() => {});
+        await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
         await AsyncStorage.setItem('@cached_member', JSON.stringify(profile)).catch(() => {});
         return true;
       }
@@ -710,15 +706,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsPendingApproval(false);
         setIsRejected(false);
         setRegistrationRequest(req);
-        await AsyncStorage.multiRemove([
-          '@is_pending_approval',
-          '@pending_registration_status',
-          '@pending_registration_phone',
-          '@pending_registration_name',
-          '@pending_registration_city',
-          '@pending_registration_gender',
-          '@pending_registration_church',
-        ]).catch(() => {});
+        await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
         return true;
       } else if (req?.status === 'rejected') {
         setIsPendingApproval(false);
@@ -726,11 +714,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setRegistrationRequest(req);
         await AsyncStorage.setItem('@pending_registration_status', 'rejected').catch(() => {});
         return false;
-      } else {
+      } else if (req?.status === 'pending') {
         setIsPendingApproval(true);
         setIsRejected(false);
         setRegistrationRequest(req);
         await AsyncStorage.setItem('@pending_registration_status', 'pending').catch(() => {});
+        return false;
+      } else {
+        setIsPendingApproval(false);
+        setIsRejected(false);
+        setRegistrationRequest(null);
+        await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
         return false;
       }
     } catch (e) {
