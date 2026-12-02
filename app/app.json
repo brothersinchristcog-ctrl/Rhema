@@ -145,8 +145,7 @@
       [
         "expo-notifications",
         {
-          "enableBackgroundRemoteNotifications": true,
-          "defaultChannel": "church_alerts"
+          "enableBackgroundRemoteNotifications": true
         }
       ],
       "@react-native-community/datetimepicker",
