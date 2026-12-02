@@ -1229,9 +1229,9 @@ async function cleanupInvalidFcmTokens(invalidTokens, tokenDocRefs) {
  * Shared YouTube Live FCM dispatcher:
  * Sends BOTH direct token multicast (to every active member device registered in Firestore)
  * and topic broadcast (`church_{churchId}`).
- * Uses high-priority data payload on Android (so `app/index.js` renders via `expo-notifications`
- * with the "📺 Join Live" action button and dedupe identifier even when killed/backgrounded)
- * and full APNs alert + `youtube_live` category on iOS.
+ * Includes OS-level `notification` + `android.notification` (channelId `church_alerts`, tag `collapseTag`)
+ * so Android displays notifications reliably even when killed/Doze/backgrounded, plus full APNs alert
+ * (`apns-push-type: alert`, `youtube_live` category) for iOS, with collapse/tag OS deduplication.
  */
 export async function dispatchYouTubeLivePush(db, params, messagingOverride) {
     const messaging = messagingOverride ?? getMessaging();
@@ -1250,19 +1250,31 @@ export async function dispatchYouTubeLivePush(db, params, messagingOverride) {
         screen: 'YouTubeLive',
         categoryIdentifier: 'youtube_live',
         actionButtonTitle: '📺 Join Live',
+        click_action: 'FLUTTER_NOTIFICATION_CLICK',
         ...(docId ? { id: String(docId) } : {}),
     };
-    // High-priority data-only delivery on Android ensures `messaging().setBackgroundMessageHandler`
-    // invokes `NotificationService.displayLiveNotification(...)` so the "📺 Join Live" action button
-    // renders on Android lock/tray notifications.
+    const sharedNotification = {
+        title: pushTitle,
+        body: pushBody,
+    };
     const sharedAndroid = {
         priority: 'high',
         collapseKey: collapseTag,
         ttl: 3600 * 1000,
+        notification: {
+            channelId: 'church_alerts',
+            tag: collapseTag,
+            sound: 'default',
+            priority: 'max',
+            defaultSound: true,
+            defaultVibrateTimings: true,
+            clickAction: 'FLUTTER_NOTIFICATION_CLICK',
+        },
     };
     const sharedApns = {
         headers: {
             'apns-priority': '10',
+            'apns-push-type': 'alert',
             'apns-collapse-id': collapseTag,
         },
         payload: {
@@ -1274,6 +1286,7 @@ export async function dispatchYouTubeLivePush(db, params, messagingOverride) {
                 sound: 'default',
                 badge: 1,
                 category: 'youtube_live',
+                'mutable-content': 1,
             },
         },
     };
@@ -1286,6 +1299,7 @@ export async function dispatchYouTubeLivePush(db, params, messagingOverride) {
         const batch = tokens.slice(i, i + 500);
         try {
             const response = await messaging.sendEachForMulticast({
+                notification: sharedNotification,
                 data: dataPayload,
                 android: sharedAndroid,
                 apns: sharedApns,
@@ -1321,6 +1335,7 @@ export async function dispatchYouTubeLivePush(db, params, messagingOverride) {
     let topicSent = false;
     try {
         await messaging.send({
+            notification: sharedNotification,
             data: dataPayload,
             topic: `church_${churchId}`,
             android: sharedAndroid,

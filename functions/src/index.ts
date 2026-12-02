@@ -967,7 +967,7 @@ async function handleBroadcastPushDispatch(data: any, churchIdParam?: string, me
   }
 
   const type = data.type || 'general';
-  const body = data.content || '';
+  const body = data.content || data.body || '';
   let title = (data.title || 'Church Update').trim();
   // Strip bracketed date prefix (e.g. [17-11-2026] or [17 Nov 2026])
   title = title.replace(/\[\s*[^\]]*\d{4}[^\]]*\]\s*/g, '');
@@ -975,6 +975,30 @@ async function handleBroadcastPushDispatch(data: any, churchIdParam?: string, me
   // Strip calendar emojis (📅, 🗓️, 📆) which mobile OS fonts (e.g. Android Noto Emoji) permanently render with "July 17"
   title = title.replace(/[📅🗓️📆]/gu, '').trim();
   const churchId = churchIdParam || data.targetChurchId || DEFAULT_CHURCH_ID;
+
+  // Route non-silent YouTube Live broadcasts through the unified YouTube Live FCM dispatcher
+  // so both Android and iOS receive full notification + action/category + stream URL routing.
+  if (type === 'youtube_live' || type === 'live') {
+    try {
+      const db = getDb();
+      const liveUrl = String(data.url || data.meetingLink || 'https://www.youtube.com/@RhemaGlobalMinistries/streams');
+      const videoId = typeof data.videoId === 'string' ? data.videoId.trim() : '';
+      const pushTitle = title || '🔴 We Are LIVE Now!';
+      const pushBody = stripHtml(body) || "Join us for a time of worship, prayer and God's Word. Our live service is now streaming on YouTube. Be blessed!";
+      await dispatchYouTubeLivePush(db, {
+        churchId,
+        videoId,
+        liveUrl,
+        pushTitle,
+        pushBody,
+        streamTitle: String(data.streamTitle || pushTitle),
+        ...(messageIdParam ? { docId: messageIdParam } : {}),
+      });
+    } catch (ytBroadcastErr) {
+      console.error('Error dispatching non-silent YouTube Live broadcast push:', ytBroadcastErr);
+    }
+    return;
+  }
 
   // Deduplicate prayer request broadcasts against dedicated onPrayerRequestCreatedAdmin / onPrayerRequestProcessedMember triggers
   if (

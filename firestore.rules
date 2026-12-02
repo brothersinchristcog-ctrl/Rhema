@@ -44,6 +44,13 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
+    // Global User Profiles & FCM Push Tokens
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isSuperAdmin() || (request.auth != null && request.auth.uid == userId);
+      allow delete: if isSuperAdmin();
+    }
+
 
     // Collection Group queries for members, attendance, and bibleQuizzes
     match /{path=**}/members/{memberId} {
@@ -449,6 +456,7 @@ service cloud.firestore {
           isSuperAdmin() || (
             leavesAdminPrivilegeIntact() && (
               isOwner(memberId) ||
+              (request.auth != null && resource.data.get('authUid', '') == request.auth.uid) ||
               (request.auth != null && request.auth.token.phone_number != null && resource.data.phone == request.auth.token.phone_number) ||
               ((hasModulePermission('members') || hasModulePermission('approvals')) && !isSuperAdminMemberDoc(resource.data))
             )
