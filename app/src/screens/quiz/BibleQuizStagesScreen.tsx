@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  ImageBackground,
   StatusBar,
   Platform,
 } from 'react-native';
@@ -34,7 +33,7 @@ import { useQuizLanguage } from '../../context/QuizLanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHelper';
 import { getQuizStrings } from '../../constants/BibleQuizTranslations';
-import { CachedImageBackground } from '../../components/CachedImage';
+import { CachedImage } from '../../components/CachedImage';
 import QuizLanguageModal from './QuizLanguageModal';
 import QuizAlertModal from './QuizAlertModal';
 
@@ -45,7 +44,7 @@ export default function BibleQuizStagesScreen() {
   const route = useRoute<any>();
   const { user } = useAuth();
   const { activeChurch } = useChurch();
-  const { quizLanguage, quizLanguageOption } = useQuizLanguage();
+  const { quizLanguage } = useQuizLanguage();
   const { isDark } = useTheme();
 
   const category: string = route?.params?.category || 'Family';
@@ -155,123 +154,184 @@ export default function BibleQuizStagesScreen() {
     <View style={[styles.container, { backgroundColor: screenBg }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={screenBg} />
 
-      {/* Header */}
+      {/* ── Screen Header: Circular Back, Centered Title, Language Selector ── */}
       <View
         style={[
-          styles.headerCardWrapper,
-          { paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 6 }
+          styles.headerRow,
+          {
+            paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 8,
+            backgroundColor: isDark ? '#000000' : '#FFFFFF',
+            borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+          },
         ]}
       >
-        <LinearGradient
-          colors={['#527C78', '#355B56']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.header}
+        <TouchableOpacity
+          style={[
+            styles.circularBtn,
+            {
+              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0',
+            },
+          ]}
+          onPress={() => navigation.goBack()}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          activeOpacity={0.8}
         >
-          <View style={styles.headerDecoCircle1} pointerEvents="none" />
-          <View style={styles.headerDecoCircle2} pointerEvents="none" />
+          <ArrowLeft size={20} color={isDark ? '#FFFFFF' : '#000000'} strokeWidth={2.4} />
+        </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => navigation.goBack()}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            activeOpacity={0.8}
+        <View style={styles.headerTitleWrap} pointerEvents="none">
+          <Text
+            style={[
+              styles.headerTitleText,
+              { color: isDark ? '#FFFFFF' : '#0F172A' },
+            ]}
+            numberOfLines={1}
           >
-            <ArrowLeft size={20} color="#355B56" />
-          </TouchableOpacity>
+            {categoryDisplayName}
+          </Text>
+        </View>
 
-          <View style={styles.headerCenter} pointerEvents="none">
-            <View style={styles.headerTitleRow}>
-              <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={1.15}>
-                {categoryDisplayName}
-              </Text>
-              <View style={[styles.headerDiffBadge, { backgroundColor: '#E4EEEA' }]}>
-                <View style={[styles.headerDiffDot, { backgroundColor: diffCfg.color }]} />
-                <Text style={[styles.headerDiffTxt, { color: '#355B56' }]}>
-                  {diffCfg.label.toUpperCase()}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.headerTitleAccentBar} />
-          </View>
-
-          <TouchableOpacity
-            style={styles.langPill}
-            onPress={() => setLangModalVisible(true)}
-            activeOpacity={0.8}
-          >
-            <Globe size={13} color="#355B56" />
-            <Text style={styles.langPillTxt}>{quizLanguageOption.nativeName}</Text>
-          </TouchableOpacity>
-        </LinearGradient>
+        <TouchableOpacity
+          style={[
+            styles.circularBtn,
+            {
+              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0',
+            },
+          ]}
+          onPress={() => setLangModalVisible(true)}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          activeOpacity={0.8}
+        >
+          <Globe size={18} color={isDark ? '#FFFFFF' : '#000000'} />
+        </TouchableOpacity>
       </View>
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={{ paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 24 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero with progress */}
-        <View style={styles.curvedHeroWrapper}>
-          <CachedImageBackground
-            source={{
-              uri: categoryImage || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800',
-            }}
-            style={styles.curvedHeroImageBg}
-            imageStyle={styles.curvedHeroImage}
+        {/* ─── Hero Section ─────────────────────────────────────── */}
+        <View
+          style={[
+            styles.heroCard,
+            {
+              backgroundColor: cardSurface,
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : adminBorderColor,
+            },
+          ]}
+        >
+          <View style={styles.heroTopRow}>
+            <View
+              style={[
+                styles.heroThumbWrap,
+                {
+                  backgroundColor: secondarySurface,
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : adminBorderColor,
+                },
+              ]}
+            >
+              <CachedImage
+                source={{
+                  uri: categoryImage || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800',
+                }}
+                style={styles.heroThumbImg}
+                resizeMode="cover"
+              />
+            </View>
+
+            <View style={styles.heroHeaderContent}>
+              <View style={styles.heroBadgeRow}>
+                <View
+                  style={[
+                    styles.heroPillQuiz,
+                    {
+                      backgroundColor: isDark ? 'rgba(56, 189, 248, 0.14)' : '#EFF6FF',
+                      borderColor: isDark ? 'rgba(56, 189, 248, 0.3)' : '#BFDBFE',
+                    },
+                  ]}
+                >
+                  <BookOpen size={11} color={isDark ? '#38BDF8' : '#2563EB'} />
+                  <Text
+                    style={[
+                      styles.heroPillQuizTxt,
+                      { color: isDark ? '#38BDF8' : '#2563EB' },
+                    ]}
+                  >
+                    {ui.quizTitle.toUpperCase()}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.heroDiffBadge,
+                    { backgroundColor: `${diffCfg.color}18` },
+                  ]}
+                >
+                  <Text style={[styles.heroDiffTxt, { color: diffCfg.color }]}>
+                    {diffCfg.label.toUpperCase()}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.heroPillTrophy,
+                    {
+                      backgroundColor: isDark ? 'rgba(251, 191, 36, 0.14)' : '#FEF3C7',
+                      borderColor: isDark ? 'rgba(251, 191, 36, 0.3)' : '#FDE68A',
+                    },
+                  ]}
+                >
+                  <Award size={11} color={isDark ? '#FBBF24' : '#B45309'} />
+                  <Text
+                    style={[
+                      styles.heroPillTrophyTxt,
+                      { color: isDark ? '#FBBF24' : '#B45309' },
+                    ]}
+                  >
+                    {completionPercent}% {ui.completed}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={[styles.heroTitle, { color: primaryText }]} numberOfLines={2}>
+                {categoryDisplayName}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={[styles.heroSub, { color: secondaryText }]}>
+            {quizLanguage === 'te'
+              ? '30 స్థాయిల ద్వారా దేవుని వాక్యాన్ని ధ్యానిస్తూ ముందుకు సాగండి.'
+              : 'Journey through 30 levels of faith & Scripture knowledge.'}
+          </Text>
+
+          {/* Progress bar */}
+          <View
+            style={[
+              styles.heroProgressTrack,
+              {
+                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#E2E8F0',
+              },
+            ]}
           >
             <LinearGradient
-              colors={['rgba(11, 17, 32, 0.15)', 'rgba(11, 17, 32, 0.75)', 'rgba(11, 17, 32, 0.96)']}
-              locations={[0, 0.45, 1]}
-              style={styles.curvedHeroOverlay}
-            >
-              {/* Category Name & Difficulty & Completion Badge on the SAME LINE */}
-              <View style={styles.heroTitleLineRow}>
-                <View style={styles.heroTitleWithBadge}>
-                  <Text style={styles.heroTitle} numberOfLines={1}>
-                    {categoryDisplayName}
-                  </Text>
-                  <LinearGradient
-                    colors={diffCfg.gradientColors}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={styles.heroDiffPillInline}
-                  >
-                    <Text style={styles.heroDiffTxt}>{diffCfg.label.toUpperCase()}</Text>
-                  </LinearGradient>
-                </View>
-
-                <View style={styles.heroPillTrophy}>
-                  <Award size={12} color="#fbbf24" />
-                  <Text style={styles.heroPillTrophyTxt}>{completionPercent}% {ui.completed}</Text>
-                </View>
-              </View>
-
-              <Text style={styles.heroSub}>
-                {quizLanguage === 'te'
-                  ? '30 స్థాయిల ద్వారా దేవుని వాక్యాన్ని ధ్యానిస్తూ ముందుకు సాగండి.'
-                  : 'Journey through 30 levels of faith & Scripture knowledge.'}
-              </Text>
-
-              {/* Progress bar */}
-              <View style={styles.heroProgressTrack}>
-                <LinearGradient
-                  colors={diffCfg.gradientColors}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={[styles.heroProgressFill, { width: `${Math.max(4, completionPercent)}%` }]}
-                />
-              </View>
-              <View style={styles.heroProgressMetaRow}>
-                <Text style={styles.heroProgressTxt}>
-                  {ui.level} {unlockedLevel} / {totalLevels}
-                </Text>
-                <Text style={styles.heroProgressSubTxt}>
-                  {completedCount}/{totalLevels} {ui.passed}
-                </Text>
-              </View>
-            </LinearGradient>
-          </CachedImageBackground>
+              colors={diffCfg.gradientColors}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={[styles.heroProgressFill, { width: `${Math.max(4, completionPercent)}%` }]}
+            />
+          </View>
+          <View style={styles.heroProgressMetaRow}>
+            <Text style={[styles.heroProgressTxt, { color: primaryText }]}>
+              {ui.level} {unlockedLevel} / {totalLevels}
+            </Text>
+            <Text style={[styles.heroProgressSubTxt, { color: secondaryText }]}>
+              {completedCount}/{totalLevels} {ui.passed}
+            </Text>
+          </View>
         </View>
 
         {/* Stage section label */}
@@ -536,201 +596,139 @@ const styles = createAdminThemedStyles(StyleSheet.create({
   container: {
     flex: 1,
   },
-  headerCardWrapper: {
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderRadius: 24,
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    overflow: 'hidden',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: 'rgba(228, 238, 234, 0.25)',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1.5,
+    zIndex: 10,
   },
-  headerDecoCircle1: {
-    position: 'absolute',
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    backgroundColor: 'rgba(228, 238, 234, 0.10)',
-    top: -50,
-    right: -25,
-  },
-  headerDecoCircle2: {
-    position: 'absolute',
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: 'rgba(228, 238, 234, 0.08)',
-    bottom: -40,
-    left: 35,
-  },
-  backBtn: {
+  circularBtn: {
     width: 40,
     height: 40,
-    borderRadius: 14,
-    backgroundColor: '#E4EEEA',
+    borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 10,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
-  headerCenter: {
+  headerTitleWrap: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-  },
-  headerTitle: {
-    color: '#FFFFFF',
-    fontSize: 19,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  headerTitleAccentBar: {
-    width: 28,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#E4EEEA',
-    marginTop: 5,
-    opacity: 0.85,
-  },
-  headerDiffBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: 8,
-  },
-  headerDiffDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  headerDiffTxt: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  langPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#E4EEEA',
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
-    zIndex: 10,
   },
-  langPillTxt: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#355B56',
+  headerTitleText: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    textAlign: 'center',
   },
   scrollArea: {
     flex: 1,
   },
-  curvedHeroWrapper: {
+  heroCard: {
     marginHorizontal: 16,
-    marginTop: 14,
-    borderRadius: 24,
-    overflow: 'hidden',
-    backgroundColor: '#141d2e',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    marginTop: 16,
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  curvedHeroImageBg: {
-    width: '100%',
-    minHeight: 185,
-  },
-  curvedHeroImage: {
-    borderRadius: 22,
-  },
-  curvedHeroOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    paddingHorizontal: 18,
-    paddingBottom: 18,
-    paddingTop: 16,
-  },
-  heroTitleLineRow: {
+  heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  heroThumbWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    marginRight: 14,
+  },
+  heroThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  heroHeaderContent: {
+    flex: 1,
+  },
+  heroBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
     marginBottom: 6,
   },
-  heroTitleWithBadge: {
+  heroPillQuiz: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    flexShrink: 1,
-  },
-  heroTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#ffffff',
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-  },
-  heroDiffPillInline: {
+    gap: 4,
     paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 0.5,
+  },
+  heroPillQuizTxt: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  heroDiffBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3.5,
+    borderRadius: 7,
   },
   heroDiffTxt: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: '#ffffff',
-    letterSpacing: 0.6,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   heroPillTrophy: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 0.5,
   },
   heroPillTrophyTxt: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
-    color: '#fbbf24',
+  },
+  heroTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    lineHeight: 26,
   },
   heroSub: {
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.88)',
-    marginBottom: 12,
-    lineHeight: 17,
+    fontSize: 13.5,
+    marginBottom: 14,
+    lineHeight: 20,
   },
   heroProgressTrack: {
-    height: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-    borderRadius: 2.5,
+    height: 6,
+    borderRadius: 3,
     width: '100%',
     overflow: 'hidden',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   heroProgressFill: {
     height: '100%',
-    borderRadius: 2.5,
+    borderRadius: 3,
   },
   heroProgressMetaRow: {
     flexDirection: 'row',
@@ -738,13 +736,12 @@ const styles = createAdminThemedStyles(StyleSheet.create({
     alignItems: 'center',
   },
   heroProgressTxt: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.95)',
   },
   heroProgressSubTxt: {
-    fontSize: 11,
-    color: 'rgba(255, 255, 255, 0.75)',
+    fontSize: 12,
+    fontWeight: '600',
   },
   sectionHeaderRow: {
     flexDirection: 'row',

@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ImageBackground,
   StatusBar,
   Platform,
 } from 'react-native';
@@ -24,7 +23,7 @@ import { useQuizLanguage } from '../../context/QuizLanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHelper';
 import { getQuizStrings } from '../../constants/BibleQuizTranslations';
-import { CachedImageBackground } from '../../components/CachedImage';
+import { CachedImage } from '../../components/CachedImage';
 import QuizLanguageModal from './QuizLanguageModal';
 
 export default function BibleQuizLevelsScreen() {
@@ -32,7 +31,7 @@ export default function BibleQuizLevelsScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { quizLanguage, quizLanguageOption } = useQuizLanguage();
+  const { quizLanguage } = useQuizLanguage();
   const { isDark } = useTheme();
 
   const category: string = route?.params?.category || 'Family';
@@ -68,82 +67,146 @@ export default function BibleQuizLevelsScreen() {
     <View style={[styles.container, { backgroundColor: screenBg }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={screenBg} />
 
-      {/* Header */}
+      {/* ── Screen Header: Circular Back, Centered Title, Language Selector ── */}
       <View
         style={[
-          styles.headerCardWrapper,
-          { paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 6 }
+          styles.headerRow,
+          {
+            paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 8,
+            backgroundColor: isDark ? '#000000' : '#FFFFFF',
+            borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
+          },
         ]}
       >
-        <LinearGradient
-          colors={['#527C78', '#355B56']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.header}
+        <TouchableOpacity
+          style={[
+            styles.circularBtn,
+            {
+              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0',
+            },
+          ]}
+          onPress={() => navigation.goBack()}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          activeOpacity={0.8}
         >
-          <View style={styles.headerDecoCircle1} pointerEvents="none" />
-          <View style={styles.headerDecoCircle2} pointerEvents="none" />
+          <ArrowLeft size={20} color={isDark ? '#FFFFFF' : '#000000'} strokeWidth={2.4} />
+        </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => navigation.goBack()}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            activeOpacity={0.8}
+        <View style={styles.headerTitleWrap} pointerEvents="none">
+          <Text
+            style={[
+              styles.headerTitleText,
+              { color: isDark ? '#FFFFFF' : '#0F172A' },
+            ]}
+            numberOfLines={1}
           >
-            <ArrowLeft size={20} color="#355B56" />
-          </TouchableOpacity>
+            {categoryDisplayName}
+          </Text>
+        </View>
 
-          <View style={styles.headerCenter} pointerEvents="none">
-            <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={1.15}>
-              {categoryDisplayName}
-            </Text>
-            <View style={styles.headerTitleAccentBar} />
-          </View>
-
-          {/* Language Selector Pill */}
-          <TouchableOpacity
-            style={styles.langPill}
-            onPress={() => setLangModalVisible(true)}
-            activeOpacity={0.8}
-          >
-            <Globe size={13} color="#355B56" />
-            <Text style={styles.langPillTxt}>{quizLanguageOption.nativeName}</Text>
-          </TouchableOpacity>
-        </LinearGradient>
+        <TouchableOpacity
+          style={[
+            styles.circularBtn,
+            {
+              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0',
+            },
+          ]}
+          onPress={() => setLangModalVisible(true)}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          activeOpacity={0.8}
+        >
+          <Globe size={18} color={isDark ? '#FFFFFF' : '#000000'} />
+        </TouchableOpacity>
       </View>
 
       <ScrollView
         style={styles.scrollArea}
-        contentContainerStyle={{ paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 24 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Section */}
-        <View style={styles.curvedHeroWrapper}>
-          <CachedImageBackground
-            source={{
-              uri: categoryImage || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800',
-            }}
-            style={styles.curvedHeroImageBg}
-            imageStyle={styles.curvedHeroImage}
-          >
-            <LinearGradient
-              colors={['rgba(11, 17, 32, 0.2)', 'rgba(11, 17, 32, 0.82)', 'rgba(11, 17, 32, 0.97)']}
-              locations={[0, 0.45, 1]}
-              style={styles.curvedHeroOverlay}
+        {/* ─── Hero Section ─────────────────────────────────────── */}
+        <View
+          style={[
+            styles.heroCard,
+            {
+              backgroundColor: cardSurface,
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : adminBorderColor,
+            },
+          ]}
+        >
+          <View style={styles.heroTopRow}>
+            <View
+              style={[
+                styles.heroThumbWrap,
+                {
+                  backgroundColor: secondarySurface,
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : adminBorderColor,
+                },
+              ]}
             >
-              <View style={styles.heroPillQuiz}>
-                <BookOpen size={11} color="#60a5fa" />
-                <Text style={styles.heroPillQuizTxt}>{ui.quizTitle.toUpperCase()}</Text>
+              <CachedImage
+                source={{
+                  uri: categoryImage || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800',
+                }}
+                style={styles.heroThumbImg}
+                resizeMode="cover"
+              />
+            </View>
+
+            <View style={styles.heroHeaderContent}>
+              <View style={styles.heroBadgeRow}>
+                <View
+                  style={[
+                    styles.heroPillQuiz,
+                    {
+                      backgroundColor: isDark ? 'rgba(56, 189, 248, 0.14)' : '#EFF6FF',
+                      borderColor: isDark ? 'rgba(56, 189, 248, 0.3)' : '#BFDBFE',
+                    },
+                  ]}
+                >
+                  <BookOpen size={11} color={isDark ? '#38BDF8' : '#2563EB'} />
+                  <Text
+                    style={[
+                      styles.heroPillQuizTxt,
+                      { color: isDark ? '#38BDF8' : '#2563EB' },
+                    ]}
+                  >
+                    {ui.quizTitle.toUpperCase()}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.heroLevelsBadge,
+                    {
+                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.heroLevelsBadgeTxt,
+                      { color: secondaryText },
+                    ]}
+                  >
+                    {quizLanguage === 'te' ? '30 స్థాయిలు' : '30 Levels'}
+                  </Text>
+                </View>
               </View>
 
-              <Text style={styles.heroTitle}>{categoryDisplayName}</Text>
-              <Text style={styles.heroSub}>
-                {quizLanguage === 'te'
-                  ? 'మీ స్థాయిని ఎంచుకుని విశ్వాసంలో ముందుకు సాగండి.'
-                  : 'Choose your difficulty level and grow in Scripture knowledge.'}
+              <Text style={[styles.heroTitle, { color: primaryText }]} numberOfLines={2}>
+                {categoryDisplayName}
               </Text>
-            </LinearGradient>
-          </CachedImageBackground>
+            </View>
+          </View>
+
+          <Text style={[styles.heroSub, { color: secondaryText }]}>
+            {quizLanguage === 'te'
+              ? 'మీ స్థాయిని ఎంచుకుని విశ్వాసంలో ముందుకు సాగండి.'
+              : 'Choose your difficulty level and grow in Scripture knowledge.'}
+          </Text>
         </View>
 
         {/* Section Label */}
@@ -221,144 +284,113 @@ const styles = createAdminThemedStyles(StyleSheet.create({
   container: {
     flex: 1,
   },
-  headerCardWrapper: {
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderRadius: 24,
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    overflow: 'hidden',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: 'rgba(228, 238, 234, 0.25)',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1.5,
+    zIndex: 10,
   },
-  headerDecoCircle1: {
-    position: 'absolute',
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    backgroundColor: 'rgba(228, 238, 234, 0.10)',
-    top: -50,
-    right: -25,
-  },
-  headerDecoCircle2: {
-    position: 'absolute',
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: 'rgba(228, 238, 234, 0.08)',
-    bottom: -40,
-    left: 35,
-  },
-  backBtn: {
+  circularBtn: {
     width: 40,
     height: 40,
-    borderRadius: 14,
-    backgroundColor: '#E4EEEA',
+    borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 10,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
-  headerCenter: {
+  headerTitleWrap: {
     flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 8,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
   },
-  headerTitle: {
-    color: '#FFFFFF',
+  headerTitleText: {
     fontSize: 20,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: -0.2,
     textAlign: 'center',
-  },
-  headerTitleAccentBar: {
-    width: 28,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#E4EEEA',
-    marginTop: 5,
-    opacity: 0.85,
-  },
-  langPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#E4EEEA',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
-    zIndex: 10,
-  },
-  langPillTxt: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#355B56',
   },
   scrollArea: {
     flex: 1,
   },
-  curvedHeroWrapper: {
+  heroCard: {
     marginHorizontal: 16,
-    marginTop: 14,
-    borderRadius: 24,
-    overflow: 'hidden',
-    backgroundColor: '#141d2e',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    marginTop: 16,
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  curvedHeroImageBg: {
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  heroThumbWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    marginRight: 14,
+  },
+  heroThumbImg: {
     width: '100%',
-    minHeight: 180,
+    height: '100%',
   },
-  curvedHeroImage: {
-    borderRadius: 22,
-  },
-  curvedHeroOverlay: {
+  heroHeaderContent: {
     flex: 1,
-    justifyContent: 'flex-end',
-    paddingHorizontal: 18,
-    paddingBottom: 20,
-    paddingTop: 16,
+  },
+  heroBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 6,
   },
   heroPillQuiz: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 12,
-    marginBottom: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+    borderWidth: 0.5,
   },
   heroPillQuizTxt: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '800',
-    color: '#ffffff',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
+  },
+  heroLevelsBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 7,
+  },
+  heroLevelsBadgeTxt: {
+    fontSize: 10.5,
+    fontWeight: '700',
   },
   heroTitle: {
-    fontSize: 25,
+    fontSize: 20,
     fontWeight: '800',
-    color: '#ffffff',
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    marginBottom: 4,
+    lineHeight: 26,
   },
   heroSub: {
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.85)',
-    lineHeight: 17,
+    fontSize: 13.5,
+    lineHeight: 20,
   },
   sectionHeaderRow: {
     marginHorizontal: 16,
