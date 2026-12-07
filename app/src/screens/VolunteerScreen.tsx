@@ -577,20 +577,24 @@ export default function VolunteerScreen({ navigation, route }: any) {
         backgroundColor={colors.background}
       />
 
-      {/* ── Screen Header (Clean circular back button & title matching other screens) ── */}
+      {/* ── Screen Header: Plain Back Arrow + Bottom Border Line ── */}
       <View
         style={[
           styles.headerRow,
-          { paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 8 },
+          {
+            paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 8,
+            borderBottomWidth: 1,
+            borderBottomColor: isDark ? '#27272A' : '#E2E8F0',
+          },
         ]}
       >
         <TouchableOpacity
-          style={[styles.circularBackBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          style={styles.plainBackBtn}
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          activeOpacity={0.8}
+          activeOpacity={0.75}
         >
-          <ArrowLeft size={20} color={colors.text} strokeWidth={2.4} />
+          <ArrowLeft size={22} color={colors.text} strokeWidth={2.2} />
         </TouchableOpacity>
 
         <Text style={[styles.headerTitleText, { color: colors.text }]} numberOfLines={1}>
@@ -600,39 +604,40 @@ export default function VolunteerScreen({ navigation, route }: any) {
         <View style={styles.headerRightSpacer} />
       </View>
 
-      {/* ── Tabs - Signature pill badge matching Events / Prayer ── */}
+      {/* ── Tabs - Signature Pill Badge: Black in Light Theme, White in Dark Theme ── */}
       <View
         style={[
           styles.tabContainer,
           isDark ? styles.tabContainerDark : styles.tabContainerLight,
+          { marginTop: 12 },
         ]}
       >
         {/* Tab 1: Apply to Serve */}
         <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'apply' && styles.tabBtnActive]}
+          style={[
+            styles.tabBtn,
+            activeTab === 'apply' && [
+              styles.tabBtnActive,
+              { backgroundColor: isDark ? '#FFFFFF' : '#000000' },
+            ],
+          ]}
           onPress={() => setActiveTab('apply')}
           activeOpacity={0.8}
         >
-          {activeTab === 'apply' && (
-            <View style={styles.activeTabGradientWrap} pointerEvents="none">
-              <LinearGradient
-                colors={['#059669', '#10B981']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0, y: 1 }}
-                style={StyleSheet.absoluteFillObject}
-              />
-            </View>
-          )}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, zIndex: 2 }}>
             <Layers
               size={14}
-              color={activeTab === 'apply' ? '#FFFFFF' : isDark ? '#A1A1AA' : '#64748B'}
+              color={
+                activeTab === 'apply'
+                  ? (isDark ? '#000000' : '#FFFFFF')
+                  : (isDark ? '#A1A1AA' : '#64748B')
+              }
             />
             <Text
               style={[
                 styles.tabTxt,
                 activeTab === 'apply'
-                  ? styles.tabTxtActive
+                  ? [styles.tabTxtActive, { color: isDark ? '#000000' : '#FFFFFF' }]
                   : isDark
                   ? styles.tabTxtInactiveDark
                   : styles.tabTxtInactiveLight,
@@ -645,30 +650,30 @@ export default function VolunteerScreen({ navigation, route }: any) {
 
         {/* Tab 2: My Applications */}
         <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'my_status' && styles.tabBtnActive]}
+          style={[
+            styles.tabBtn,
+            activeTab === 'my_status' && [
+              styles.tabBtnActive,
+              { backgroundColor: isDark ? '#FFFFFF' : '#000000' },
+            ],
+          ]}
           onPress={() => setActiveTab('my_status')}
           activeOpacity={0.8}
         >
-          {activeTab === 'my_status' && (
-            <View style={styles.activeTabGradientWrap} pointerEvents="none">
-              <LinearGradient
-                colors={['#059669', '#10B981']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0, y: 1 }}
-                style={StyleSheet.absoluteFillObject}
-              />
-            </View>
-          )}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, zIndex: 2 }}>
             <Clock
               size={14}
-              color={activeTab === 'my_status' ? '#FFFFFF' : isDark ? '#A1A1AA' : '#64748B'}
+              color={
+                activeTab === 'my_status'
+                  ? (isDark ? '#000000' : '#FFFFFF')
+                  : (isDark ? '#A1A1AA' : '#64748B')
+              }
             />
             <Text
               style={[
                 styles.tabTxt,
                 activeTab === 'my_status'
-                  ? styles.tabTxtActive
+                  ? [styles.tabTxtActive, { color: isDark ? '#000000' : '#FFFFFF' }]
                   : isDark
                   ? styles.tabTxtInactiveDark
                   : styles.tabTxtInactiveLight,
@@ -683,7 +688,7 @@ export default function VolunteerScreen({ navigation, route }: any) {
                   {
                     backgroundColor:
                       activeTab === 'my_status'
-                        ? 'rgba(255, 255, 255, 0.25)'
+                        ? (isDark ? 'rgba(0, 0, 0, 0.14)' : 'rgba(255, 255, 255, 0.25)')
                         : isDark
                         ? '#27272A'
                         : '#E2E8F0',
@@ -696,7 +701,7 @@ export default function VolunteerScreen({ navigation, route }: any) {
                     {
                       color:
                         activeTab === 'my_status'
-                          ? '#FFFFFF'
+                          ? (isDark ? '#000000' : '#FFFFFF')
                           : isDark
                           ? '#CBD5E1'
                           : '#475569',
@@ -721,30 +726,31 @@ export default function VolunteerScreen({ navigation, route }: any) {
               setRefreshing(true);
               fetchApplications();
             }}
-            tintColor="#059669"
-            colors={['#059669']}
+            tintColor={colors.text}
+            colors={[colors.text]}
           />
         }
       >
         {activeTab === 'apply' ? (
           <View>
-            {/* INSPIRATION BANNER */}
+            {/* INSPIRATION BANNER — Normal Neutral Square Card (No Green, No Rounded Corners) */}
             <View
               style={[
                 styles.bannerCard,
                 {
-                  backgroundColor: isDark ? '#064E3B20' : '#ECFDF5',
-                  borderColor: isDark ? '#065F46' : '#A7F3D0',
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderRadius: 0,
                 },
               ]}
             >
-              <Text style={[styles.bannerTitle, { color: isDark ? '#6EE7B7' : '#047857' }]}>
+              <Text style={[styles.bannerTitle, { color: colors.text }]}>
                 Serve the Lord with Gladness
               </Text>
               <Text
                 style={[
                   styles.bannerQuote,
-                  { color: isDark ? '#D1FAE5' : '#065F46' },
+                  { color: colors.textSecondary },
                 ]}
               >
                 "Each of you should use whatever gift you have received to serve others, as faithful stewards of God’s grace." — 1 Peter 4:10
@@ -1921,18 +1927,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 14,
   },
-  circularBackBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  plainBackBtn: {
+    width: 40,
+    height: 40,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
   },
   headerTitleText: {
     fontSize: 20,
@@ -1941,8 +1940,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   headerRightSpacer: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
   },
   tabContainer: {
     flexDirection: 'row',
@@ -1985,11 +1984,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   tabBtnActive: {
-    shadowColor: '#059669',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.45,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 3,
   },
   activeTabGradientWrap: {
     ...StyleSheet.absoluteFillObject,
@@ -2031,7 +2030,7 @@ const styles = StyleSheet.create({
   },
   bannerCard: {
     padding: 14,
-    borderRadius: 16,
+    borderRadius: 0,
     borderWidth: 1,
     marginBottom: 14,
   },

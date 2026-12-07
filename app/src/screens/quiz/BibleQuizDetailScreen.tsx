@@ -46,6 +46,7 @@ import {
   isQuizScheduledLocked,
   formatQuizTime,
   getQuizUnlockStatusText,
+  sanitizeQuizDescription,
 } from '../../utils/QuizScheduleUtils';
 import QuizAlertModal from './QuizAlertModal';
 
@@ -393,9 +394,10 @@ export default function BibleQuizDetailScreen() {
               : (quiz?.translations?.[quizLanguage]?.title || quiz?.title || 'Bible Quiz');
             const descTxt = isDaily && dStr
               ? getLocalizedDailyQuizDescription(dStr, quizLanguage)
-              : (quiz?.translations?.[quizLanguage]?.description ||
-                quiz?.description ||
-                'Test and deepen your understanding of scripture with this curated Bible quiz. Study with prayer and devotion.');
+              : sanitizeQuizDescription(
+                  quiz?.translations?.[quizLanguage]?.description || quiz?.description
+                ) ||
+                'Test and deepen your understanding of scripture with this curated Bible quiz. Study with prayer and devotion.';
 
             return (
               <>

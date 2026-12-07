@@ -11,7 +11,8 @@ import {
   Alert,
   StatusBar,
   Dimensions,
-  Platform
+  Platform,
+  Image
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -22,7 +23,6 @@ import {
   Trash2,
   Edit3,
   Search,
-  FileText,
   Save,
   X,
   Calendar,
@@ -592,7 +592,11 @@ export default function MemberNotesScreen({ navigation, route }: any) {
         removeClippedSubviews={Platform.OS === 'android'}
         ListEmptyComponent={
           <View style={styles.emptyStateContainer}>
-            <FileText size={48} color={isDark ? '#3F3F46' : '#CBD5E1'} />
+            <Image
+              source={require('../../assets/sermon_notes_empty.png')}
+              style={styles.emptyStateIllustration}
+              resizeMode="contain"
+            />
             <Text style={[styles.emptyStateTitle, { color: colors.text }]}>
               {t('memberNotes.noNotesFound')}
             </Text>
@@ -1070,8 +1074,14 @@ const styles = StyleSheet.create({
   emptyStateContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 70,
+    paddingTop: 28,
+    paddingBottom: 70,
     paddingHorizontal: 30
+  },
+  emptyStateIllustration: {
+    width: 126,
+    height: 215,
+    marginBottom: 4,
   },
   emptyStateTitle: {
     fontSize: 16,

@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { QuizDifficulty, QuizQuestion, QuizQuestionType } from '../types/Quiz';
+import { sanitizeQuizDescription } from '../utils/QuizScheduleUtils';
 
 const GEMINI_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
 const GEMINI_MODELS = ['gemini-2.0-flash', 'gemini-1.5-flash'];
@@ -557,7 +558,9 @@ Respond ONLY with valid, raw JSON with NO markdown code fences:
 
       return {
         title: obj.title || (finalLang === 'te' ? `${category} బైబిల్ క్విజ్` : `${category} Quiz - Study Material`),
-        description: obj.description || `Generated from ${fileName || 'study material'}`,
+        description:
+          sanitizeQuizDescription(obj.description) ||
+          (finalLang === 'te' ? `${category} బైబిల్ స్టడీ క్విజ్.` : `Curated ${category} Bible study quiz.`),
         category: obj.category || category,
         difficulty: (obj.difficulty as QuizDifficulty) || difficulty,
         language: finalLang,
@@ -722,7 +725,10 @@ Respond ONLY with valid, raw JSON with NO markdown code fences:
 
     return {
       title: `${category} Bible Quiz`,
-      description: fileName ? `Created based on ${fileName}` : `Intermediate study quiz on ${category}`,
+      description:
+        language === 'te'
+          ? `${category} బైబిల్ స్టడీ క్విజ్.`
+          : `Curated study quiz on ${category}.`,
       category,
       difficulty,
       language,

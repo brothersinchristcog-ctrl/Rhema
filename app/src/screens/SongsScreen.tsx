@@ -29,7 +29,6 @@ import {
   Search,
   Music,
   ChevronRight,
-  AlertCircle,
   BookMarked,
   Bookmark,
   X,
@@ -1709,7 +1708,11 @@ export default function SongsScreen({ navigation, route }: any) {
                 </View>
               ) : (!activeEvent || validServices.length === 0) ? null : (
                 <View style={styles.emptyState}>
-                  <Music size={44} color="#cbd5e1" />
+                  <Image
+                    source={require('../../assets/songs_empty.png')}
+                    style={styles.emptyIllustration}
+                    resizeMode="contain"
+                  />
                   <Text style={[styles.emptyTitle, { color: isDark ? '#E4E4E7' : '#0F172A' }]}>
                     {eventSongItems.length === 0 ? 'No Songs in this Service' : t('songs.noSongsFound')}
                   </Text>
@@ -1750,7 +1753,11 @@ export default function SongsScreen({ navigation, route }: any) {
               }
               ListEmptyComponent={
                 <View style={styles.emptyState}>
-                  <AlertCircle size={44} color="#cbd5e1" />
+                  <Image
+                    source={require('../../assets/songs_empty.png')}
+                    style={styles.emptyIllustration}
+                    resizeMode="contain"
+                  />
                   <Text style={[styles.emptyTitle, { color: isDark ? '#E4E4E7' : '#0F172A' }]}>{t('songs.noSongsFound')}</Text>
                   <Text style={styles.emptySub}>{t('songs.tryDifferentCategory')}</Text>
                 </View>
@@ -1777,7 +1784,11 @@ export default function SongsScreen({ navigation, route }: any) {
             }
             ListEmptyComponent={
               <View style={styles.emptyState}>
-                <BookMarked size={44} color="#cbd5e1" />
+                <Image
+                  source={require('../../assets/songs_empty.png')}
+                  style={styles.emptyIllustration}
+                  resizeMode="contain"
+                />
                 <Text style={[styles.emptyTitle, { color: isDark ? '#E4E4E7' : '#0F172A' }]}>{t('songs.songbookEmpty')}</Text>
                 <Text style={styles.emptySub}>{t('songs.songbookEmptySub')}</Text>
               </View>
@@ -1811,6 +1822,11 @@ export default function SongsScreen({ navigation, route }: any) {
               }
               ListEmptyComponent={
                 <View style={styles.emptyState}>
+                  <Image
+                    source={require('../../assets/songs_empty.png')}
+                    style={styles.emptyIllustration}
+                    resizeMode="contain"
+                  />
                   <Text style={[styles.emptyTitle, { color: isDark ? '#E4E4E7' : '#0F172A' }]}>{t('songs.noThemeSongs')}</Text>
                   <Text style={styles.emptySub}>{t('songs.noThemeSongsSub')}</Text>
                 </View>
@@ -2076,7 +2092,8 @@ const styles = StyleSheet.create({
   keyBadge: { backgroundColor: '#F0FDF4', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7, marginRight: 6 },
   keyTxt: { fontSize: 9, color: '#166534', fontWeight: '800' },
 
-  emptyState: { padding: 40, alignItems: 'center', marginTop: 30 },
+  emptyState: { paddingTop: 20, paddingBottom: 36, paddingHorizontal: 32, alignItems: 'center', marginTop: 10 },
+  emptyIllustration: { width: 126, height: 215 },
   emptyTitle: { fontSize: 15, fontWeight: '800', marginTop: 12 },
   emptySub: { fontSize: 12, color: '#94a3b8', textAlign: 'center', marginTop: 4 },
 });

@@ -19,7 +19,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { QuizDifficulty } from '../../types/Quiz';
-import { QUIZ_CATEGORIES } from '../../constants/BibleQuizCategories';
+import { QUIZ_CATEGORIES, resolveQuizImageSource } from '../../constants/BibleQuizCategories';
 import { useQuizLanguage } from '../../context/QuizLanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHelper';
@@ -37,11 +37,11 @@ export default function BibleQuizLevelsScreen() {
 
   const category: string = route?.params?.category || 'Family';
   const categoryTitleParam: string = route?.params?.categoryTitle || category;
-  const routeImage: string = route?.params?.categoryImage || '';
+  const routeImage = route?.params?.categoryImage;
   const categoryObj = QUIZ_CATEGORIES.find(
     (c) => c.id.toLowerCase() === category.toLowerCase() || c.name.toLowerCase() === category.toLowerCase()
   );
-  const categoryImage: string = routeImage || categoryObj?.imageUrl || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800';
+  const categoryImage = routeImage || categoryObj?.imageUrl || require('../../../assets/quiz_family.jpg');
 
   const [langModalVisible, setLangModalVisible] = useState<boolean>(false);
 
@@ -120,9 +120,7 @@ export default function BibleQuizLevelsScreen() {
         {/* Hero Section */}
         <View style={styles.curvedHeroWrapper}>
           <CachedImageBackground
-            source={{
-              uri: categoryImage || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800',
-            }}
+            source={resolveQuizImageSource(categoryImage)}
             style={styles.curvedHeroImageBg}
             imageStyle={styles.curvedHeroImage}
           >

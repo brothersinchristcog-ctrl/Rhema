@@ -42,7 +42,7 @@ import {
 } from '../../constants/DailyQuizTranslations';
 import { QuizService } from '../../services/QuizService';
 import { BibleQuiz, QuizAttempt } from '../../types/Quiz';
-import { isQuizScheduledLocked, formatQuizTime } from '../../utils/QuizScheduleUtils';
+import { isQuizScheduledLocked, formatQuizTime, sanitizeQuizDescription } from '../../utils/QuizScheduleUtils';
 import { formatDateDisplay } from '../../utils/DateUtils';
 import { getInstantMemory, loadWithInstantCache, makeScopedCacheKey } from '../../utils/instantCache';
 import QuizLanguageModal from './QuizLanguageModal';
@@ -541,51 +541,74 @@ export default function ChurchQuizzesScreen() {
                 onPress={() => handleSelectQuiz(quiz)}
                 activeOpacity={0.88}
               >
-                {/* Top Badge Row: Clean & Uncluttered */}
+                {/* Top Metadata Row: Clean & Uncluttered */}
                 <View style={styles.quizCardTop}>
-                  <View style={[styles.diffPill, { backgroundColor: `${diffColor}18` }]}>
-                    <Text style={[styles.diffPillTxt, { color: diffColor }]}>
-                      {quiz.difficulty ? quiz.difficulty.toUpperCase() : 'MEDIUM'}
-                    </Text>
-                  </View>
+                  <Text style={[styles.diffText, { color: diffColor }]}>
+                    {quiz.difficulty ? quiz.difficulty.toUpperCase() : 'MEDIUM'}
+                  </Text>
 
                   {isScheduledLocked && (
-                    <View style={styles.scheduledPill}>
-                      <Clock size={10} color="#2563eb" />
-                      <Text style={styles.scheduledPillTxt}>
-                        {quiz.scheduledDate}{quiz.scheduledTime ? ` · ${formatQuizTime(quiz.scheduledTime, quiz.scheduledDate, now)}` : ''}
+                    <>
+                      <Text style={[styles.topMetaDot, { color: secondaryText }]}>•</Text>
+                      <Text style={styles.scheduledMetaTxt}>
+                        {quiz.scheduledDate}
+                        {quiz.scheduledTime
+                          ? ` · ${formatQuizTime(quiz.scheduledTime, quiz.scheduledDate, now)}`
+                          : ''}
                       </Text>
-                    </View>
+                    </>
                   )}
 
                   {attempt ? (
-                    <View style={styles.completedCardBadge}>
-                      <CheckCircle size={10} color="#10b981" />
-                      <Text style={styles.completedCardBadgeTxt}>
-                        {attempt.percentage !== undefined ? `${ui.completed} · ${attempt.percentage}%` : ui.completed}
+                    <>
+                      <Text style={[styles.topMetaDot, { color: secondaryText }]}>•</Text>
+                      <Text
+                        style={[
+                          styles.completedMetaTxt,
+                          { color: isDark ? '#34D399' : '#059669' },
+                        ]}
+                      >
+                        {attempt.percentage !== undefined
+                          ? `${ui.completed} · ${attempt.percentage}%`
+                          : ui.completed}
                       </Text>
-                    </View>
+                    </>
                   ) : quiz.timeLimitMinutes > 0 ? (
-                    <View style={styles.metaTimeChip}>
-                      <Clock size={11} color="#64748b" />
-                      <Text style={styles.metaTimeChipTxt}>{quiz.timeLimitMinutes}m</Text>
-                    </View>
+                    <>
+                      <Text style={[styles.topMetaDot, { color: secondaryText }]}>•</Text>
+                      <Text style={[styles.timeLimitMetaTxt, { color: secondaryText }]}>
+                        {quiz.timeLimitMinutes}m
+                      </Text>
+                    </>
                   ) : null}
                 </View>
 
                 {/* Title & Description */}
-                <Text style={[styles.quizTitle, { color: primaryText }]} numberOfLines={2}>
-                  {quiz.isDailyQuiz && quiz.dailyDate
-                    ? getLocalizedDailyQuizTitle(quiz.dailyDate, quizLanguage)
-                    : (quiz.translations?.[quizLanguage]?.title || quiz.title)}
-                </Text>
-                {Boolean(quiz.description && quiz.description !== quiz.title) && (
-                  <Text style={[styles.quizDesc, { color: secondaryText }]} numberOfLines={2}>
-                    {quiz.isDailyQuiz && quiz.dailyDate
+                {(() => {
+                  const displayTitle =
+                    quiz.isDailyQuiz && quiz.dailyDate
+                      ? getLocalizedDailyQuizTitle(quiz.dailyDate, quizLanguage)
+                      : quiz.translations?.[quizLanguage]?.title || quiz.title;
+                  const displayDesc =
+                    quiz.isDailyQuiz && quiz.dailyDate
                       ? getLocalizedDailyQuizDescription(quiz.dailyDate, quizLanguage)
-                      : (quiz.translations?.[quizLanguage]?.description || quiz.description)}
-                  </Text>
-                )}
+                      : sanitizeQuizDescription(
+                          quiz.translations?.[quizLanguage]?.description || quiz.description
+                        );
+
+                  return (
+                    <>
+                      <Text style={[styles.quizTitle, { color: primaryText }]} numberOfLines={2}>
+                        {displayTitle}
+                      </Text>
+                      {Boolean(displayDesc && displayDesc !== displayTitle) && (
+                        <Text style={[styles.quizDesc, { color: secondaryText }]} numberOfLines={2}>
+                          {displayDesc}
+                        </Text>
+                      )}
+                    </>
+                  );
+                })()}
 
                 {/* Footer Meta & Actions */}
                 <View style={styles.quizCardFooter}>
@@ -848,18 +871,31 @@ const styles = createAdminThemedStyles(StyleSheet.create({
   quizCardTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8,
   },
-  diffPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3.5,
-    borderRadius: 8,
+  diffText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
-  diffPillTxt: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+  topMetaDot: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  scheduledMetaTxt: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#2563eb',
+  },
+  completedMetaTxt: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  timeLimitMetaTxt: {
+    fontSize: 11.5,
+    fontWeight: '500',
   },
   catPill: {
     backgroundColor: '#f1f5f9',

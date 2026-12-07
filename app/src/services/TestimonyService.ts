@@ -234,17 +234,50 @@ class TestimonyService {
     return storagePath;
   }
 
+  private signedUrlCache = new Map<string, { url: string; ts: number }>();
+  private inFlightSignedUrls = new Map<string, Promise<string | null>>();
+
+  getCachedSignedMediaUrl(storagePath?: string | null): string | null {
+    if (!storagePath) return null;
+    if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
+      return storagePath;
+    }
+    const cached = this.signedUrlCache.get(storagePath);
+    if (cached && Date.now() - cached.ts < 30 * 60_000) {
+      return cached.url;
+    }
+    return null;
+  }
+
   async getSignedMediaUrl(storagePath?: string | null): Promise<string | null> {
     if (!storagePath) return null;
     if (storagePath.startsWith('http://') || storagePath.startsWith('https://')) {
       return storagePath;
     }
-    try {
-      return await storage().ref(storagePath).getDownloadURL();
-    } catch (error) {
-      console.warn('⚠️ [TestimonyService] Could not resolve Storage URL:', storagePath, error);
-      return null;
-    }
+
+    const cached = this.getCachedSignedMediaUrl(storagePath);
+    if (cached) return cached;
+
+    const existing = this.inFlightSignedUrls.get(storagePath);
+    if (existing) return existing;
+
+    const task = (async () => {
+      try {
+        const url = await storage().ref(storagePath).getDownloadURL();
+        if (url) {
+          this.signedUrlCache.set(storagePath, { url, ts: Date.now() });
+        }
+        return url;
+      } catch (error) {
+        console.warn('⚠️ [TestimonyService] Could not resolve Storage URL:', storagePath, error);
+        return null;
+      } finally {
+        this.inFlightSignedUrls.delete(storagePath);
+      }
+    })();
+
+    this.inFlightSignedUrls.set(storagePath, task);
+    return task;
   }
 
   async deleteStoragePaths(paths: (string | null | undefined)[]): Promise<void> {
@@ -290,6 +323,8 @@ class TestimonyService {
 
   clearCache(): void {
     this.memberPhotosCache.clear();
+    this.signedUrlCache.clear();
+    this.inFlightSignedUrls.clear();
   }
 
   async getChurchMemberPhotos(

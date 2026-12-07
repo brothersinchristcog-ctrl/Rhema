@@ -3,7 +3,6 @@ import {
   StyleSheet,
   View,
   Text,
-  ScrollView,
   TouchableOpacity,
   useWindowDimensions,
   StatusBar,
@@ -11,6 +10,7 @@ import {
   Image,
   Alert,
   ActivityIndicator,
+  Animated,
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -57,97 +57,59 @@ interface SectionConfig {
   dividerDark: string;
 }
 
-// ── Categorized Editorial Sections with Exact Color Palettes ──
+// ── Unified Slate Palette (Church Management style) for all sections ──
+const UNIFIED_SECTION_STYLE: Omit<SectionConfig, 'id' | 'title' | 'tabNames'> = {
+  accent: '#475569',
+  accentDark: '#94A3B8',
+  gradientLight: ['#E5EBF1', '#F3F6F9', '#FFFFFF'],
+  gradientDark: ['#1B2028', '#13161C', '#0B0C10'],
+  watermarkLight: 'rgba(71, 85, 105, 0.16)',
+  watermarkDark: 'rgba(148, 163, 184, 0.14)',
+  dividerLight: 'rgba(71, 85, 105, 0.13)',
+  dividerDark: 'rgba(148, 163, 184, 0.15)',
+};
+
 const SECTIONS: SectionConfig[] = [
   {
     id: 'ministry',
     title: 'Ministry & Word',
     tabNames: ['Promises', 'Daily Verses', 'Sermons', 'Songs', 'Bible Quiz', 'Kids Ministry'],
-    accent: '#0D9488',
-    accentDark: '#2DD4BF',
-    gradientLight: ['#D5F5F0', '#EFFCF9', '#FFFFFF'],
-    gradientDark: ['#0F2927', '#0D1B1A', '#0B0C10'],
-    watermarkLight: 'rgba(13, 148, 136, 0.22)',
-    watermarkDark: 'rgba(45, 212, 191, 0.14)',
-    dividerLight: 'rgba(13, 148, 136, 0.13)',
-    dividerDark: 'rgba(45, 212, 191, 0.14)',
+    ...UNIFIED_SECTION_STYLE,
   },
   {
     id: 'people',
     title: 'People &\nFellowship',
     tabNames: ['Members', 'Attendance', 'Prayers', 'Testimonies', 'Care Cells', 'Baptism', 'Volunteer Management', 'Approvals'],
-    accent: '#7C3AED',
-    accentDark: '#A78BFA',
-    gradientLight: ['#ECE6FF', '#F6F3FF', '#FFFFFF'],
-    gradientDark: ['#1E1633', '#151224', '#0B0C10'],
-    watermarkLight: 'rgba(124, 58, 237, 0.18)',
-    watermarkDark: 'rgba(167, 139, 250, 0.14)',
-    dividerLight: 'rgba(124, 58, 237, 0.12)',
-    dividerDark: 'rgba(167, 139, 250, 0.14)',
+    ...UNIFIED_SECTION_STYLE,
   },
   {
     id: 'events',
     title: 'Services & Events',
     tabNames: ['Events', 'Schedule', 'Service Roster', 'Pastor Event'],
-    accent: '#D97706',
-    accentDark: '#FBBF24',
-    gradientLight: ['#FDEBD3', '#FEF6EB', '#FFFFFF'],
-    gradientDark: ['#2B1E0E', '#1C150D', '#0B0C10'],
-    watermarkLight: 'rgba(217, 119, 6, 0.20)',
-    watermarkDark: 'rgba(251, 191, 36, 0.14)',
-    dividerLight: 'rgba(217, 119, 6, 0.14)',
-    dividerDark: 'rgba(251, 191, 36, 0.14)',
+    ...UNIFIED_SECTION_STYLE,
   },
   {
     id: 'finance',
     title: 'Finance &\nCelebrations',
     tabNames: ['Donations', 'Expense', 'Celebrations'],
-    accent: '#059669',
-    accentDark: '#34D399',
-    gradientLight: ['#D7F5E5', '#EEFBF4', '#FFFFFF'],
-    gradientDark: ['#0F291E', '#0D1C16', '#0B0C10'],
-    watermarkLight: 'rgba(5, 150, 105, 0.20)',
-    watermarkDark: 'rgba(52, 211, 153, 0.14)',
-    dividerLight: 'rgba(5, 150, 105, 0.13)',
-    dividerDark: 'rgba(52, 211, 153, 0.14)',
+    ...UNIFIED_SECTION_STYLE,
   },
   {
     id: 'media',
     title: 'Media &\nCommunications',
     tabNames: ['Notifications', 'WhatsApp', 'Gallery', 'Online Meetings'],
-    accent: '#2563EB',
-    accentDark: '#60A5FA',
-    gradientLight: ['#DCEBFF', '#F0F7FF', '#FFFFFF'],
-    gradientDark: ['#111F38', '#0E1626', '#0B0C10'],
-    watermarkLight: 'rgba(37, 99, 235, 0.18)',
-    watermarkDark: 'rgba(96, 165, 250, 0.14)',
-    dividerLight: 'rgba(37, 99, 235, 0.12)',
-    dividerDark: 'rgba(96, 165, 250, 0.14)',
+    ...UNIFIED_SECTION_STYLE,
   },
   {
     id: 'system',
     title: 'Church\nManagement',
     tabNames: ['Church Branches', 'Church Settings', 'Support Team', 'App Admin'],
-    accent: '#475569',
-    accentDark: '#94A3B8',
-    gradientLight: ['#E5EBF1', '#F3F6F9', '#FFFFFF'],
-    gradientDark: ['#1B2028', '#13161C', '#0B0C10'],
-    watermarkLight: 'rgba(71, 85, 105, 0.16)',
-    watermarkDark: 'rgba(148, 163, 184, 0.14)',
-    dividerLight: 'rgba(71, 85, 105, 0.13)',
-    dividerDark: 'rgba(148, 163, 184, 0.15)',
+    ...UNIFIED_SECTION_STYLE,
   },
 ];
 
 const FALLBACK_SECTION_STYLE: Omit<SectionConfig, 'id' | 'title' | 'tabNames'> = {
-  accent: '#BE185D',
-  accentDark: '#F472B6',
-  gradientLight: ['#FCE7F3', '#FDF2F8', '#FFFFFF'],
-  gradientDark: ['#2B1222', '#1C0F18', '#0B0C10'],
-  watermarkLight: 'rgba(190, 24, 93, 0.17)',
-  watermarkDark: 'rgba(244, 114, 182, 0.14)',
-  dividerLight: 'rgba(190, 24, 93, 0.12)',
-  dividerDark: 'rgba(244, 114, 182, 0.14)',
+  ...UNIFIED_SECTION_STYLE,
 };
 
 // Omit duplicate creation screens per user request
@@ -187,16 +149,20 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
   const itemTextColor = isDark ? '#E2E8F0' : '#1E293B';
   const secondaryText = isDark ? '#94A3B8' : '#64748B';
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<any>(null);
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   useLayoutEffect(() => {
     const savedY = getDashboardScrollY ? getDashboardScrollY() : dashboardScrollY || 0;
+    if (savedY) {
+      scrollY.setValue(savedY);
+    }
     if (savedY && scrollRef.current) {
       setTimeout(() => {
         scrollRef.current?.scrollTo({ y: savedY, animated: false });
       }, 0);
     }
-  }, [getDashboardScrollY]);
+  }, [getDashboardScrollY, scrollY]);
 
   const handleScroll = (event: any) => {
     const y = event.nativeEvent.contentOffset.y;
@@ -394,9 +360,9 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
     return list;
   }, [validTabsMap]);
 
-  const heroTitleSize = isSmallDevice ? 30 : 34;
-  const heroSvgHeight = Math.round(heroTitleSize * 1.24);
-  const heroSvgWidth = Math.max(windowWidth - horizontalPadding * 2, 220);
+  const heroTitleSize = isSmallDevice ? 26 : 30;
+  const heroSvgHeight = Math.round(heroTitleSize * 1.28);
+  const [dashBox, setDashBox] = useState({ width: 155, height: heroSvgHeight });
 
   return (
     <View style={[styles.container, { backgroundColor: screenBg }]}>
@@ -405,10 +371,74 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
         backgroundColor={screenBg}
       />
 
-      <ScrollView
+      {/* ── Compact church bar: fades in smoothly on scroll (matches HomeScreen) ── */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+          backgroundColor: screenBg,
+          paddingTop: 8,
+          paddingHorizontal: 16,
+          paddingBottom: 10,
+          flexDirection: 'row',
+          alignItems: 'center',
+          borderBottomWidth: 1,
+          borderBottomColor: isDark ? 'rgba(232,196,110,0.45)' : 'rgba(0,0,0,0.08)',
+          opacity: scrollY.interpolate({ inputRange: [40, 85], outputRange: [0, 1], extrapolate: 'clamp' }),
+          transform: [{ translateY: scrollY.interpolate({ inputRange: [40, 85], outputRange: [-8, 0], extrapolate: 'clamp' }) }],
+        }}
+      >
+        <LinearGradient
+          colors={['#fff6d6', '#f0d58a', '#c99a3a', '#f4e0a0', '#d9b255']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{ width: 36, height: 36, borderRadius: 18, padding: 1.5 }}
+        >
+          <View style={{ flex: 1, borderRadius: 16.5, overflow: 'hidden', backgroundColor: '#15302c' }}>
+            {activeChurch?.theme?.logoUrl ? (
+              <CachedImage
+                source={{ uri: activeChurch.theme.logoUrl }}
+                style={styles.heroLogoImg}
+                resizeMode="cover"
+              />
+            ) : (
+              <Image
+                source={require('../../../assets/logo.png')}
+                style={styles.heroLogoImg}
+                resizeMode="cover"
+              />
+            )}
+          </View>
+        </LinearGradient>
+        <Text
+          style={{
+            flex: 1,
+            marginLeft: 10,
+            color: primaryText,
+            fontSize: 17,
+            fontWeight: '700',
+            fontFamily: SERIF_FONT,
+            letterSpacing: 0.3,
+          }}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
+          {activeChurch?.name || 'Rhema Global Ministries'}
+        </Text>
+      </Animated.View>
+
+      <Animated.ScrollView
         ref={scrollRef}
-        onScroll={handleScroll}
-        scrollEventThrottle={64}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+          { useNativeDriver: true, listener: handleScroll }
+        )}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
         bounces={true}
@@ -448,117 +478,69 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
             </Svg>
           </View>
 
-          {/* Top Row: Circular Church Logo + Church Name/Tagline + Member View Quick-Switch */}
-          <View style={styles.heroTopRow}>
-            <View
-              style={[
-                styles.heroLogoRing,
-                {
-                  backgroundColor: isDark ? '#27272A' : '#F97316',
-                  borderColor: isDark ? '#3F3F46' : 'rgba(255,255,255,0.85)',
-                },
-              ]}
-            >
-              {activeChurch?.theme?.logoUrl ? (
-                <CachedImage
-                  source={{ uri: activeChurch.theme.logoUrl }}
-                  style={styles.heroLogoImg}
-                  resizeMode="cover"
-                />
-              ) : (
-                <Image
-                  source={require('../../../assets/logo.png')}
-                  style={styles.heroLogoImg}
-                  resizeMode="cover"
-                />
-              )}
-            </View>
-
-            <View style={styles.heroTextCol}>
+          {/* Centered Single-Line Editorial Title Block: "Admin Dashboard" + Welcome Back */}
+          <View style={styles.heroTitleBlock}>
+            <View style={styles.heroTitleRow}>
               <Text
                 style={[
-                  styles.heroChurchName,
+                  styles.heroTitleAdmin,
                   {
                     color: primaryText,
-                    fontSize: scaleFont(isSmallDevice ? 14 : 15),
                     fontFamily: appFontFamily,
+                    fontSize: heroTitleSize,
+                    lineHeight: heroSvgHeight,
                   },
                 ]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.82}
               >
-                {activeChurch?.name || 'Rhema Global Ministries'}
+                Admin{' '}
               </Text>
-              <Text
-                style={[
-                  styles.heroTagline,
-                  {
-                    color: secondaryText,
-                    fontSize: scaleFont(10.5),
+              <View
+                style={{ position: 'relative', justifyContent: 'center' }}
+                onLayout={(e) => {
+                  const { width, height } = e.nativeEvent.layout;
+                  if (Math.abs(width - dashBox.width) > 1 || Math.abs(height - dashBox.height) > 1) {
+                    setDashBox({ width, height });
+                  }
+                }}
+              >
+                <Text
+                  style={{
+                    opacity: 0,
                     fontFamily: appFontFamily,
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {activeChurch?.tagline || 'Transforming Lives Through The Word'}
-              </Text>
-            </View>
-
-            {/* Quick Switch to Member View */}
-            <TouchableOpacity
-              style={[
-                styles.quickSwitchBtn,
-                {
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.72)',
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.08)',
-                },
-              ]}
-              onPress={handleSwitchToMemberView}
-              activeOpacity={0.75}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Smartphone size={17} color={isDark ? '#FCD34D' : '#0F172A'} strokeWidth={2.1} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Left-Aligned Editorial Title Block: "Admin" + Gradient Italic "Dashboard" */}
-          <View style={styles.heroTitleBlock}>
-            <Text
-              style={[
-                styles.heroTitleTop,
-                {
-                  color: primaryText,
-                  fontFamily: appFontFamily,
-                  fontSize: heroTitleSize,
-                  lineHeight: Math.round(heroTitleSize * 1.12),
-                },
-              ]}
-            >
-              Admin
-            </Text>
-
-            <View style={{ height: heroSvgHeight, marginTop: -2 }}>
-              <Svg width={heroSvgWidth} height={heroSvgHeight}>
-                <Defs>
-                  <SvgLinearGradient id="dashboardTitleGrad" x1="0%" y1="0%" x2="72%" y2="0%">
-                    <Stop offset="0%" stopColor="#7C3AED" />
-                    <Stop offset="48%" stopColor="#DB2777" />
-                    <Stop offset="100%" stopColor="#EA580C" />
-                  </SvgLinearGradient>
-                </Defs>
-                <SvgText
-                  fill="url(#dashboardTitleGrad)"
-                  fontFamily={appFontFamily}
-                  fontSize={heroTitleSize}
-                  fontWeight="700"
-                  fontStyle="italic"
-                  x="0"
-                  y={Math.round(heroTitleSize * 0.96)}
+                    fontSize: heroTitleSize,
+                    fontWeight: '700',
+                    fontStyle: 'italic',
+                    lineHeight: heroSvgHeight,
+                    paddingRight: 4,
+                  }}
                 >
                   Dashboard
-                </SvgText>
-              </Svg>
+                </Text>
+                <Svg
+                  width={Math.ceil(dashBox.width)}
+                  height={Math.ceil(dashBox.height)}
+                  style={StyleSheet.absoluteFill}
+                >
+                  <Defs>
+                    <SvgLinearGradient id="dashboardTitleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <Stop offset="0%" stopColor="#7C3AED" />
+                      <Stop offset="48%" stopColor="#DB2777" />
+                      <Stop offset="100%" stopColor="#EA580C" />
+                    </SvgLinearGradient>
+                  </Defs>
+                  <SvgText
+                    fill="url(#dashboardTitleGrad)"
+                    fontFamily={appFontFamily}
+                    fontSize={heroTitleSize}
+                    fontWeight="700"
+                    fontStyle="italic"
+                    x="0"
+                    y={Math.round(heroTitleSize * 0.96)}
+                  >
+                    Dashboard
+                  </SvgText>
+                </Svg>
+              </View>
             </View>
 
             <Text
@@ -591,7 +573,6 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
                 {
                   backgroundColor: isDark ? '#18131A' : '#FFF9FA',
                   borderColor: isDark ? 'rgba(244, 63, 94, 0.28)' : '#FBCFE8',
-                  shadowColor: isDark ? '#000000' : '#E11D48',
                 },
               ]}
             >
@@ -755,69 +736,127 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
           )}
         </View>
 
-        {/* ── Numbered Editorial Sections (01 – 06+) ── */}
+        {/* ── Categorized Sections ── */}
         <View style={styles.sectionsWrapper}>
-          {renderedSections.map(({ config, tabs }, secIdx) => {
-            const sectionNumber = padTwo(secIdx + 1);
+          {renderedSections.map(({ config, tabs }) => {
             const accent = isDark ? config.accentDark : config.accent;
             const gradientColors = isDark ? config.gradientDark : config.gradientLight;
-            const watermarkColor = isDark ? config.watermarkDark : config.watermarkLight;
-            const dividerColor = isDark ? config.dividerDark : config.dividerLight;
+            const cleanTitle = config.title.replace(/\n/g, ' ');
+
+            const borderLineColor = `${accent}55`;
+            const transparentBg = isDark ? 'rgba(11, 12, 16, 0)' : 'rgba(255, 255, 255, 0)';
+            const borderLineGradient = [borderLineColor, `${accent}18`, transparentBg] as const;
+            const boxBgGradient = [gradientColors[0], gradientColors[1], transparentBg] as const;
+
+            const renderModuleButton = (tab: any) => {
+              const IconComponent = tab.icon;
+
+              return (
+                <TouchableOpacity
+                  key={`tab_${tab.name}_${tab.index}`}
+                  style={styles.editorialItemTouch}
+                  activeOpacity={0.72}
+                  onPress={() => setActiveTab(tab.index)}
+                >
+                  <LinearGradient
+                    colors={boxBgGradient}
+                    locations={[0, 0.45, 0.9]}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={[
+                      styles.editorialItemBox,
+                      {
+                        flexDirection: 'row',
+                        borderLeftWidth: 1,
+                        borderLeftColor: borderLineColor,
+                      },
+                    ]}
+                  >
+                    {/* Top border line fading cleanly to white on right */}
+                    <LinearGradient
+                      pointerEvents="none"
+                      colors={borderLineGradient}
+                      locations={[0, 0.4, 0.78]}
+                      start={{ x: 0, y: 0.5 }}
+                      end={{ x: 1, y: 0.5 }}
+                      style={styles.editorialItemBorderTop}
+                    />
+                    {/* Bottom border line fading cleanly to white on right */}
+                    <LinearGradient
+                      pointerEvents="none"
+                      colors={borderLineGradient}
+                      locations={[0, 0.4, 0.78]}
+                      start={{ x: 0, y: 0.5 }}
+                      end={{ x: 1, y: 0.5 }}
+                      style={styles.editorialItemBorderBottom}
+                    />
+                    {IconComponent && (
+                      <IconComponent
+                        size={17}
+                        color={accent}
+                        strokeWidth={2}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.editorialItemLabel,
+                        {
+                          color: itemTextColor,
+                          fontFamily: appFontFamily,
+                          fontSize: scaleFont(isSmallDevice ? 14 : 15),
+                          lineHeight: scaleFont(isSmallDevice ? 19 : 20),
+                          textAlign: 'left',
+                        },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {tab.name}
+                    </Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              );
+            };
 
             return (
               <View key={`sec_${config.id}`} style={styles.editorialSection}>
-                {/* Soft Pastel Top-to-White Editorial Band */}
-                <LinearGradient
-                  colors={gradientColors}
-                  locations={[0, 0.52, 1]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 0, y: 1 }}
+                <View
                   style={[
-                    styles.sectionGradientBand,
+                    styles.sectionBand,
                     { paddingHorizontal: horizontalPadding },
                   ]}
                 >
-                  {/* Massive Right-Aligned Watermark Number ("01", "02"...) */}
-                  <Text
-                    pointerEvents="none"
-                    style={[
-                      styles.sectionWatermark,
-                      { color: watermarkColor, fontFamily: appFontFamily },
-                    ]}
-                  >
-                    {sectionNumber}
-                  </Text>
-
-                  {/* Left-Aligned Section Header (Fixed Size, Theme Font Style) */}
+                  {/* Section Header: Title + Item Count Next to It */}
                   <View style={styles.sectionHeaderBlock}>
-                    <Text
-                      style={[
-                        styles.sectionEyebrow,
-                        { color: accent, fontFamily: appFontFamily },
-                      ]}
-                    >
-                      {tabs.length} {tabs.length === 1 ? 'ITEM' : 'ITEMS'}
-                    </Text>
+                    <View style={styles.sectionHeaderRow}>
+                      <Text
+                        style={[
+                          styles.sectionTitle,
+                          {
+                            color: primaryText,
+                            fontFamily: appFontFamily,
+                            fontSize: isSmallDevice ? 20 : 22,
+                            lineHeight: isSmallDevice ? 25 : 28,
+                          },
+                        ]}
+                      >
+                        {cleanTitle}
+                      </Text>
 
-                    <Text
-                      style={[
-                        styles.sectionTitle,
-                        {
-                          color: primaryText,
-                          fontFamily: appFontFamily,
-                          fontSize: isSmallDevice ? 22 : 25,
-                          lineHeight: isSmallDevice ? 26 : 30,
-                        },
-                      ]}
-                    >
-                      {config.title}
-                    </Text>
+                      <Text
+                        style={[
+                          styles.sectionEyebrow,
+                          { color: accent, fontFamily: appFontFamily },
+                        ]}
+                      >
+                        {tabs.length} {tabs.length === 1 ? 'ITEM' : 'ITEMS'}
+                      </Text>
+                    </View>
 
                     {/* Signature Short Accent Bar */}
                     <View style={[styles.sectionAccentBar, { backgroundColor: accent }]} />
                   </View>
 
-                  {/* 2-Column Numbered Editorial Items Grid */}
+                  {/* 2-Column Square Fade-to-White Buttons Grid */}
                   <View style={styles.editorialGrid}>
                     {Array.from({ length: Math.ceil(tabs.length / 2) }).map((_, rowIndex) => {
                       const leftTab = tabs[rowIndex * 2];
@@ -828,92 +867,13 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
                           key={`row_${config.id}_${rowIndex}`}
                           style={styles.editorialRow}
                         >
-                          {/* Left Column Item */}
-                          {leftTab && (
-                            <TouchableOpacity
-                              key={`tab_${leftTab.name}_${leftTab.index}`}
-                              style={[
-                                styles.editorialItem,
-                                { borderBottomColor: dividerColor },
-                              ]}
-                              activeOpacity={0.65}
-                              onPress={() => setActiveTab(leftTab.index)}
-                            >
-                              <Text
-                                style={[
-                                  styles.editorialItemIndex,
-                                  {
-                                    color: accent,
-                                    fontFamily: appFontFamily,
-                                    fontSize: scaleFont(12),
-                                  },
-                                ]}
-                              >
-                                {padTwo(rowIndex * 2 + 1)}
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.editorialItemLabel,
-                                  {
-                                    color: itemTextColor,
-                                    fontFamily: appFontFamily,
-                                    fontSize: scaleFont(isSmallDevice ? 15.5 : 17),
-                                    lineHeight: scaleFont(isSmallDevice ? 21 : 23),
-                                  },
-                                ]}
-                                numberOfLines={2}
-                              >
-                                {leftTab.name}
-                              </Text>
-                            </TouchableOpacity>
-                          )}
-
-                          {/* Right Column Item (or balanced spacer for odd count) */}
-                          {rightTab ? (
-                            <TouchableOpacity
-                              key={`tab_${rightTab.name}_${rightTab.index}`}
-                              style={[
-                                styles.editorialItem,
-                                { borderBottomColor: dividerColor },
-                              ]}
-                              activeOpacity={0.65}
-                              onPress={() => setActiveTab(rightTab.index)}
-                            >
-                              <Text
-                                style={[
-                                  styles.editorialItemIndex,
-                                  {
-                                    color: accent,
-                                    fontFamily: appFontFamily,
-                                    fontSize: scaleFont(12),
-                                  },
-                                ]}
-                              >
-                                {padTwo(rowIndex * 2 + 2)}
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.editorialItemLabel,
-                                  {
-                                    color: itemTextColor,
-                                    fontFamily: appFontFamily,
-                                    fontSize: scaleFont(isSmallDevice ? 15.5 : 17),
-                                    lineHeight: scaleFont(isSmallDevice ? 21 : 23),
-                                  },
-                                ]}
-                                numberOfLines={2}
-                              >
-                                {rightTab.name}
-                              </Text>
-                            </TouchableOpacity>
-                          ) : (
-                            <View style={styles.editorialItemSpacer} />
-                          )}
+                          {leftTab ? renderModuleButton(leftTab) : <View style={styles.editorialItemSpacer} />}
+                          {rightTab ? renderModuleButton(rightTab) : <View style={styles.editorialItemSpacer} />}
                         </View>
                       );
                     })}
                   </View>
-                </LinearGradient>
+                </View>
               </View>
             );
           })}
@@ -1003,7 +963,7 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
             </TouchableOpacity>
           </View>
         </LinearGradient>
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }
@@ -1015,6 +975,10 @@ const styles = StyleSheet.create({
   scroll: {
     paddingBottom: 36,
   },
+  heroLogoImg: {
+    width: '100%',
+    height: '100%',
+  },
 
   // ── Hero Section ──
   heroSection: {
@@ -1023,66 +987,27 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
   },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  heroLogoRing: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 1.5,
-    overflow: 'hidden',
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexShrink: 0,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  heroLogoImg: {
-    width: '100%',
-    height: '100%',
-  },
-  heroTextCol: {
-    flex: 1,
-    marginLeft: 11,
-    marginRight: 8,
-    justifyContent: 'center',
-  },
-  heroChurchName: {
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
-  heroTagline: {
-    marginTop: 1,
-    fontWeight: '400',
-  },
-  quickSwitchBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexShrink: 0,
-  },
 
   // ── Editorial Hero Title ──
   heroTitleBlock: {
-    marginTop: 22,
-    alignItems: 'flex-start',
+    marginTop: 8,
+    width: '100%',
+    alignItems: 'center',
   },
-  heroTitleTop: {
-    fontFamily: SERIF_FONT,
+  heroTitleRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTitleAdmin: {
     fontWeight: '700',
     letterSpacing: -0.5,
   },
   welcomeLine: {
     marginTop: 4,
     fontWeight: '400',
+    textAlign: 'center',
   },
   welcomeName: {
     fontWeight: '700',
@@ -1091,13 +1016,9 @@ const styles = StyleSheet.create({
   // ── Featured Rhema Matrimony Card ──
   matrimonyCard: {
     marginTop: 20,
-    borderRadius: 20,
+    borderRadius: 0,
     borderWidth: 1,
     padding: 16,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.10,
-    shadowRadius: 18,
-    elevation: 4,
   },
   matrimonyHeaderRow: {
     flexDirection: 'row',
@@ -1170,40 +1091,31 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // ── Editorial Numbered Sections ──
+  // ── Categorized Sections ──
   sectionsWrapper: {
-    gap: 14,
+    gap: 10,
   },
   editorialSection: {
     width: '100%',
-    overflow: 'hidden',
   },
-  sectionGradientBand: {
-    paddingTop: 22,
-    paddingBottom: 14,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  sectionWatermark: {
-    position: 'absolute',
-    top: -10,
-    right: 6,
-    fontFamily: SERIF_FONT,
-    fontSize: 104,
-    fontWeight: '700',
-    letterSpacing: -4,
-    lineHeight: 112,
+  sectionBand: {
+    paddingTop: 14,
+    paddingBottom: 10,
   },
   sectionHeaderBlock: {
-    marginBottom: 16,
-    paddingRight: 96,
+    marginBottom: 14,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   sectionEyebrow: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '700',
-    letterSpacing: 1.3,
+    letterSpacing: 1.1,
     textTransform: 'uppercase',
-    marginBottom: 4,
   },
   sectionTitle: {
     fontFamily: SERIF_FONT,
@@ -1214,40 +1126,53 @@ const styles = StyleSheet.create({
     width: 34,
     height: 2.5,
     borderRadius: 2,
-    marginTop: 10,
+    marginTop: 8,
   },
 
-  // ── 2-Column Editorial Items Grid ──
+  // ── 2-Column Mirrored Square Fade-to-White Buttons Grid ──
   editorialGrid: {
     width: '100%',
+    gap: 10,
   },
   editorialRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    gap: 18,
+    gap: 16,
   },
-  editorialItem: {
+  editorialItemTouch: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    gap: 8,
+  },
+  editorialItemBox: {
+    flex: 1,
+    position: 'relative',
+    minHeight: 54,
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 13,
+    paddingHorizontal: 11,
+    borderRadius: 0,
+  },
+  editorialItemBorderTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 1,
+  },
+  editorialItemBorderBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 1,
   },
   editorialItemSpacer: {
     flex: 1,
-  },
-  editorialItemIndex: {
-    fontSize: 12,
-    fontWeight: '700',
-    width: 22,
-    marginTop: 3,
   },
   editorialItemLabel: {
     flex: 1,
     fontFamily: SERIF_FONT,
     fontWeight: '600',
-    lineHeight: 22,
   },
 
   // ── Bottom Editorial Footer & Action Buttons ──

@@ -1343,7 +1343,11 @@ export default function SermonsScreen({ navigation }: any) {
           ) : (
             <View style={[styles.panel, { backgroundColor: panelBg }]}>
               <View style={styles.empty}>
-                <Icon name="video" size={52} color={colors.textSecondary} />
+                <Image
+                  source={require('../../assets/sermons_empty.png')}
+                  style={styles.emptyIllustration}
+                  resizeMode="contain"
+                />
                 <Text style={[styles.emptyT, { color: colors.text }]}>No sermons found</Text>
                 <Text style={[styles.emptyS, { color: colors.textSecondary }]}>
                   {activeCategory !== 'All'
@@ -1714,8 +1718,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  empty: { alignItems: 'center', paddingVertical: 54 },
-  emptyT: { fontSize: 16, fontWeight: '700', marginTop: 14 },
+  empty: { alignItems: 'center', paddingTop: 22, paddingBottom: 40, paddingHorizontal: 20 },
+  emptyIllustration: { width: 126, height: 215 },
+  emptyT: { fontSize: 16, fontWeight: '700', marginTop: 12 },
   emptyS: { fontSize: 13.5, marginTop: 6, textAlign: 'center' },
 
   /* Month Picker Modal */

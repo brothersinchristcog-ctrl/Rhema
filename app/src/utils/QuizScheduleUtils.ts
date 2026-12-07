@@ -184,3 +184,21 @@ export function getQuizUnlockStatusText(
 
   return `Unlocks on ${scheduledDate} at ${formattedTime}`;
 }
+
+/**
+ * Strips unprofessional auto-generated upload/file boilerplate (e.g.
+ * "Created based on screenshot...", "Generated from file.pdf") from quiz
+ * descriptions before displaying them on cards or detail screens.
+ */
+export function sanitizeQuizDescription(description?: string | null): string {
+  const trimmed = (description || '').trim();
+  if (!trimmed) return '';
+
+  const lower = trimmed.toLowerCase();
+  const isInternalSourceText =
+    /^(created|generated|extracted|imported|made|built)\s+(based\s+on|from)\b/i.test(lower) ||
+    /\b(screenshot|screen[\s_-]?shot|img_\d+|pxl_\d+|dcim)\b/i.test(lower) ||
+    /\bbased on\b.*\.(png|jpe?g|webp|heic|pdf|docx?|xlsx?|csv|txt)\b/i.test(lower);
+
+  return isInternalSourceText ? '' : trimmed;
+}

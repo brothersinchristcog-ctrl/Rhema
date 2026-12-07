@@ -8,7 +8,9 @@ import {
   FlatList,
   ActivityIndicator,
   Alert,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Shield, Check, User, Users } from 'lucide-react-native';
 import CareCellService from '../../../../services/CareCellService';
 import { CareCell } from '../../../../types/CareCellTypes';
@@ -28,6 +30,8 @@ export default function GrantAdminAccessModal({
   onSaved,
 }: GrantAdminAccessModalProps) {
   const { isDark, primaryText, secondaryText } = useAdminTheme();
+  const insets = useSafeAreaInsets();
+  const bottomSafePad = Math.max(insets.bottom, Platform.OS === 'android' ? 48 : 20) + 12;
   const primaryBtnBg = isDark ? '#FFFFFF' : '#0F172A';
   const primaryBtnText = isDark ? '#000000' : '#FFFFFF';
   const secondaryBtnBg = isDark ? '#27272A' : '#F8FAFC';
@@ -94,7 +98,7 @@ export default function GrantAdminAccessModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.content}>
+        <View style={[styles.content, { paddingBottom: bottomSafePad }]}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -200,15 +204,22 @@ export default function GrantAdminAccessModal({
 const styles = createAdminThemedStyles({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'transparent',
     justifyContent: 'flex-end',
   },
   content: {
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: '#E2E8F0',
     maxHeight: '80%',
     paddingBottom: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 16,
   },
   header: {
     flexDirection: 'row',
