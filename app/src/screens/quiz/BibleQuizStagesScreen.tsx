@@ -27,7 +27,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { QuizDifficulty, MemberCategoryProgress } from '../../types/Quiz';
 import { BibleQuizBank } from '../../services/BibleQuizBank';
-import { QUIZ_CATEGORIES } from '../../constants/BibleQuizCategories';
+import { QUIZ_CATEGORIES, resolveQuizImageSource } from '../../constants/BibleQuizCategories';
 import { useAuth } from '../../context/AuthContext';
 import { useChurch } from '../../context/ChurchContext';
 import { useQuizLanguage } from '../../context/QuizLanguageContext';
@@ -50,11 +50,11 @@ export default function BibleQuizStagesScreen() {
 
   const category: string = route?.params?.category || 'Family';
   const categoryTitleParam: string = route?.params?.categoryTitle || category;
-  const routeImage: string = route?.params?.categoryImage || '';
+  const routeImage = route?.params?.categoryImage;
   const categoryObj = QUIZ_CATEGORIES.find(
     (c) => c.id.toLowerCase() === category.toLowerCase() || c.name.toLowerCase() === category.toLowerCase()
   );
-  const categoryImage: string = routeImage || categoryObj?.imageUrl || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800';
+  const categoryImage = routeImage || categoryObj?.imageUrl || require('../../../assets/quiz_family.jpg');
   const difficulty: QuizDifficulty = route?.params?.difficulty || 'easy';
 
   const [progress, setProgress] = useState<MemberCategoryProgress | null>(null);
@@ -214,9 +214,7 @@ export default function BibleQuizStagesScreen() {
         {/* Hero with progress */}
         <View style={styles.curvedHeroWrapper}>
           <CachedImageBackground
-            source={{
-              uri: categoryImage || 'https://images.unsplash.com/photo-1511895426328-dc8714191300?w=800',
-            }}
+            source={resolveQuizImageSource(categoryImage)}
             style={styles.curvedHeroImageBg}
             imageStyle={styles.curvedHeroImage}
           >

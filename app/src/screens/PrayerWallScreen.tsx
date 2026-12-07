@@ -12,7 +12,11 @@ import {
   RefreshControl,
   StatusBar,
   Platform,
-  Modal
+  Modal,
+  Pressable,
+  KeyboardAvoidingView,
+  Keyboard,
+  BackHandler,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,8 +29,13 @@ import {
   ChevronDown,
   ChevronUp,
   Heart,
-  BookOpen
+  BookOpen,
+  MoreVertical,
+  Check,
+  Sparkles,
+  Send,
 } from 'lucide-react-native';
+import { loadStartupFonts } from '../utils/ThumbnailTypography';
 import { useAuth } from '../context/AuthContext';
 import { useChurch } from '../context/ChurchContext';
 import { useTheme } from '../context/ThemeContext';
@@ -46,7 +55,7 @@ interface PrayerFormProps {
   setPrayerInput: (text: string) => void;
   category: string;
   setCategory: (cat: string) => void;
-  categories: any[];
+  categories: Array<{ label: string; icon: string }>;
   isSubmitting: boolean;
   handleSubmit: () => void;
   isPublic: boolean;
@@ -87,52 +96,155 @@ const PrayerForm = ({
 }: PrayerFormProps) => {
   const { t } = useLanguage();
   const { isDark, colors } = useTheme();
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const borderTone = isDark ? 'rgba(212, 181, 158, 0.55)' : '#7C5C48';
+  const sideFadeMid = isDark ? 'rgba(212, 181, 158, 0.2)' : 'rgba(124, 92, 72, 0.35)';
+  const selectedCatObj =
+    categories.find((c) => c.label === category) || categories[0];
 
   return (
-    <View style={[styles.composeCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={[styles.composeHeader, { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
-        <CheckCircle size={16} color={colors.textSecondary} />
-        <Text style={[styles.composeHeaderText, { color: colors.text }]}>{t('prayer.submitPrayerRequestHeader')}</Text>
-      </View>
-      <View style={styles.composeBody}>
-        <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>{t('prayer.selectCategory')}</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.catList}
+    <LinearGradient
+      colors={
+        isDark
+          ? ['rgba(212, 181, 158, 0.14)', 'rgba(212, 181, 158, 0.04)', 'rgba(0, 0, 0, 0)']
+          : ['rgba(124, 92, 72, 0.10)', 'rgba(124, 92, 72, 0.03)', 'rgba(255, 255, 255, 0)']
+      }
+      start={{ x: 0.5, y: 0 }}
+      end={{ x: 0.5, y: 1 }}
+      style={[
+        styles.composeCard,
+        {
+          borderTopColor: borderTone,
+        },
+      ]}
+    >
+      {/* Left 1px Border Line: Visible upper half, fading smoothly to transparent */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={[borderTone, sideFadeMid, 'rgba(255, 255, 255, 0)']}
+        locations={[0, 0.4, 0.65]}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.composeSideBorderLeft}
+      />
+      {/* Right 1px Border Line: Visible upper half, fading smoothly to transparent */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={[borderTone, sideFadeMid, 'rgba(255, 255, 255, 0)']}
+        locations={[0, 0.4, 0.65]}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.composeSideBorderRight}
+      />
+      <View
+        style={[
+          styles.composeHeader,
+          {
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
+          },
+        ]}
+      >
+        <Text style={[styles.dropdownFieldLabel, { color: colors.textSecondary }]}>
+          {t('prayer.selectCategory')}
+        </Text>
+        <TouchableOpacity
+          style={[
+            styles.categoryDropdownTrigger,
+            {
+              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F8FAFC',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.18)' : '#CBD5E1',
+            },
+          ]}
+          onPress={() => setCategoryDropdownOpen((prev) => !prev)}
+          activeOpacity={0.8}
         >
-          {categories.map((cat) => {
-            const isCatSelected = category === cat.label;
+          <Text style={styles.catIcon}>{selectedCatObj?.icon || '🙏'}</Text>
+          <Text
+            style={[styles.categoryDropdownValue, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {getPrayerCategoryLabel(category, t)}
+          </Text>
+          {categoryDropdownOpen ? (
+            <ChevronUp size={16} color={colors.textSecondary} />
+          ) : (
+            <ChevronDown size={16} color={colors.textSecondary} />
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {categoryDropdownOpen && (
+        <View
+          style={[
+            styles.categoryDropdownMenu,
+            {
+              backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0',
+            },
+          ]}
+        >
+          {categories.map((cat, idx) => {
+            const isSelected = category === cat.label;
             return (
               <TouchableOpacity
                 key={cat.label}
                 style={[
-                  styles.catBtn,
-                  {
-                    backgroundColor: isCatSelected ? (isDark ? '#FFFFFF' : '#0F172A') : colors.background,
-                    borderColor: isCatSelected ? (isDark ? '#FFFFFF' : '#0F172A') : colors.border
-                  }
+                  styles.categoryDropdownOption,
+                  idx < categories.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: isDark
+                      ? 'rgba(255, 255, 255, 0.08)'
+                      : '#F1F5F9',
+                  },
+                  isSelected && {
+                    backgroundColor: isDark
+                      ? 'rgba(255, 255, 255, 0.08)'
+                      : '#F8FAFC',
+                  },
                 ]}
-                onPress={() => setCategory(cat.label)}
-                activeOpacity={0.7}
+                onPress={() => {
+                  setCategory(cat.label);
+                  setCategoryDropdownOpen(false);
+                }}
+                activeOpacity={0.75}
               >
                 <Text style={styles.catIcon}>{cat.icon}</Text>
-                <Text style={[styles.catLabel, { color: isCatSelected ? (isDark ? '#000000' : '#FFFFFF') : colors.textSecondary, fontWeight: isCatSelected ? '800' : '600' }]}>
+                <Text
+                  style={[
+                    styles.categoryDropdownOptionTxt,
+                    {
+                      color: colors.text,
+                      fontWeight: isSelected ? '800' : '600',
+                    },
+                  ]}
+                >
                   {getPrayerCategoryLabel(cat.label, t)}
                 </Text>
+                {isSelected && (
+                  <Check size={16} color={isDark ? '#FFFFFF' : '#000000'} />
+                )}
               </TouchableOpacity>
             );
           })}
-        </ScrollView>
+        </View>
+      )}
 
-        <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>{t('prayer.detailedRequest')}</Text>
+      <View style={styles.composeBody}>
+        <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+          {t('prayer.detailedRequest')}
+        </Text>
         <TextInput
           style={[
             styles.composeInput,
-            { backgroundColor: colors.background, borderColor: colors.border, color: colors.text },
+            {
+              backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+              borderColor: isDark ? 'rgba(212, 181, 158, 0.35)' : '#94A3B8',
+              color: colors.text,
+            },
           ]}
           placeholder={t('prayer.requestPlaceholder')}
-          placeholderTextColor="#94a3b8"
+          placeholderTextColor={isDark ? '#71717A' : '#64748B'}
           multiline
           numberOfLines={4}
           value={prayerInput}
@@ -140,41 +252,59 @@ const PrayerForm = ({
           blurOnSubmit={false}
         />
 
-        {/* Public Toggle & Submit Request on Same Line */}
-        <View style={styles.composeFooter}>
-          <TouchableOpacity
-            style={styles.toggleContainer}
-            onPress={() => setIsPublic(!isPublic)}
-            activeOpacity={0.7}
+        {/* Public checkbox above the button */}
+        <TouchableOpacity
+          style={styles.publicCheckboxRow}
+          onPress={() => setIsPublic(!isPublic)}
+          activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <View
+            style={[
+              styles.checkboxBox,
+              {
+                borderColor: isPublic
+                  ? isDark ? '#FFFFFF' : '#0F172A'
+                  : isDark ? 'rgba(255, 255, 255, 0.4)' : '#94A3B8',
+                backgroundColor: isPublic
+                  ? isDark ? '#FFFFFF' : '#0F172A'
+                  : 'transparent',
+              },
+            ]}
           >
-            <Text style={[styles.toggleLabel, { color: colors.text }]}>{t('prayer.publicToggle')}</Text>
-            <View style={[styles.toggleSwitch, isPublic && { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' }]}>
-              <View style={[styles.toggleThumb, isPublic && [styles.toggleThumbActive, { backgroundColor: isDark ? '#000000' : '#FFFFFF' }]]} />
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.submitBtn, { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' }, isSubmitting && { opacity: 0.7 }]}
-            onPress={handleSubmit}
-            disabled={isSubmitting}
-            activeOpacity={0.85}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator size="small" color={isDark ? '#000000' : '#FFFFFF'} />
-            ) : (
-              <Text
-                style={[styles.submitBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-              >
-                {t('prayer.submitBtn')}
-              </Text>
+            {isPublic && (
+              <Check size={13} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={3} />
             )}
-          </TouchableOpacity>
-        </View>
+          </View>
+          <Text
+            style={[styles.publicCheckboxLabel, { color: colors.textSecondary }]}
+            numberOfLines={1}
+          >
+            Share publicly on the church prayer wall
+          </Text>
+        </TouchableOpacity>
+
+        {/* Full-width circle-pill Post to the Wall button */}
+        <TouchableOpacity
+          style={[
+            styles.postWallBtn,
+            { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' },
+            isSubmitting && { opacity: 0.7 },
+          ]}
+          onPress={handleSubmit}
+          disabled={isSubmitting}
+          activeOpacity={0.85}
+        >
+          {isSubmitting ? (
+            <ActivityIndicator size="small" color={isDark ? '#000000' : '#FFFFFF'} />
+          ) : (
+            <Text style={[styles.postWallBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+              Post to the Wall
+            </Text>
+          )}
+        </TouchableOpacity>
       </View>
-    </View>
+    </LinearGradient>
   );
 };
 
@@ -205,9 +335,52 @@ export default function PrayerWallScreen({ navigation, route }: any) {
   const [category, setCategory] = useState('Pray for me');
   const [isPublic, setIsPublic] = useState(false);
   const [activeTab, setActiveTab] = useState<'my_requests' | 'public_requests'>(route?.params?.tab || 'my_requests');
+  const [allPrayersCategory, setAllPrayersCategory] = useState<string>('All');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+  const [menuVisible, setMenuVisible] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const flatListRef = React.useRef<FlatList<PrayerRequest>>(null);
+
+  useEffect(() => {
+    loadStartupFonts().catch(() => {});
+  }, []);
+
+  const handleBackPress = React.useCallback(() => {
+    if (activeTab === 'public_requests') {
+      setActiveTab('my_requests');
+      return true;
+    }
+    navigation.goBack();
+    return true;
+  }, [activeTab, navigation]);
+
+  useEffect(() => {
+    const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab === 'public_requests') {
+        setActiveTab('my_requests');
+        return true;
+      }
+      return false;
+    });
+    return () => backSub.remove();
+  }, [activeTab]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (route?.params?.tab) {
@@ -381,7 +554,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     setSubmittingReplyId(caseId);
     try {
       const authorName = member?.name || user?.displayName || 'Member';
-      await FirestoreService.addPrayerComment(caseId, comment, authorName);
+      await FirestoreService.addPrayerComment(caseId, comment, authorName, 'member');
       setReplyInputs(prev => ({ ...prev, [caseId]: '' }));
       fetchPrayers(member?.id || undefined, true);
     } catch (err) {
@@ -438,7 +611,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     }
   };
 
-  const renderPrayerItem = ({ item }: { item: PrayerRequest }) => {
+  const renderPrayerItem = ({ item, index }: { item: PrayerRequest; index: number }) => {
     const isAnswered = item.isAnswered;
     const initial = item.name.charAt(0).toUpperCase();
     const isOwner = !!(user?.phoneNumber && item.phone && user.phoneNumber === item.phone)
@@ -449,6 +622,11 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     const isExpanded = expandedItems.has(item.id);
     const prayedNames: string[] = Array.isArray(item.prayedByNames) ? item.prayedByNames : [];
     const prayCount = item.prayCount || 0;
+    const versePosterName =
+      (item as any).lastAdminName ||
+      item.replies?.find((r: any) => r.senderRole === 'admin' || r.isAdmin)?.author ||
+      item.replies?.[0]?.author ||
+      'Pastor';
 
     const toggleExpand = () => {
       setExpandedItems(prev => {
@@ -461,76 +639,127 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     // ── PUBLIC PRAYERS TAB ─────────────────────────────────
     if (isPublicTab) {
       return (
-        <View style={[styles.prayerCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          {/* Header */}
-          <View style={styles.cardHeader}>
-            <View style={[styles.avatar, { backgroundColor: '#7c3aed' }]}>
-              <Text style={styles.avatarText}>{initial}</Text>
+        <View
+          style={[
+            styles.editorialCard,
+            {
+              backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : '#B8C0CC',
+            },
+          ]}
+        >
+          {/* Header: Soft Lavender Avatar + Name/Time */}
+          <View style={styles.editorialCardHeader}>
+            <View
+              style={[
+                styles.editorialAvatar,
+                { backgroundColor: isDark ? 'rgba(139, 92, 246, 0.22)' : '#EAE6F3' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.editorialAvatarText,
+                  { color: isDark ? '#E4E4E7' : '#1E2448' },
+                ]}
+              >
+                {initial}
+              </Text>
             </View>
-            <View style={styles.headerInfo}>
-              <Text style={[styles.name, { color: colors.text }]}>{item.name}</Text>
-              <Text style={[styles.metaText, { color: colors.textSecondary }]}>
-                {getTimeAgo(item.createdAt)} · {getPrayerCategoryLabel(item.category, t) || 'General'}
+            <View style={styles.editorialHeaderInfo}>
+              <Text
+                style={[styles.editorialName, { color: isDark ? '#FFFFFF' : '#1B2333' }]}
+                numberOfLines={1}
+              >
+                {item.name}
+              </Text>
+              <Text style={[styles.editorialTime, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+                {getTimeAgo(item.createdAt)}
               </Text>
             </View>
           </View>
 
-          {/* Prayer Text */}
-          <Text style={[styles.prayerText, { color: colors.text }]}>{item.text}</Text>
+          {/* Editorial Serif Prayer Text */}
+          <Text
+            style={[
+              styles.editorialPrayerText,
+              { color: isDark ? '#F4F4F5' : '#1B2333' },
+            ]}
+          >
+            {item.text}
+          </Text>
 
           {/* Attached Bible Verse from Pastor */}
           {(item.bibleVerse || item.verseReference) ? (
             <View style={{
-              backgroundColor: '#fffbeb',
-              borderRadius: 10,
-              padding: 10,
-              marginBottom: 10,
-              borderLeftWidth: 3,
-              borderLeftColor: '#d97706',
+              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F8FAFC',
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 14,
               borderWidth: 1,
-              borderColor: '#fef3c7'
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
             }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                <BookOpen size={14} color="#b45309" />
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#b45309' }}>
-                  {item.bibleVerse || item.verseReference}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                  <BookOpen size={14} color={isDark ? '#CBD5E1' : '#334155'} />
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#F1F5F9' : '#1E293B' }} numberOfLines={1}>
+                    {item.bibleVerse || item.verseReference}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 11.5, fontWeight: '600', color: isDark ? '#94A3B8' : '#64748B', flexShrink: 0 }} numberOfLines={1}>
+                  — {versePosterName}
                 </Text>
               </View>
               {item.verseText ? (
-                <Text style={{ fontSize: 12, fontStyle: 'italic', color: '#78350f', lineHeight: 17 }}>
+                <Text style={{ fontSize: 12.5, fontStyle: 'italic', color: isDark ? '#CBD5E1' : '#475569', lineHeight: 18 }}>
                   "{BibleService.cleanVerseText(item.verseText)}"
                 </Text>
               ) : null}
               {item.verseTextTe && BibleService.cleanVerseText(item.verseTextTe) !== BibleService.cleanVerseText(item.verseText || '') ? (
-                <Text style={{ fontSize: 11, fontStyle: 'italic', color: '#92400e', marginTop: 3, lineHeight: 16 }}>
+                <Text style={{ fontSize: 11.5, fontStyle: 'italic', color: isDark ? '#94A3B8' : '#64748B', marginTop: 3, lineHeight: 16 }}>
                   "{BibleService.cleanVerseText(item.verseTextTe)}"
                 </Text>
               ) : null}
             </View>
           ) : null}
 
-          {/* Button Row: Pray btn + Chevron */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
+          {/* Footer: People Praying Count (tappable to expand) + Outlined "I prayed" Pill */}
+          <View style={styles.editorialFooterRow}>
             <TouchableOpacity
-              style={[styles.prayBtnSmall, { backgroundColor: colors.accent }, hasPrayed && styles.prayBtnActive]}
-              onPress={() => handlePray(item.id)}
-              disabled={hasPrayed}
-              activeOpacity={0.8}
+              onPress={toggleExpand}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             >
-              <CheckCircle2 size={14} color={hasPrayed ? '#4ade80' : '#fff'} />
-              <Text style={[styles.prayBtnText, hasPrayed && styles.prayBtnTextActive]}>
-                {hasPrayed ? t('prayer.praying') : t('prayer.willPrayForYou')}
+              <Text style={[styles.editorialPrayingCount, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+                {prayCount} {prayCount === 1 ? 'person' : 'people'} praying
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.chevronBtn, { backgroundColor: colors.background, borderColor: colors.border }]}
-              onPress={toggleExpand}
-              activeOpacity={0.7}
+              style={[
+                styles.editorialPrayBtn,
+                {
+                  borderColor: isDark ? '#FFFFFF' : '#1E2448',
+                  backgroundColor: hasPrayed
+                    ? isDark ? '#FFFFFF' : '#1E2448'
+                    : 'transparent',
+                },
+              ]}
+              onPress={() => handlePray(item.id)}
+              disabled={hasPrayed}
+              activeOpacity={0.8}
             >
-              {isExpanded
-                ? <ChevronUp size={18} color={colors.text} />
-                : <ChevronDown size={18} color={colors.text} />}
+              <Text
+                style={[
+                  styles.editorialPrayBtnTxt,
+                  {
+                    color: hasPrayed
+                      ? isDark ? '#000000' : '#FFFFFF'
+                      : isDark ? '#FFFFFF' : '#1E2448',
+                  },
+                ]}
+              >
+                {hasPrayed ? 'Prayed ✓' : 'I prayed'}
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -559,123 +788,263 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     return (
       <View
         style={[
-          styles.prayerCard,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-          item.isAnswered && { borderLeftWidth: 4, borderLeftColor: '#16a34a' },
+          styles.editorialCard,
+          {
+            backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+            borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : '#B8C0CC',
+          },
         ]}
       >
         {/* Header */}
-        <View style={styles.cardHeader}>
-          <View style={[styles.avatar, { backgroundColor: item.isAnswered ? '#16a34a' : '#7c3aed' }]}>
-            <Text style={styles.avatarText}>{initial}</Text>
-          </View>
-          <View style={styles.headerInfo}>
-            <Text style={[styles.name, { color: colors.text }]}>{item.name}</Text>
-            <Text style={[styles.metaText, { color: colors.textSecondary }]}>
-              {getTimeAgo(item.createdAt)} · {getPrayerCategoryLabel(item.category, t) || 'General'}
+        <View style={styles.editorialCardHeader}>
+          <View
+            style={[
+              styles.editorialAvatar,
+              {
+                backgroundColor: item.isAnswered
+                  ? isDark ? 'rgba(22, 163, 74, 0.22)' : '#DCFCE7'
+                  : isDark ? 'rgba(139, 92, 246, 0.22)' : '#EAE6F3',
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.editorialAvatarText,
+                {
+                  color: item.isAnswered
+                    ? isDark ? '#4ADE80' : '#15803D'
+                    : isDark ? '#E4E4E7' : '#1E2448',
+                },
+              ]}
+            >
+              {initial}
             </Text>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {item.isAnswered && (
-              <View style={{ backgroundColor: isDark ? 'rgba(22, 163, 74, 0.2)' : '#dcfce7', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-                <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#4ade80' : '#16a34a' }}>✨ {t('prayer.answered')}</Text>
-              </View>
-            )}
-            {isOwner && (
-              <TouchableOpacity onPress={() => handleDelete(item.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Trash2 size={18} color="#ef4444" />
-              </TouchableOpacity>
-            )}
+          <View style={styles.editorialHeaderInfo}>
+            <Text
+              style={[styles.editorialName, { color: isDark ? '#FFFFFF' : '#1B2333' }]}
+              numberOfLines={1}
+            >
+              {item.name}
+            </Text>
+            <Text style={[styles.editorialTime, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+              {getTimeAgo(item.createdAt)}
+              {item.isAnswered ? ` · ${t('prayer.answered')}` : ''}
+            </Text>
           </View>
+          {isOwner && (
+            <TouchableOpacity onPress={() => handleDelete(item.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Trash2 size={17} color="#ef4444" />
+            </TouchableOpacity>
+          )}
         </View>
 
-        {/* Prayer Text */}
-        <Text style={[styles.prayerText, { color: colors.text }]}>{item.text}</Text>
+        {/* Editorial Serif Prayer Text */}
+        <Text
+          style={[
+            styles.editorialPrayerText,
+            { color: isDark ? '#F4F4F5' : '#1B2333' },
+          ]}
+        >
+          {item.text}
+        </Text>
 
         {/* Attached Bible Verse from Pastor */}
         {(item.bibleVerse || item.verseReference) ? (
           <View style={{
-            backgroundColor: isDark ? 'rgba(217, 119, 6, 0.14)' : '#fffbeb',
+            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F8FAFC',
             borderRadius: 12,
             padding: 12,
-            marginTop: 10,
-            borderLeftWidth: 3,
-            borderLeftColor: isDark ? '#F59E0B' : '#d97706',
+            marginTop: 4,
             borderWidth: 1,
-            borderColor: isDark ? 'rgba(245, 158, 11, 0.28)' : '#fef3c7'
+            borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
           }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-              <BookOpen size={14} color={isDark ? '#FBBF24' : '#b45309'} />
-              <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#FBBF24' : '#b45309' }}>
-                {item.bibleVerse || item.verseReference}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                <BookOpen size={14} color={isDark ? '#CBD5E1' : '#334155'} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#F1F5F9' : '#1E293B' }} numberOfLines={1}>
+                  {item.bibleVerse || item.verseReference}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 11.5, fontWeight: '600', color: isDark ? '#94A3B8' : '#64748B', flexShrink: 0 }} numberOfLines={1}>
+                — {versePosterName}
               </Text>
             </View>
             {item.verseText ? (
-              <Text style={{ fontSize: 13, fontStyle: 'italic', color: isDark ? '#FDE68A' : '#78350f', lineHeight: 18 }}>
+              <Text style={{ fontSize: 13, fontStyle: 'italic', color: isDark ? '#CBD5E1' : '#475569', lineHeight: 18 }}>
                 "{BibleService.cleanVerseText(item.verseText)}"
               </Text>
             ) : null}
             {item.verseTextTe && BibleService.cleanVerseText(item.verseTextTe) !== BibleService.cleanVerseText(item.verseText || '') ? (
-              <Text style={{ fontSize: 12, fontStyle: 'italic', color: isDark ? '#FCD34D' : '#92400e', marginTop: 4, lineHeight: 17 }}>
+              <Text style={{ fontSize: 12, fontStyle: 'italic', color: isDark ? '#94A3B8' : '#64748B', marginTop: 4, lineHeight: 17 }}>
                 "{BibleService.cleanVerseText(item.verseTextTe)}"
               </Text>
             ) : null}
           </View>
         ) : null}
 
-        {/* Admin Response */}
+        {/* Chat-Style Replies Thread: Pastor on Left, Member Comments on Right */}
         {item.isAnswered && item.replies && item.replies.length > 0 && (
-          <View style={{ marginTop: 12 }}>
-            {item.replies.map((reply: any, idx: number) => (
-              <View key={reply.id || idx} style={{
-                backgroundColor: isDark ? 'rgba(22, 163, 74, 0.14)' : '#f0fdf4',
-                borderRadius: 12,
-                padding: 14,
-                marginBottom: 8,
-                borderLeftWidth: 3,
-                borderLeftColor: isDark ? '#22C55E' : '#16a34a'
-              }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#4ADE80' : '#15803d' }}>
-                    🙏 {reply.author}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: isDark ? '#86EFAC' : '#64748B' }}>
-                    {new Date(reply.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+          <View style={styles.chatThreadWrap}>
+            {item.replies.map((reply: any, idx: number) => {
+              const replyAuthorLower = String(reply.author || '').trim().toLowerCase();
+              const replyBodyTrim = String(reply.body || '').trim();
+              const lastAdminRespTrim = String((item as any).lastAdminResponse || '').trim();
+
+              let isPastorMessage = false;
+              if (reply.senderRole === 'admin' || reply.isAdmin === true) {
+                isPastorMessage = true;
+              } else if (reply.senderRole === 'member') {
+                isPastorMessage = false;
+              } else {
+                // Legacy comments without senderRole:
+                // 1) Matches lastAdminResponse from markAsAnswered
+                // 2) First reply on an answered prayer (member cannot comment until pastor answers)
+                // 3) Author title includes pastor/admin/church/leader
+                const matchesLastAdmin = Boolean(lastAdminRespTrim && replyBodyTrim === lastAdminRespTrim);
+                const hasPastorTitle = /\b(pastor|admin|church|leader|elder|ministry|team)\b/i.test(replyAuthorLower);
+                isPastorMessage = matchesLastAdmin || hasPastorTitle || idx === 0;
+              }
+
+              const isMyComment = !isPastorMessage;
+              const displaySenderName = isPastorMessage
+                ? reply.author || (item as any).lastAdminName || 'Pastor'
+                : reply.author || member?.name || user?.displayName || item.name || 'Member';
+
+              const formattedReplyDate = reply.date
+                ? new Date(reply.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                : '';
+
+              return (
+                <View
+                  key={reply.id || idx}
+                  style={[
+                    styles.chatBubble,
+                    isMyComment
+                      ? [
+                          styles.chatBubbleRight,
+                          {
+                            backgroundColor: isDark
+                              ? 'rgba(212, 181, 158, 0.16)'
+                              : '#F5EFE6',
+                            borderWidth: 1,
+                            borderColor: isDark
+                              ? 'rgba(212, 181, 158, 0.28)'
+                              : '#E6DDD0',
+                          },
+                        ]
+                      : [
+                          styles.chatBubbleLeft,
+                          {
+                            backgroundColor: isDark ? '#27272A' : '#F1F5F9',
+                          },
+                        ],
+                  ]}
+                >
+                  <View style={styles.chatBubbleMetaRow}>
+                    <Text
+                      style={[
+                        styles.chatBubbleAuthor,
+                        {
+                          color: isMyComment
+                            ? isDark ? '#E7D3C2' : '#5C4A3B'
+                            : isDark ? '#D4D4D8' : '#334155',
+                        },
+                      ]}
+                    >
+                      {displaySenderName}
+                    </Text>
+                    {Boolean(formattedReplyDate) && (
+                      <Text
+                        style={[
+                          styles.chatBubbleDate,
+                          {
+                            color: isMyComment
+                              ? isDark ? '#A1A1AA' : '#8C7B6B'
+                              : isDark ? '#71717A' : '#94A3B8',
+                          },
+                        ]}
+                      >
+                        {formattedReplyDate}
+                      </Text>
+                    )}
+                  </View>
+                  <Text
+                    style={[
+                      styles.chatBubbleBody,
+                      {
+                        color: isDark ? '#F4F4F5' : '#1E293B',
+                      },
+                    ]}
+                  >
+                    {reply.body}
                   </Text>
                 </View>
-                <Text style={{ fontSize: 14, color: isDark ? '#DCFCE7' : '#166534', lineHeight: 22 }}>{reply.body}</Text>
-              </View>
-            ))}
+              );
+            })}
           </View>
         )}
 
         {/* Comment Input — always visible for owner */}
-        {isOwner && (
-          <View style={[styles.addReplyContainer, { marginTop: 10 }]}>
-            <TextInput
-              style={[
-                styles.replyInput,
-                { backgroundColor: colors.background, borderColor: colors.border, color: colors.text },
-              ]}
-              placeholder={item.isAnswered ? 'Write a thank you or comment...' : 'Awaiting Admin response...'}
-              placeholderTextColor="#94a3b8"
-              value={replyInputs[item.id] || ''}
-              onChangeText={(text) => setReplyInputs(prev => ({ ...prev, [item.id]: text }))}
-              multiline
-              editable={!!item.isAnswered}
-            />
-            <TouchableOpacity
-              style={[styles.replySubmitBtn, { backgroundColor: colors.accent }, (!replyInputs[item.id]?.trim() || !item.isAnswered) && styles.replySubmitBtnDisabled]}
-              onPress={() => handleReplySubmit(item.id)}
-              disabled={!replyInputs[item.id]?.trim() || !item.isAnswered || submittingReplyId === item.id}
-            >
-              {submittingReplyId === item.id
-                ? <ActivityIndicator size="small" color="#fff" />
-                : <Text style={styles.replySubmitText}>Post</Text>
-              }
-            </TouchableOpacity>
-          </View>
-        )}
+        {isOwner && (() => {
+          const canSend = Boolean(replyInputs[item.id]?.trim() && item.isAnswered);
+          const isSending = submittingReplyId === item.id;
+          return (
+            <View style={[styles.addReplyContainer, { marginTop: 8 }]}>
+              <TextInput
+                style={[
+                  styles.replyInput,
+                  {
+                    backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                    borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#CBD5E1',
+                    color: colors.text,
+                  },
+                ]}
+                placeholder={item.isAnswered ? 'Write a thank you or comment...' : 'Awaiting Admin response...'}
+                placeholderTextColor="#94a3b8"
+                value={replyInputs[item.id] || ''}
+                onChangeText={(text) => setReplyInputs(prev => ({ ...prev, [item.id]: text }))}
+                onFocus={() => {
+                  setTimeout(() => {
+                    flatListRef.current?.scrollToIndex({
+                      index,
+                      animated: true,
+                      viewPosition: 0.3,
+                    });
+                  }, 180);
+                }}
+                multiline
+                editable={!!item.isAnswered}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.replySubmitBtn,
+                  {
+                    backgroundColor: canSend
+                      ? isDark ? '#FFFFFF' : '#0F172A'
+                      : isDark ? '#3F3F46' : '#CBD5E1',
+                  },
+                ]}
+                onPress={() => handleReplySubmit(item.id)}
+                disabled={!canSend || isSending}
+                activeOpacity={0.8}
+              >
+                {isSending ? (
+                  <ActivityIndicator size="small" color={isDark ? '#000000' : '#FFFFFF'} />
+                ) : (
+                  <Send
+                    size={17}
+                    color={
+                      canSend
+                        ? isDark ? '#000000' : '#FFFFFF'
+                        : isDark ? '#A1A1AA' : '#64748B'
+                    }
+                  />
+                )}
+              </TouchableOpacity>
+            </View>
+          );
+        })()}
       </View>
     );
   };
@@ -697,7 +1066,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
       >
         <TouchableOpacity
           style={styles.circularBackBtn}
-          onPress={() => navigation.goBack()}
+          onPress={handleBackPress}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           activeOpacity={0.8}
         >
@@ -708,106 +1077,171 @@ export default function PrayerWallScreen({ navigation, route }: any) {
           {t('prayer.title')}
         </Text>
 
-        <View style={styles.headerRightSpacer} />
+        {(() => {
+          const allPrayersBadgeCount = prayers.filter(
+            (p) => p.isPublic && p.isAnswered && !p.isClosed
+          ).length;
+          return (
+            <TouchableOpacity
+              style={styles.headerMenuBtn}
+              onPress={() => setMenuVisible(true)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              activeOpacity={0.75}
+            >
+              <MoreVertical size={21} color={colors.text} strokeWidth={2.2} />
+              <View
+                style={[
+                  styles.threeDotCountBadge,
+                  {
+                    backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                    borderColor: colors.background,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.threeDotCountTxt,
+                    { color: isDark ? '#000000' : '#FFFFFF' },
+                  ]}
+                >
+                  {allPrayersBadgeCount}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })()}
       </View>
 
-      <FlatList
-        style={{ flex: 1, backgroundColor: colors.background }}
-        data={activeTab === 'my_requests'
-          ? prayers.filter(p =>
-            p.contactId === member?.id || p.authorId === member?.id
-          )
-          : prayers.filter(p => p.isPublic && p.isAnswered && !p.isClosed)}
-        renderItem={renderPrayerItem}
-        keyExtractor={item => item.id}
-        contentContainerStyle={styles.listContainer}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#1a2d5a" />}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <FlatList
+          ref={flatListRef}
+          style={{ flex: 1, backgroundColor: colors.background }}
+          data={activeTab === 'my_requests'
+            ? prayers.filter(p =>
+              p.contactId === member?.id || p.authorId === member?.id
+            )
+            : prayers.filter(p => {
+              if (!(p.isPublic && p.isAnswered && !p.isClosed)) return false;
+              if (allPrayersCategory === 'All') return true;
+              return (p.category || '').trim().toLowerCase() === allPrayersCategory.trim().toLowerCase();
+            })}
+          renderItem={renderPrayerItem}
+          keyExtractor={item => item.id}
+          contentContainerStyle={[
+            styles.listContainer,
+            { paddingBottom: keyboardHeight > 0 ? keyboardHeight + 120 : 150 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              flatListRef.current?.scrollToOffset({
+                offset: info.averageItemLength * info.index,
+                animated: true,
+              });
+            }, 120);
+          }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#1a2d5a" />}
         ListHeaderComponent={
           <View>
-            <View style={[
-              styles.tabsContainer,
-              {
-                backgroundColor: isDark ? '#18181B' : '#F1F5F9',
-                borderColor: isDark ? '#27272A' : '#E2E8F0',
-                borderWidth: 1,
-                marginTop: 18
-              }
-            ]}>
-              {/* My Prayers Button */}
-              <TouchableOpacity
-                style={[
-                  styles.tabBtn,
-                  activeTab === 'my_requests' && [
-                    styles.tabBtnActive,
-                    {
-                      backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
-                      shadowColor: '#000',
-                      shadowOpacity: isDark ? 0.3 : 0.12,
-                      shadowRadius: 4,
-                      elevation: 3,
-                    }
-                  ]
-                ]}
-                onPress={() => setActiveTab('my_requests')}
-                activeOpacity={0.8}
-              >
-                <Text style={[
-                  styles.tabBtnText,
-                  {
-                    color: activeTab === 'my_requests'
-                      ? (isDark ? '#000000' : '#FFFFFF')
-                      : (isDark ? '#A1A1AA' : '#64748B'),
-                    fontWeight: activeTab === 'my_requests' ? '800' : '600',
-                  }
-                ]}>
-                  {t('prayer.myPrayers')}
-                </Text>
-              </TouchableOpacity>
+            {/* All Prayers View Header + Horizontal Category Filter Pills */}
+            {activeTab === 'public_requests' && (
+              <View>
+                <View style={styles.allPrayersHeadingWrap}>
+                  <Text
+                    style={[
+                      styles.shareHeadingSub,
+                      { color: isDark ? '#A1A1AA' : '#5B6476', marginTop: 0 },
+                    ]}
+                  >
+                    Carry one another&apos;s burdens. Pray for a request today.
+                  </Text>
+                </View>
 
-              {/* All Prayers Button */}
-              <TouchableOpacity
-                style={[
-                  styles.tabBtn,
-                  activeTab === 'public_requests' && [
-                    styles.tabBtnActive,
-                    {
-                      backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
-                      shadowColor: '#000',
-                      shadowOpacity: isDark ? 0.3 : 0.12,
-                      shadowRadius: 4,
-                      elevation: 3,
-                    }
-                  ]
-                ]}
-                onPress={() => setActiveTab('public_requests')}
-                activeOpacity={0.8}
-              >
-                <Text style={[
-                  styles.tabBtnText,
-                  {
-                    color: activeTab === 'public_requests'
-                      ? (isDark ? '#000000' : '#FFFFFF')
-                      : (isDark ? '#A1A1AA' : '#64748B'),
-                    fontWeight: activeTab === 'public_requests' ? '800' : '600',
-                  }
-                ]}>
-                  {t('prayer.allPrayers')}
-                </Text>
-              </TouchableOpacity>
-            </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.allPrayersCatScroll}
+                >
+                  {['All', ...categories.map((c) => c.label)].map((catKey) => {
+                    const isSelected = allPrayersCategory === catKey;
+                    const displayLabel =
+                      catKey === 'All' ? 'All' : getPrayerCategoryLabel(catKey, t);
+                    return (
+                      <TouchableOpacity
+                        key={catKey}
+                        onPress={() => setAllPrayersCategory(catKey)}
+                        activeOpacity={0.8}
+                        style={[
+                          styles.allPrayersCatPill,
+                          {
+                            backgroundColor: isSelected
+                              ? isDark ? '#FFFFFF' : '#1E2448'
+                              : isDark ? '#18181B' : 'transparent',
+                            borderColor: isSelected
+                              ? isDark ? '#FFFFFF' : '#1E2448'
+                              : isDark ? '#3F3F46' : '#D6CFC2',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.allPrayersCatPillTxt,
+                            {
+                              color: isSelected
+                                ? isDark ? '#000000' : '#FFFFFF'
+                                : isDark ? '#E4E4E7' : '#1E2448',
+                              fontWeight: isSelected ? '700' : '600',
+                            },
+                          ]}
+                        >
+                          {displayLabel}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
+            {/* Creative Cursive Prompt & Category Dropdown Prayer Typing Card */}
             {activeTab === 'my_requests' && (
-              <PrayerForm
-                prayerInput={prayerInput}
-                setPrayerInput={setPrayerInput}
-                category={category}
-                setCategory={setCategory}
-                categories={categories}
-                isSubmitting={isSubmitting}
-                handleSubmit={handleSubmit}
-                isPublic={isPublic}
-                setIsPublic={setIsPublic}
-              />
+              <>
+                <View style={styles.shareHeadingWrap}>
+                  <Text
+                    style={[
+                      styles.shareHeadingTitle,
+                      { color: isDark ? '#FFFFFF' : '#1B2333' },
+                    ]}
+                  >
+                    Share a prayer request
+                  </Text>
+                  <Text
+                    style={[
+                      styles.shareHeadingSub,
+                      { color: isDark ? '#A1A1AA' : '#5B6476' },
+                    ]}
+                  >
+                    Our members will pray with you. Share as much or as little as you like.
+                  </Text>
+                </View>
+
+                {/* Prayer Typing Card: Categories Dropdown + Top, Half Left & Right borders */}
+                <PrayerForm
+                  prayerInput={prayerInput}
+                  setPrayerInput={setPrayerInput}
+                  category={category}
+                  setCategory={setCategory}
+                  categories={categories}
+                  isSubmitting={isSubmitting}
+                  handleSubmit={handleSubmit}
+                  isPublic={isPublic}
+                  setIsPublic={setIsPublic}
+                />
+              </>
             )}
           </View>
         }
@@ -824,7 +1258,126 @@ export default function PrayerWallScreen({ navigation, route }: any) {
             </View>
           )
         }
-      />
+        />
+      </KeyboardAvoidingView>
+
+      {/* Top-Right Three-Dot Dropdown Menu */}
+      <Modal
+        visible={menuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuVisible(false)}
+      >
+        <Pressable
+          style={styles.menuBackdrop}
+          onPress={() => setMenuVisible(false)}
+        >
+          <View
+            style={[
+              styles.dropdownMenuCard,
+              {
+                top: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 52,
+                backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+                borderColor: isDark ? '#3F3F46' : '#CBD5E1',
+              },
+            ]}
+          >
+            {(() => {
+              const allCount = prayers.filter(
+                (p) => p.isPublic && p.isAnswered && !p.isClosed
+              ).length;
+              const myCount = prayers.filter(
+                (p) => p.contactId === member?.id || p.authorId === member?.id
+              ).length;
+
+              return (
+                <>
+                  <TouchableOpacity
+                    style={[
+                      styles.dropdownMenuItem,
+                      {
+                        borderBottomColor: colors.border,
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                      },
+                    ]}
+                    onPress={() => {
+                      setMenuVisible(false);
+                      setActiveTab('public_requests');
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <Heart
+                      size={16}
+                      color={colors.text}
+                    />
+                    <Text
+                      style={[
+                        styles.dropdownMenuItemTxt,
+                        { color: colors.text },
+                      ]}
+                    >
+                      {t('prayer.allPrayers')}
+                    </Text>
+                    <View
+                      style={[
+                        styles.dropdownCountPill,
+                        {
+                          backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownCountTxt,
+                          { color: isDark ? '#000000' : '#FFFFFF' },
+                        ]}
+                      >
+                        {allCount}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.dropdownMenuItem}
+                    onPress={() => {
+                      setMenuVisible(false);
+                      setActiveTab('my_requests');
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <MessageCircle size={16} color={colors.text} />
+                    <Text
+                      style={[
+                        styles.dropdownMenuItemTxt,
+                        { color: colors.text },
+                      ]}
+                    >
+                      {t('prayer.myPrayers')}
+                    </Text>
+                    <View
+                      style={[
+                        styles.dropdownCountPill,
+                        {
+                          backgroundColor: isDark ? '#27272A' : '#E2E8F0',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownCountTxt,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {myCount}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                </>
+              );
+            })()}
+          </View>
+        </Pressable>
+      </Modal>
 
       {/* Success Modal */}
       <Modal visible={showSuccess} transparent animationType="fade">
@@ -833,8 +1386,12 @@ export default function PrayerWallScreen({ navigation, route }: any) {
             <View style={styles.successIconBox}><CheckCircle size={40} color="#fff" /></View>
             <Text style={[styles.successTitle, { color: colors.text }]}>{t('prayer.requestSubmitted')}</Text>
             <Text style={[styles.successSub, { color: colors.textSecondary }]}>{t('prayer.requestSubmittedSub')}</Text>
-            <TouchableOpacity style={[styles.doneBtn, { backgroundColor: colors.accent }]} onPress={() => setShowSuccess(false)}>
-              <Text style={styles.doneBtnTxt}>{t('prayer.amen')}</Text>
+            <TouchableOpacity
+              style={[styles.doneBtn, { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' }]}
+              onPress={() => setShowSuccess(false)}
+              activeOpacity={0.85}
+            >
+              <Text style={[styles.doneBtnTxt, { color: isDark ? '#000000' : '#FFFFFF' }]}>{t('prayer.amen')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -868,9 +1425,147 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     textAlign: 'center',
   },
-  headerRightSpacer: {
+  headerMenuBtn: {
     width: 44,
     height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  threeDotCountBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+  },
+  threeDotCountTxt: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
+  },
+  dropdownMenuCard: {
+    position: 'absolute',
+    right: 16,
+    minWidth: 210,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  dropdownMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  dropdownMenuItemTxt: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  dropdownCountPill: {
+    minWidth: 24,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropdownCountTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  activeViewBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 8,
+    gap: 10,
+  },
+  activeCirclePillBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 7,
+    paddingLeft: 14,
+    paddingRight: 8,
+    borderRadius: 999,
+  },
+  activeCirclePillTxt: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  switchBackPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  switchBackPillTxt: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  shareHeadingWrap: {
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 14,
+  },
+  shareHeadingTitle: {
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    fontSize: 27,
+    lineHeight: 34,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  shareHeadingSub: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  cursiveHeadingWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 12,
+  },
+  cursiveSubmitHeading: {
+    fontFamily: 'DancingScript_700Bold',
+    fontStyle: 'normal',
+    fontWeight: 'normal',
+    fontSize: 25,
+    lineHeight: 33,
+    textAlign: 'center',
+  },
+  cursiveFlourishRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+    width: 140,
+  },
+  cursiveFlourishLine: {
+    flex: 1,
+    height: 1,
   },
   headerCardWrapper: {
     paddingHorizontal: 16,
@@ -957,32 +1652,85 @@ const styles = StyleSheet.create({
   themeToggleText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   listContainer: { paddingBottom: 150 },
 
-  // Compose Card
+  // Compose Card (Top line full, Left & Right half-visible fading down, Bottom hidden)
   composeCard: {
+    position: 'relative',
     marginHorizontal: 16,
-    marginVertical: 14,
-    backgroundColor: '#fff',
-    borderRadius: 24,
-    overflow: 'hidden',
-    elevation: 8,
-    shadowColor: '#1a2d5a',
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    borderWidth: 1,
-    borderColor: '#e2e8f0'
+    marginTop: 4,
+    marginBottom: 16,
+    borderRadius: 0,
+    borderTopWidth: 1,
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+    borderBottomWidth: 0,
+  },
+  composeSideBorderLeft: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 1,
+  },
+  composeSideBorderRight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: 1,
   },
   composeHeader: {
     backgroundColor: 'transparent',
-    paddingVertical: 14,
-    paddingHorizontal: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    gap: 6,
+  },
+  dropdownFieldLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  categoryDropdownTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
   },
-  composeHeaderText: { fontSize: 13, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
+  categoryDropdownValue: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  categoryDropdownMenu: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  categoryDropdownOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  categoryDropdownOptionTxt: {
+    flex: 1,
+    fontSize: 13.5,
+  },
+  composeHeaderText: { fontSize: 12.5, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
   composeBody: { padding: 16 },
-  inputLabel: { fontSize: 12, fontWeight: '800', color: '#1e293b', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 },
+  inputLabel: { fontSize: 11.5, fontWeight: '800', color: '#1e293b', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 },
 
+  topCatScroll: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    gap: 8,
+  },
   catList: { gap: 10, paddingBottom: 12 },
   catBtn: {
     flexDirection: 'row',
@@ -990,10 +1738,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#FAF7F2',
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 25,
-    borderWidth: 1.5,
+    borderRadius: 999,
+    borderWidth: 1,
     borderColor: '#f1f5f9',
-    gap: 6
+    gap: 6,
   },
   catBtnActive: { backgroundColor: '#1a2d5a', borderColor: '#1a2d5a' },
   catIcon: { fontSize: 15 },
@@ -1018,6 +1766,38 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
   },
 
+  postWallBtn: {
+    marginTop: 14,
+    paddingVertical: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  postWallBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  publicCheckboxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+  },
+  checkboxBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  publicCheckboxLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+  },
   composeFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1059,22 +1839,41 @@ const styles = StyleSheet.create({
 
   tabsContainer: {
     flexDirection: 'row',
-    marginHorizontal: 20,
+    marginHorizontal: 16,
+    marginTop: 16,
     marginBottom: 12,
-    borderRadius: 14,
+    borderRadius: 999,
     padding: 4,
   },
   tabBtn: {
     flex: 1,
+    flexDirection: 'row',
+    gap: 7,
     paddingVertical: 10,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 10,
+    borderRadius: 999,
   },
   tabBtnActive: {
-    elevation: 3,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   tabBtnText: { fontSize: 13.5, fontWeight: '700' },
+  tabCircleBadge: {
+    minWidth: 21,
+    height: 21,
+    borderRadius: 10.5,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabCircleBadgeTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
   tabBtnTextActive: { color: '#fff', fontWeight: '800' },
 
   quickReplyBtn: {
@@ -1104,6 +1903,117 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   submitBtnText: { color: '#fff', fontSize: 13, fontWeight: '800', textAlign: 'center' },
+
+  // Editorial Prayer Card (matches Prayer Wall reference)
+  allPrayersHeadingWrap: {
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 14,
+  },
+  allPrayersTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  allPrayersCatScroll: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    gap: 8,
+  },
+  allPrayersCatPill: {
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  allPrayersCatPillTxt: {
+    fontSize: 13.5,
+  },
+  editorialCard: {
+    borderRadius: 20,
+    padding: 18,
+    marginHorizontal: 16,
+    marginBottom: 14,
+    borderTopWidth: 1.2,
+    borderRightWidth: 1.2,
+    borderBottomWidth: 1.2,
+    borderLeftWidth: 0,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  editorialCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  editorialAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  editorialAvatarText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  editorialHeaderInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  editorialName: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  editorialTime: {
+    fontSize: 12.5,
+    marginTop: 1,
+  },
+  editorialCategoryPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 999,
+    maxWidth: 150,
+    flexShrink: 0,
+  },
+  editorialCategoryText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  editorialPrayerText: {
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    fontSize: 16,
+    lineHeight: 24,
+    marginTop: 14,
+    marginBottom: 16,
+  },
+  editorialFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  editorialPrayingCount: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  editorialPrayBtn: {
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+    borderRadius: 999,
+    borderWidth: 1.2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorialPrayBtnTxt: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
 
   // Prayer Card
   prayerCard: {
@@ -1188,35 +2098,74 @@ const styles = StyleSheet.create({
   replyDate: { fontSize: 11, color: '#94a3b8', fontWeight: '500' },
   replyBody: { fontSize: 14, color: '#475569', lineHeight: 22 },
 
-  addReplyContainer: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    paddingTop: 5,
+  chatThreadWrap: {
+    marginTop: 10,
+    marginBottom: 4,
+    gap: 8,
+  },
+  chatBubble: {
+    maxWidth: '84%',
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 16,
+  },
+  chatBubbleLeft: {
+    alignSelf: 'flex-start',
+    borderTopLeftRadius: 4,
+  },
+  chatBubbleRight: {
+    alignSelf: 'flex-end',
+    borderTopRightRadius: 4,
+  },
+  chatBubbleMetaRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
-    alignItems: 'flex-end'
+    marginBottom: 4,
+  },
+  chatBubbleAuthor: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  chatBubbleDate: {
+    fontSize: 10.5,
+    fontWeight: '500',
+  },
+  chatBubbleBody: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+
+  addReplyContainer: {
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+    paddingTop: 6,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
   },
   replyInput: {
     flex: 1,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    paddingTop: 12,
-    paddingBottom: 12,
+    borderColor: '#cbd5e1',
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingTop: 11,
+    paddingBottom: 11,
     fontSize: 14,
     color: '#1e293b',
     minHeight: 44,
-    maxHeight: 100
+    maxHeight: 100,
   },
   replySubmitBtn: {
-    backgroundColor: '#1a2d5a',
-    paddingHorizontal: 15,
+    width: 44,
     height: 44,
-    borderRadius: 12,
+    borderRadius: 22,
     justifyContent: 'center',
-    alignItems: 'center'
+    alignItems: 'center',
+    flexShrink: 0,
   },
   replySubmitBtnDisabled: {
     backgroundColor: '#94a3b8'
@@ -1250,12 +2199,12 @@ const styles = StyleSheet.create({
   emptySub: { fontSize: 14, color: '#94a3b8', textAlign: 'center', marginTop: 6, lineHeight: 20 },
 
   // Success Modal
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(26, 45, 90, 0.9)', justifyContent: 'center', alignItems: 'center', padding: 25 },
-  successCard: { backgroundColor: '#fff', width: '100%', borderRadius: 32, padding: 35, alignItems: 'center', elevation: 25 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.52)', justifyContent: 'center', alignItems: 'center', padding: 25 },
+  successCard: { backgroundColor: '#fff', width: '100%', borderRadius: 28, padding: 32, alignItems: 'center', elevation: 16 },
   successIconBox: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#16a34a', justifyContent: 'center', alignItems: 'center', marginBottom: 25 },
   successTitle: { fontSize: 22, fontWeight: '900', color: '#1a2d5a', marginBottom: 12, textAlign: 'center' },
   successSub: { fontSize: 15, color: '#64748b', textAlign: 'center', lineHeight: 24, marginBottom: 30 },
-  doneBtn: { backgroundColor: '#c13b2d', paddingVertical: 16, paddingHorizontal: 40, borderRadius: 18, width: '100%', alignItems: 'center' },
+  doneBtn: { backgroundColor: '#0F172A', paddingVertical: 15, paddingHorizontal: 40, borderRadius: 999, width: '100%', alignItems: 'center' },
   doneBtnTxt: { color: '#fff', fontSize: 17, fontWeight: '800', letterSpacing: 1 },
 
   // Wall Section Header

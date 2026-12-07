@@ -34,7 +34,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import { QUIZ_CATEGORIES } from '../../constants/BibleQuizCategories';
+import { QUIZ_CATEGORIES, resolveQuizImageSource } from '../../constants/BibleQuizCategories';
 import {
   getLocalizedDailyQuizTitle,
   getLocalizedDailyQuizDescription,
@@ -48,12 +48,45 @@ import { useAuth } from '../../context/AuthContext';
 import { getQuizStrings } from '../../constants/BibleQuizTranslations';
 import { QuizService } from '../../services/QuizService';
 import { BibleQuiz, QuizAttempt } from '../../types/Quiz';
-import { isQuizScheduledLocked, formatQuizTime } from '../../utils/QuizScheduleUtils';
+import { isQuizScheduledLocked, formatQuizTime, sanitizeQuizDescription } from '../../utils/QuizScheduleUtils';
 import { formatDateDisplay } from '../../utils/DateUtils';
 import { CachedImageBackground } from '../../components/CachedImage';
 import { getInstantMemory, loadWithInstantCache, makeScopedCacheKey } from '../../utils/instantCache';
 import QuizLanguageModal from './QuizLanguageModal';
 import QuizAlertModal from './QuizAlertModal';
+
+const CHURCH_QUIZ_PALETTES = [
+  {
+    accentLight: '#7C5C48', // 1. Warm Bronze
+    accentDark: '#D4B59E',
+    tintLight: ['rgba(124, 92, 72, 0.11)', 'rgba(124, 92, 72, 0.04)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(212, 181, 158, 0.14)', 'rgba(212, 181, 158, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#4338CA', // 2. Royal Indigo
+    accentDark: '#A5B4FC',
+    tintLight: ['rgba(67, 56, 202, 0.11)', 'rgba(67, 56, 202, 0.04)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(165, 180, 252, 0.15)', 'rgba(165, 180, 252, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#BE123C', // 3. Crimson Rose
+    accentDark: '#FDA4AF',
+    tintLight: ['rgba(190, 18, 60, 0.10)', 'rgba(190, 18, 60, 0.03)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(253, 164, 175, 0.14)', 'rgba(253, 164, 175, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#D97706', // 4. Warm Amber Gold
+    accentDark: '#FDE68A',
+    tintLight: ['rgba(217, 119, 6, 0.11)', 'rgba(217, 119, 6, 0.04)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(253, 230, 138, 0.14)', 'rgba(253, 230, 138, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#0F766E', // 5. Deep Ocean Teal
+    accentDark: '#5EEAD4',
+    tintLight: ['rgba(15, 118, 110, 0.10)', 'rgba(15, 118, 110, 0.03)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(94, 234, 212, 0.14)', 'rgba(94, 234, 212, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+];
 
 export default function BibleQuizHomeScreen() {
   const {
@@ -507,7 +540,7 @@ export default function BibleQuizHomeScreen() {
         {/* ── 3. DAILY SCRIPTURE CHALLENGE CARD ── */}
         <View style={styles.dailyCardWrapper}>
           <LinearGradient
-            colors={isDark ? ['#1e1b4b', '#2e2570', '#1e1b4b'] : ['#261c6a', '#392a8e', '#4835a8']}
+            colors={isDark ? ['#0B2E2B', '#11423E', '#0F524C'] : ['#134E4A', '#0F766E', '#115E59']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.dailyCardGradient}
@@ -566,7 +599,7 @@ export default function BibleQuizHomeScreen() {
                   }}
                   activeOpacity={0.88}
                 >
-                  <Play size={17} color="#1C1917" fill="#1C1917" />
+                  <Play size={17} color="#0F766E" fill="#0F766E" />
                   <Text style={styles.dailyStartBtnTxt}>
                     {quizLanguage === 'te' ? 'ఈ రోజు క్విజ్ ప్రారంభించండి' : "Start Today's Quiz"}
                   </Text>
@@ -629,7 +662,7 @@ export default function BibleQuizHomeScreen() {
                 activeOpacity={0.88}
               >
                 <CachedImageBackground
-                  source={{ uri: cat.imageUrl }}
+                  source={resolveQuizImageSource(cat.imageUrl)}
                   style={styles.catGridImageBg}
                   imageStyle={styles.catGridImage}
                 >
@@ -677,91 +710,147 @@ export default function BibleQuizHomeScreen() {
           </View>
         </View>
 
-        {churchQuizzes.length === 0 ? (
-          <View
-            style={[
-              styles.emptyChurchCard,
-              {
-                backgroundColor: cardSurface,
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : adminBorderColor,
-              },
-            ]}
-          >
-            <BookOpen size={28} color={secondaryText} style={{ marginBottom: 8 }} />
-            <Text style={[styles.emptyChurchTitle, { color: primaryText }]}>
-              {ui.noQuizzesAvailable || 'No Church Quizzes Available'}
-            </Text>
-            <Text style={[styles.emptyChurchSub, { color: secondaryText }]}>
-              {ui.noQuizzesAvailableSub ||
-                'New quizzes prepared by your pastor or church admin will appear here.'}
-            </Text>
-          </View>
-        ) : (
-          churchQuizzes.map(quiz => {
+        {churchQuizzes.length === 0 ? (() => {
+          const emptyPalette = CHURCH_QUIZ_PALETTES[0];
+          const emptyAccent = isDark ? emptyPalette.accentDark : emptyPalette.accentLight;
+          const emptyGradient = isDark ? emptyPalette.tintDark : emptyPalette.tintLight;
+          return (
+            <LinearGradient
+              colors={emptyGradient}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={[
+                styles.emptyChurchCard,
+                {
+                  borderLeftColor: emptyAccent,
+                },
+              ]}
+            >
+              {/* Normal 1px Top Border Line Fading Right into Transparent */}
+              <LinearGradient
+                pointerEvents="none"
+                colors={[emptyAccent, `${emptyAccent}44`, 'rgba(255, 255, 255, 0)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.fadingBorderTop}
+              />
+              {/* Normal 1px Bottom Border Line Fading Right into Transparent */}
+              <LinearGradient
+                pointerEvents="none"
+                colors={[emptyAccent, `${emptyAccent}44`, 'rgba(255, 255, 255, 0)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.fadingBorderBottom}
+              />
+              <BookOpen size={28} color={secondaryText} style={{ marginBottom: 8 }} />
+              <Text style={[styles.emptyChurchTitle, { color: primaryText }]}>
+                {ui.noQuizzesAvailable || 'No Church Quizzes Available'}
+              </Text>
+              <Text style={[styles.emptyChurchSub, { color: secondaryText }]}>
+                {ui.noQuizzesAvailableSub ||
+                  'New quizzes prepared by your pastor or church admin will appear here.'}
+              </Text>
+            </LinearGradient>
+          );
+        })() : (
+          churchQuizzes.map((quiz, index) => {
             const isEasy = quiz.difficulty === 'easy';
             const isMedium = quiz.difficulty === 'medium';
             const diffColor = isEasy ? '#2563EB' : isMedium ? '#D97706' : '#059669';
             const attempt = userAttempts[quiz.id];
             const isScheduledLocked = isQuizScheduledLocked(quiz, now);
+            const palette = CHURCH_QUIZ_PALETTES[index % CHURCH_QUIZ_PALETTES.length];
+            const itemAccent = isDark ? palette.accentDark : palette.accentLight;
+            const itemGradient = isDark ? palette.tintDark : palette.tintLight;
+            const displayTitle = quiz.translations?.[quizLanguage]?.title || quiz.title;
+            const displayDesc = sanitizeQuizDescription(
+              quiz.translations?.[quizLanguage]?.description || quiz.description
+            );
 
             return (
               <TouchableOpacity
                 key={quiz.id}
-                style={[
-                  styles.churchQuizCard,
-                  {
-                    backgroundColor: cardSurface,
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : adminBorderColor,
-                  },
-                ]}
+                style={styles.churchQuizCardWrap}
                 onPress={() => handleSelectQuiz(quiz)}
                 activeOpacity={0.88}
               >
-                {/* Top Badge Row */}
+                <LinearGradient
+                  colors={itemGradient}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={[
+                    styles.churchQuizCard,
+                    {
+                      borderLeftColor: itemAccent,
+                    },
+                  ]}
+                >
+                  {/* Normal 1px Top Border Line Fading Right into Transparent */}
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={[itemAccent, `${itemAccent}44`, 'rgba(255, 255, 255, 0)']}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.fadingBorderTop}
+                  />
+                  {/* Normal 1px Bottom Border Line Fading Right into Transparent */}
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={[itemAccent, `${itemAccent}44`, 'rgba(255, 255, 255, 0)']}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.fadingBorderBottom}
+                  />
+                  {/* Top Metadata Row */}
                 <View style={styles.churchQuizTopRow}>
-                  <View style={[styles.diffPill, { backgroundColor: `${diffColor}18` }]}>
-                    <Text style={[styles.diffPillTxt, { color: diffColor }]}>
-                      {quiz.difficulty ? quiz.difficulty.toUpperCase() : 'MEDIUM'}
-                    </Text>
-                  </View>
+                  <Text style={[styles.diffText, { color: diffColor }]}>
+                    {quiz.difficulty ? quiz.difficulty.toUpperCase() : 'MEDIUM'}
+                  </Text>
 
                   {isScheduledLocked && (
-                    <View style={styles.scheduledPill}>
-                      <Clock size={11} color="#2563EB" />
-                      <Text style={styles.scheduledPillTxt}>
+                    <>
+                      <Text style={[styles.topMetaDot, { color: secondaryText }]}>•</Text>
+                      <Text style={styles.scheduledMetaTxt}>
                         {quiz.scheduledDate}
                         {quiz.scheduledTime
                           ? ` · ${formatQuizTime(quiz.scheduledTime, quiz.scheduledDate, now)}`
                           : ''}
                       </Text>
-                    </View>
+                    </>
                   )}
 
                   {attempt ? (
-                    <View style={styles.completedBadge}>
-                      <CheckCircle size={11} color="#10B981" />
-                      <Text style={styles.completedBadgeTxt}>
+                    <>
+                      <Text style={[styles.topMetaDot, { color: secondaryText }]}>•</Text>
+                      <Text
+                        style={[
+                          styles.completedMetaTxt,
+                          { color: isDark ? '#34D399' : '#059669' },
+                        ]}
+                      >
                         {attempt.percentage !== undefined
                           ? `${ui.completed} · ${attempt.percentage}%`
                           : ui.completed}
                       </Text>
-                    </View>
+                    </>
                   ) : quiz.timeLimitMinutes > 0 ? (
-                    <View style={styles.timeLimitChip}>
-                      <Clock size={11} color="#64748B" />
-                      <Text style={styles.timeLimitChipTxt}>{quiz.timeLimitMinutes}m</Text>
-                    </View>
+                    <>
+                      <Text style={[styles.topMetaDot, { color: secondaryText }]}>•</Text>
+                      <Text style={[styles.timeLimitMetaTxt, { color: secondaryText }]}>
+                        {quiz.timeLimitMinutes}m
+                      </Text>
+                    </>
                   ) : null}
                 </View>
 
                 {/* Title & Description */}
                 <Text style={[styles.churchQuizTitle, { color: primaryText }]} numberOfLines={2}>
-                  {quiz.translations?.[quizLanguage]?.title || quiz.title}
+                  {displayTitle}
                 </Text>
 
-                {Boolean(quiz.description && quiz.description !== quiz.title) && (
+                {Boolean(displayDesc && displayDesc !== displayTitle) && (
                   <Text style={[styles.churchQuizDesc, { color: secondaryText }]} numberOfLines={2}>
-                    {quiz.translations?.[quizLanguage]?.description || quiz.description}
+                    {displayDesc}
                   </Text>
                 )}
 
@@ -877,6 +966,7 @@ export default function BibleQuizHomeScreen() {
                     </Text>
                   </TouchableOpacity>
                 )}
+                </LinearGradient>
               </TouchableOpacity>
             );
           })
@@ -1356,19 +1446,19 @@ const styles = createAdminThemedStyles(
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
-      backgroundColor: '#F59E0B',
+      backgroundColor: '#FFFFFF',
       paddingVertical: 12,
       borderRadius: 14,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.18,
+      shadowOpacity: 0.14,
       shadowRadius: 4,
       elevation: 3,
     },
     dailyStartBtnTxt: {
       fontSize: 15,
       fontWeight: '800',
-      color: '#1C1917',
+      color: '#0F766E',
     },
     dailyCompletedBtn: {
       flexDirection: 'row',
@@ -1480,9 +1570,24 @@ const styles = createAdminThemedStyles(
     },
 
     // ── 5. Available Church Quizzes ──────────────────────────────────────────────
+    fadingBorderTop: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 1,
+    },
+    fadingBorderBottom: {
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: 1,
+    },
     emptyChurchCard: {
-      borderRadius: 16,
-      borderWidth: 1,
+      position: 'relative',
+      borderRadius: 0,
+      borderLeftWidth: 1,
       paddingVertical: 24,
       paddingHorizontal: 16,
       alignItems: 'center',
@@ -1499,16 +1604,14 @@ const styles = createAdminThemedStyles(
       textAlign: 'center',
       lineHeight: 18,
     },
-    churchQuizCard: {
-      borderRadius: 16,
-      borderWidth: 1,
-      padding: 14,
+    churchQuizCardWrap: {
       marginBottom: 12,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.05,
-      shadowRadius: 5,
-      elevation: 2,
+    },
+    churchQuizCard: {
+      position: 'relative',
+      borderRadius: 0,
+      borderLeftWidth: 1,
+      padding: 14,
     },
     churchQuizTopRow: {
       flexDirection: 'row',
@@ -1517,57 +1620,27 @@ const styles = createAdminThemedStyles(
       marginBottom: 8,
       flexWrap: 'wrap',
     },
-    diffPill: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 6,
-    },
-    diffPillTxt: {
-      fontSize: 10.5,
-      fontWeight: '800',
-      letterSpacing: 0.3,
-    },
-    scheduledPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: 'rgba(37, 99, 235, 0.1)',
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: 6,
-    },
-    scheduledPillTxt: {
+    diffText: {
       fontSize: 11,
       fontWeight: '700',
+      letterSpacing: 0.4,
+    },
+    topMetaDot: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    scheduledMetaTxt: {
+      fontSize: 11.5,
+      fontWeight: '600',
       color: '#2563EB',
     },
-    completedBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: 'rgba(16, 185, 129, 0.1)',
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: 6,
-    },
-    completedBadgeTxt: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: '#10B981',
-    },
-    timeLimitChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-      backgroundColor: 'rgba(100, 116, 139, 0.1)',
-      paddingHorizontal: 6,
-      paddingVertical: 3,
-      borderRadius: 6,
-    },
-    timeLimitChipTxt: {
-      fontSize: 11,
+    completedMetaTxt: {
+      fontSize: 11.5,
       fontWeight: '600',
-      color: '#64748B',
+    },
+    timeLimitMetaTxt: {
+      fontSize: 11.5,
+      fontWeight: '500',
     },
     churchQuizTitle: {
       fontSize: 16,

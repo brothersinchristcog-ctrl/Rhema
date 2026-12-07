@@ -154,10 +154,6 @@ export default function AdminCareCellsHub() {
   };
 
   const activeCellsCount = cells.filter((c) => c.status === 'Active').length;
-  const headerTopPadding =
-    Platform.OS === 'android'
-      ? Math.max(insets.top, StatusBar.currentHeight || 28) + 6
-      : insets.top + 6;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
@@ -168,7 +164,7 @@ export default function AdminCareCellsHub() {
         style={[
           styles.heroHeader,
           {
-            paddingTop: headerTopPadding,
+            paddingTop: 10,
             backgroundColor: isDark ? '#000000' : '#FFFFFF',
             borderBottomWidth: 1,
             borderBottomColor: isDark ? '#27272A' : '#E2E8F0',
@@ -248,8 +244,9 @@ export default function AdminCareCellsHub() {
                 style={[
                   styles.tabPill,
                   {
-                    backgroundColor: isActive ? primaryBtnBg : inactivePillBg,
+                    backgroundColor: 'transparent',
                     borderColor: isActive ? primaryBtnBg : inactivePillBorder,
+                    borderWidth: isActive ? 1.6 : 1,
                   },
                 ]}
                 onPress={() => setActiveSubTab(tab.key)}
@@ -257,13 +254,13 @@ export default function AdminCareCellsHub() {
               >
                 <Icon
                   size={14}
-                  color={isActive ? primaryBtnText : secondaryText}
+                  color={isActive ? primaryText : secondaryText}
                   strokeWidth={isActive ? 2.5 : 2}
                 />
                 <Text
                   style={[
                     styles.tabPillTxt,
-                    { color: isActive ? primaryBtnText : secondaryText },
+                    { color: isActive ? primaryText : secondaryText },
                     isActive && styles.tabPillTxtActive,
                   ]}
                 >

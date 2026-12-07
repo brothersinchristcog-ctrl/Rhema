@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,10 @@ import {
   Modal,
   ScrollView,
   Platform,
+  Pressable,
+  useWindowDimensions,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Search,
   UserPlus,
@@ -26,6 +29,7 @@ import {
   User,
   Download,
   MapPin,
+  MoreVertical,
 } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -86,7 +90,27 @@ export default function CareCellMembersTab({
   const [addMembersModalVisible, setAddMembersModalVisible] = useState(false);
   const [transferModalVisible, setTransferModalVisible] = useState(false);
   const [membershipToTransfer, setMembershipToTransfer] = useState<CareCellMembership | null>(null);
+  const { width: windowWidth } = useWindowDimensions();
   const [mapModalVisible, setMapModalVisible] = useState(false);
+  const [actionsMenuVisible, setActionsMenuVisible] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<{ top: number; right: number }>({ top: 210, right: 16 });
+  const menuBtnRef = useRef<View>(null);
+
+  const handleOpenActionsMenu = () => {
+    if (menuBtnRef.current && typeof menuBtnRef.current.measureInWindow === 'function') {
+      menuBtnRef.current.measureInWindow((x, y, width, height) => {
+        if (typeof y === 'number' && !Number.isNaN(y) && y > 0) {
+          setMenuAnchor({
+            top: y + height + 7,
+            right: Math.max(12, windowWidth - (x + width)),
+          });
+        }
+        setActionsMenuVisible(true);
+      });
+    } else {
+      setActionsMenuVisible(true);
+    }
+  };
 
   const loadMemberships = useCallback(
     async (forceRefresh = false) => {
@@ -332,15 +356,11 @@ export default function CareCellMembersTab({
                 key={c.id}
                 style={[
                   styles.cellChip,
-                  isSelected
-                    ? {
-                        backgroundColor: primaryBtnBg,
-                        borderColor: primaryBtnBg,
-                      }
-                    : {
-                        backgroundColor: secondaryBtnBg,
-                        borderColor: secondaryBtnBorder,
-                      },
+                  {
+                    backgroundColor: 'transparent',
+                    borderColor: isSelected ? primaryBtnBg : secondaryBtnBorder,
+                    borderWidth: isSelected ? 1.6 : 1,
+                  },
                 ]}
                 onPress={() => onSelectCellId(c.id)}
                 activeOpacity={0.75}
@@ -349,7 +369,7 @@ export default function CareCellMembersTab({
                   style={[
                     styles.cellChipTxt,
                     {
-                      color: isSelected ? primaryBtnText : secondaryBtnText,
+                      color: isSelected ? primaryText : secondaryText,
                       fontWeight: isSelected ? '800' : '600',
                     },
                   ]}
@@ -364,50 +384,83 @@ export default function CareCellMembersTab({
 
       {/* Cell Roster Header Banner */}
       {activeCell && (
-        <View style={[styles.rosterBanner, { backgroundColor: cardSurface, borderColor }]}>
-          <View style={{ flex: 1, marginRight: 8 }}>
-            <Text style={[styles.rosterBannerTitle, { color: primaryText }]} numberOfLines={1}>
-              {formatCareCellDisplayName(activeCell.name, activeCell.cellCode)}
-            </Text>
-            <Text style={[styles.rosterBannerSub, { color: secondaryText }]} numberOfLines={1}>
-              Leader: <Text style={{ fontWeight: '700', color: primaryText }}>{activeCell.leaderName}</Text> · {memberships.length} of {activeCell.maximumMembers} members
-            </Text>
-          </View>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <TouchableOpacity
-              style={[styles.mapBtn, { backgroundColor: secondaryBtnBg, borderColor: secondaryBtnBorder }]}
-              onPress={() => setMapModalVisible(true)}
-              activeOpacity={0.85}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <MapPin size={14} color={secondaryBtnText} style={{ marginRight: 4 }} />
-              <Text style={[styles.mapBtnTxt, { color: secondaryBtnText }]}>Map</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.exportBtn, { backgroundColor: secondaryBtnBg, borderColor: secondaryBtnBorder }]}
-              onPress={handleExportCSV}
-              activeOpacity={0.85}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Download size={15} color={secondaryBtnText} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.addMembersBtn,
-                {
-                  backgroundColor: primaryBtnBg,
-                  borderColor: primaryBtnBg,
-                  borderWidth: 1,
-                },
+        <View style={styles.rosterBannerWrap}>
+          <LinearGradient
+            colors={
+              isDark
+                ? ['rgba(212, 181, 158, 0.14)', 'rgba(212, 181, 158, 0.04)', 'rgba(24, 24, 30, 0)']
+                : ['rgba(124, 92, 72, 0.10)', 'rgba(124, 92, 72, 0.03)', 'rgba(255, 255, 255, 0)']
+            }
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={[
+              styles.rosterBanner,
+              {
+                borderLeftColor: isDark ? '#D4B59E' : '#7C5C48',
+              },
+            ]}
+          >
+            {/* Subtle 1px Top & Bottom Fading Borders */}
+            <LinearGradient
+              pointerEvents="none"
+              colors={[
+                isDark ? '#D4B59E' : '#7C5C48',
+                isDark ? 'rgba(212, 181, 158, 0.28)' : 'rgba(124, 92, 72, 0.28)',
+                'rgba(255, 255, 255, 0)',
               ]}
-              onPress={() => setAddMembersModalVisible(true)}
-              activeOpacity={0.85}
-            >
-              <UserPlus size={15} color={primaryBtnText} style={{ marginRight: 5 }} />
-              <Text style={[styles.addMembersBtnTxt, { color: primaryBtnText }]}>Add</Text>
-            </TouchableOpacity>
-          </View>
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.rosterFadingTop}
+            />
+            <LinearGradient
+              pointerEvents="none"
+              colors={[
+                isDark ? '#D4B59E' : '#7C5C48',
+                isDark ? 'rgba(212, 181, 158, 0.28)' : 'rgba(124, 92, 72, 0.28)',
+                'rgba(255, 255, 255, 0)',
+              ]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.rosterFadingBottom}
+            />
+
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text style={[styles.rosterBannerTitle, { color: primaryText }]} numberOfLines={2}>
+                {formatCareCellDisplayName(activeCell.name, activeCell.cellCode)}
+              </Text>
+              <View style={styles.rosterMetaRow}>
+                <User size={13} color={isDark ? '#D4B59E' : '#7C5C48'} />
+                <Text style={[styles.rosterBannerLeader, { color: secondaryText }]} numberOfLines={1}>
+                  Leader:{' '}
+                  <Text style={{ fontWeight: '700', color: primaryText }}>
+                    {activeCell.leaderName || 'Unassigned'}
+                  </Text>
+                </Text>
+              </View>
+              <View style={styles.rosterMetaRow}>
+                <Users size={13} color={secondaryText} />
+                <Text style={[styles.rosterBannerSub, { color: secondaryText }]}>
+                  {memberships.length} of {activeCell.maximumMembers} members
+                </Text>
+              </View>
+            </View>
+
+            <View ref={menuBtnRef} collapsable={false}>
+              <TouchableOpacity
+                style={[
+                  styles.rosterMenuBtn,
+                  {
+                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.05)',
+                  },
+                ]}
+                onPress={handleOpenActionsMenu}
+                activeOpacity={0.75}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <MoreVertical size={19} color={primaryText} strokeWidth={2.2} />
+              </TouchableOpacity>
+            </View>
+          </LinearGradient>
         </View>
       )}
 
@@ -501,6 +554,106 @@ export default function CareCellMembersTab({
       </Modal>
       )}
 
+      {/* ── Roster Actions Three-Dot Dropdown Menu (anchored close to 3-dot icon with pointer curve) ── */}
+      {actionsMenuVisible && (
+        <Modal
+          visible={actionsMenuVisible}
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={() => setActionsMenuVisible(false)}
+        >
+          <Pressable
+            style={styles.actionsMenuBackdrop}
+            onPress={() => setActionsMenuVisible(false)}
+          >
+            <View
+              style={[
+                styles.actionsMenuAnchor,
+                {
+                  top: menuAnchor.top,
+                  right: menuAnchor.right,
+                },
+              ]}
+            >
+              {/* Upward n-curve pointer notch pointing directly to the 3-dot icon */}
+              <View
+                style={[
+                  styles.actionsMenuCaret,
+                  {
+                    backgroundColor: cardSurface,
+                    borderColor: isDark ? '#3F3F46' : '#CBD5E1',
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.actionsMenuCard,
+                  {
+                    backgroundColor: cardSurface,
+                    borderColor: isDark ? '#3F3F46' : '#CBD5E1',
+                  },
+                ]}
+              >
+                <TouchableOpacity
+                  style={[
+                    styles.actionsMenuItem,
+                    {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: borderColor,
+                    },
+                  ]}
+                  onPress={() => {
+                    setActionsMenuVisible(false);
+                    setAddMembersModalVisible(true);
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <UserPlus size={17} color={primaryText} />
+                  <Text style={[styles.actionsMenuItemTxt, { color: primaryText }]}>
+                    Add Members
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.actionsMenuItem,
+                    {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: borderColor,
+                    },
+                  ]}
+                  onPress={() => {
+                    setActionsMenuVisible(false);
+                    setMapModalVisible(true);
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <MapPin size={17} color={primaryText} />
+                  <Text style={[styles.actionsMenuItemTxt, { color: primaryText }]}>
+                    View on Map
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.actionsMenuItem}
+                  onPress={() => {
+                    setActionsMenuVisible(false);
+                    handleExportCSV();
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <Download size={17} color={primaryText} />
+                  <Text style={[styles.actionsMenuItemTxt, { color: primaryText }]}>
+                    Download CSV
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Pressable>
+        </Modal>
+      )}
+
       {/* ── Care Cell Google Maps Modal (lazy mounted only when visible) ── */}
       {mapModalVisible && activeCell && (
         <CareCellMapModal
@@ -558,28 +711,51 @@ const styles = createAdminThemedStyles({
     fontWeight: '700',
     letterSpacing: 0.2,
   },
+  rosterBannerWrap: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+  },
   rosterBanner: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginHorizontal: 16,
-    marginBottom: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
+    borderRadius: 0,
+    borderLeftWidth: 1.5,
+    paddingHorizontal: 15,
+    paddingVertical: 14,
+  },
+  rosterFadingTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 1,
+  },
+  rosterFadingBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 1,
   },
   rosterBannerTitle: {
-    fontSize: 15,
+    fontSize: 16.5,
     fontWeight: '800',
     color: '#0F172A',
+    lineHeight: 22,
+    marginBottom: 5,
+  },
+  rosterMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  rosterBannerLeader: {
+    fontSize: 13,
+    color: '#475569',
+    flex: 1,
   },
   rosterBannerCodePill: {
     paddingHorizontal: 7,
@@ -593,9 +769,58 @@ const styles = createAdminThemedStyles({
     letterSpacing: 0.3,
   },
   rosterBannerSub: {
-    fontSize: 12,
+    fontSize: 12.5,
     color: '#64748B',
-    marginTop: 2,
+  },
+  rosterMenuBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  actionsMenuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.14)',
+  },
+  actionsMenuAnchor: {
+    position: 'absolute',
+    width: 210,
+  },
+  actionsMenuCaret: {
+    position: 'absolute',
+    top: -6,
+    right: 13,
+    width: 12,
+    height: 12,
+    borderTopLeftRadius: 3,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    transform: [{ rotate: '45deg' }],
+    zIndex: 2,
+  },
+  actionsMenuCard: {
+    width: 210,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  actionsMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
+  },
+  actionsMenuItemTxt: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   exportBtn: {
     width: 36,

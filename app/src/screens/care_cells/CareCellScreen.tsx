@@ -18,6 +18,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
   Users,
@@ -433,23 +434,25 @@ export default function CareCellScreen({ navigation, route }: any) {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={screenBg} />
 
-      {/* Screen Header */}
+      {/* Screen Header: Plain Back Icon Left + Centered Title & Subtitle */}
       <View style={styles.header}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
-          style={[styles.circularBackBtn, { backgroundColor: cardSurface, borderColor }]}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={styles.plainBackBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           activeOpacity={0.7}
         >
-          <ArrowLeft size={20} color={primaryText} strokeWidth={2.2} />
+          <ArrowLeft size={22} color={primaryText} strokeWidth={2.2} />
         </TouchableOpacity>
 
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>My Care Cell</Text>
-          <Text style={styles.headerSubtitle}>
+          <Text style={styles.headerTitle} numberOfLines={1}>My Care Cell</Text>
+          <Text style={styles.headerSubtitle} numberOfLines={1}>
             {careCell ? `${careCell.cellCode} · Fellowship Group` : 'Fellowship Ministry'}
           </Text>
         </View>
+
+        <View style={{ width: 40 }} />
       </View>
 
       {loading ? (
@@ -494,41 +497,113 @@ export default function CareCellScreen({ navigation, route }: any) {
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[primaryBtnBg]} />}
         >
-          {/* Care Cell Hero Card */}
-          <View style={[styles.heroCard, isDark && { backgroundColor: '#18181B', borderWidth: 1, borderColor: '#27272A' }]}>
-            <View style={styles.heroTopRow}>
-              <View style={styles.heroCodeBadge}>
-                <Text style={styles.heroCodeBadgeTxt}>{careCell.cellCode}</Text>
-              </View>
-              {isLeader && (
-                <View style={styles.leaderPill}>
-                  <ShieldCheck size={12} color="#059669" style={{ marginRight: 4 }} />
-                  <Text style={styles.leaderPillTxt}>Leader Workspace</Text>
-                </View>
-              )}
+          {/* Care Cell Card — Clean Light/Dark Surface (No Navy Color), Flower Pot Bottom-Right, Zero Badges */}
+          <View
+            style={[
+              styles.heroCard,
+              {
+                backgroundColor: cardSurface,
+                borderWidth: 1,
+                borderColor: isDark ? '#27272A' : '#E2E8F0',
+              },
+            ]}
+          >
+            {/* Golden Feather Palm Lamp at Right Bottom Side */}
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                right: 2,
+                bottom: 0,
+              }}
+            >
+              <Image
+                source={require('../../../assets/care_cell_palm_lamp.png')}
+                style={{
+                  width: 128,
+                  height: 204,
+                }}
+                resizeMode="contain"
+              />
             </View>
 
-            <Text style={styles.heroName}>{careCell.name}</Text>
+            {/* Top Eyebrow: Plain Cell Code (No Badge) */}
+            <View style={styles.heroTopRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: isDark ? '#F59E0B' : '#D97742' }} />
+                <Text style={[styles.heroCodeText, { color: isDark ? '#FBBF24' : '#B45309' }]}>
+                  {careCell.cellCode}
+                </Text>
+              </View>
+            </View>
+
+            {/* Care Cell Name (Full Single Line, Never Truncated) & Description */}
+            <Text
+              style={[styles.heroName, { color: primaryText, fontSize: 18.5, lineHeight: 24, paddingRight: 86 }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
+            >
+              {careCell.name}
+            </Text>
             {careCell.description ? (
-              <Text style={styles.heroDesc}>{careCell.description}</Text>
+              <Text style={[styles.heroDesc, { color: secondaryText, paddingRight: 116 }]}>
+                {careCell.description}
+              </Text>
             ) : null}
 
-            {/* Quick Meta Row */}
-            <View style={styles.heroMetaRow}>
-              <View style={styles.heroMetaItem}>
-                <Calendar size={14} color="#CBD5E1" style={{ marginRight: 5 }} />
-                <Text style={styles.heroMetaTxt}>Every {careCell.meetingDay}</Text>
-              </View>
-              <View style={styles.heroMetaItem}>
-                <Clock size={14} color="#CBD5E1" style={{ marginRight: 5 }} />
-                <Text style={styles.heroMetaTxt}>{careCell.meetingTime ? formatTime12h(careCell.meetingTime) : '7:00 PM'}{careCell.meetingEndTime ? ` – ${formatTime12h(careCell.meetingEndTime)}` : ''}</Text>
-              </View>
-              {careCell.location ? (
-                <View style={[styles.heroMetaItem, { flex: 1 }]}>
-                  <MapPin size={14} color="#CBD5E1" style={{ marginRight: 5 }} />
-                  <Text style={styles.heroMetaTxt} numberOfLines={1}>{careCell.location}</Text>
+            {/* Clean Hairline Divider */}
+            <View
+              style={{
+                height: 1,
+                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                marginTop: 14,
+                marginBottom: 12,
+                marginRight: 112,
+              }}
+            />
+
+            {/* Structured Schedule, Location & Leader Workspace (Beside Location) */}
+            <View style={{ gap: 8, paddingRight: 116 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                <View style={styles.heroMetaItem}>
+                  <Calendar size={13.5} color={isDark ? '#FBBF24' : '#B45309'} style={{ marginRight: 6 }} />
+                  <Text style={[styles.heroMetaTxt, { color: primaryText }]}>Every {careCell.meetingDay}</Text>
                 </View>
-              ) : null}
+                <View style={styles.heroMetaItem}>
+                  <Clock size={13.5} color={secondaryText} style={{ marginRight: 6 }} />
+                  <Text style={[styles.heroMetaTxt, { color: secondaryText }]}>
+                    {careCell.meetingTime ? formatTime12h(careCell.meetingTime) : '7:00 PM'}
+                    {careCell.meetingEndTime ? ` – ${formatTime12h(careCell.meetingEndTime)}` : ''}
+                  </Text>
+                </View>
+              </View>
+
+              {(careCell.location || isLeader) && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  {careCell.location ? (
+                    <View style={styles.heroMetaItem}>
+                      <MapPin size={13.5} color={isDark ? '#D97742' : '#C2410C'} style={{ marginRight: 5 }} />
+                      <Text style={[styles.heroMetaTxt, { color: primaryText }]}>
+                        {careCell.location}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {careCell.location && isLeader ? (
+                    <Text style={{ fontSize: 12, color: secondaryText }}>•</Text>
+                  ) : null}
+
+                  {isLeader && (
+                    <View style={styles.heroMetaItem}>
+                      <ShieldCheck size={13.5} color={isDark ? '#34D399' : '#059669'} strokeWidth={2.2} style={{ marginRight: 5 }} />
+                      <Text style={[styles.heroLeaderText, { color: isDark ? '#34D399' : '#059669' }]}>
+                        Leader Workspace
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
             </View>
           </View>
 
@@ -893,38 +968,173 @@ export default function CareCellScreen({ navigation, route }: any) {
                         )}
 
                         {isAccepted && (
-                          <View style={[styles.responseConfirmedBoxAccepted, isDark && { backgroundColor: 'rgba(5, 150, 105, 0.15)', borderColor: 'rgba(16, 185, 129, 0.4)' }]}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                              <CheckCircle2 size={16} color="#10B981" style={{ marginRight: 6 }} />
-                              <Text style={[styles.responseConfirmedTitleAccepted, isDark && { color: '#34D399' }]}>
+                          <LinearGradient
+                            colors={
+                              isDark
+                                ? ['rgba(255, 255, 255, 0.09)', 'rgba(255, 255, 255, 0.03)', 'rgba(24, 24, 27, 0)']
+                                : ['rgba(51, 65, 85, 0.08)', 'rgba(51, 65, 85, 0.03)', 'rgba(255, 255, 255, 0)']
+                            }
+                            start={{ x: 0, y: 0.5 }}
+                            end={{ x: 1, y: 0.5 }}
+                            style={{
+                              marginTop: 8,
+                              paddingVertical: 12,
+                              paddingLeft: 12,
+                              paddingRight: 8,
+                              borderLeftWidth: 1,
+                              borderLeftColor: isDark ? '#94A3B8' : '#334155',
+                              borderRadius: 0,
+                              position: 'relative',
+                            }}
+                          >
+                            <LinearGradient
+                              pointerEvents="none"
+                              colors={[
+                                isDark ? '#94A3B8' : '#334155',
+                                isDark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(51, 65, 85, 0.25)',
+                                isDark ? 'rgba(24, 24, 27, 0)' : 'rgba(255, 255, 255, 0)',
+                              ]}
+                              start={{ x: 0, y: 0.5 }}
+                              end={{ x: 1, y: 0.5 }}
+                              style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 1 }}
+                            />
+                            <LinearGradient
+                              pointerEvents="none"
+                              colors={[
+                                isDark ? '#94A3B8' : '#334155',
+                                isDark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(51, 65, 85, 0.25)',
+                                isDark ? 'rgba(24, 24, 27, 0)' : 'rgba(255, 255, 255, 0)',
+                              ]}
+                              start={{ x: 0, y: 0.5 }}
+                              end={{ x: 1, y: 0.5 }}
+                              style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 }}
+                            />
+
+                            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 5 }}>
+                              <CheckCircle2 size={16} color={isDark ? '#E2E8F0' : '#1E293B'} style={{ marginRight: 6 }} />
+                              <Text style={[styles.responseConfirmedTitleAccepted, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>
                                 You accepted this visit (Available)
                               </Text>
                             </View>
+
                             {v.myResponse?.preferredTime ? (
-                              <View style={[styles.myPreferredTimeBadge, isDark && { backgroundColor: '#27272A', borderColor: '#3F3F46' }]}>
-                                <Clock size={12} color={isDark ? '#E4E4E7' : '#1A2D5A'} style={{ marginRight: 5 }} />
-                                <Text style={[styles.myPreferredTimeLabel, isDark && { color: '#A1A1AA' }]}>Preferred Visit Time:</Text>
-                                <Text style={[styles.myPreferredTimeVal, isDark && { color: '#FFFFFF' }]}>{formatTime12h(v.myResponse.preferredTime)}</Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 5 }}>
+                                <Clock size={12.5} color={isDark ? '#CBD5E1' : '#334155'} style={{ marginRight: 6 }} />
+                                <Text style={[styles.myPreferredTimeLabel, { color: isDark ? '#A1A1AA' : '#475569' }]}>
+                                  Preferred Visit Time:{' '}
+                                </Text>
+                                <Text style={[styles.myPreferredTimeVal, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
+                                  {formatTime12h(v.myResponse.preferredTime)}
+                                </Text>
                               </View>
                             ) : null}
-                            <Text style={[styles.responseConfirmedSub, isDark && { color: '#A1A1AA' }]}>
+
+                            <Text style={[styles.responseConfirmedSub, { color: isDark ? '#A1A1AA' : '#475569' }]}>
                               Your Pastor and Cell Leader have been notified that you will be available.
                             </Text>
-                            <View style={{ flexDirection: 'row', gap: 14, marginTop: 6, flexWrap: 'wrap' }}>
+
+                            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+                              {/* Change Preferred Time — Left Bordered, Right Fading into White/Dark */}
                               <TouchableOpacity
                                 onPress={() => openVisitResponseModal(v, 'Accepted')}
-                                style={styles.changeResponseBtn}
+                                activeOpacity={0.8}
                               >
-                                <Text style={[styles.changeResponseBtnTxtPreferred, isDark && { color: '#93C5FD' }]}>Change Preferred Time</Text>
+                                <LinearGradient
+                                  colors={
+                                    isDark
+                                      ? ['rgba(96, 165, 250, 0.20)', 'rgba(96, 165, 250, 0.07)', 'rgba(24, 24, 27, 0)']
+                                      : ['rgba(37, 99, 235, 0.12)', 'rgba(37, 99, 235, 0.04)', 'rgba(255, 255, 255, 0)']
+                                  }
+                                  start={{ x: 0, y: 0.5 }}
+                                  end={{ x: 1, y: 0.5 }}
+                                  style={{
+                                    borderLeftWidth: 1,
+                                    borderLeftColor: isDark ? '#60A5FA' : '#2563EB',
+                                    paddingVertical: 7,
+                                    paddingLeft: 10,
+                                    paddingRight: 14,
+                                    position: 'relative',
+                                  }}
+                                >
+                                  <LinearGradient
+                                    pointerEvents="none"
+                                    colors={[
+                                      isDark ? '#60A5FA' : '#2563EB',
+                                      isDark ? 'rgba(96, 165, 250, 0.30)' : 'rgba(37, 99, 235, 0.30)',
+                                      isDark ? 'rgba(24, 24, 27, 0)' : 'rgba(255, 255, 255, 0)',
+                                    ]}
+                                    start={{ x: 0, y: 0.5 }}
+                                    end={{ x: 1, y: 0.5 }}
+                                    style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 1 }}
+                                  />
+                                  <LinearGradient
+                                    pointerEvents="none"
+                                    colors={[
+                                      isDark ? '#60A5FA' : '#2563EB',
+                                      isDark ? 'rgba(96, 165, 250, 0.30)' : 'rgba(37, 99, 235, 0.30)',
+                                      isDark ? 'rgba(24, 24, 27, 0)' : 'rgba(255, 255, 255, 0)',
+                                    ]}
+                                    start={{ x: 0, y: 0.5 }}
+                                    end={{ x: 1, y: 0.5 }}
+                                    style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 }}
+                                  />
+                                  <Text style={[styles.changeResponseBtnTxtPreferred, { color: isDark ? '#93C5FD' : '#1D4ED8', textDecorationLine: 'none' }]}>
+                                    Change Preferred Time
+                                  </Text>
+                                </LinearGradient>
                               </TouchableOpacity>
+
+                              {/* Mark Unavailable (Decline) — Left Bordered, Right Fading into White/Dark */}
                               <TouchableOpacity
                                 onPress={() => openVisitResponseModal(v, 'Declined')}
-                                style={styles.changeResponseBtn}
+                                activeOpacity={0.8}
                               >
-                                <Text style={[styles.changeResponseBtnTxt, isDark && { color: '#F87171' }]}>Mark Unavailable (Decline)</Text>
+                                <LinearGradient
+                                  colors={
+                                    isDark
+                                      ? ['rgba(248, 113, 113, 0.20)', 'rgba(248, 113, 113, 0.07)', 'rgba(24, 24, 27, 0)']
+                                      : ['rgba(220, 38, 38, 0.12)', 'rgba(220, 38, 38, 0.04)', 'rgba(255, 255, 255, 0)']
+                                  }
+                                  start={{ x: 0, y: 0.5 }}
+                                  end={{ x: 1, y: 0.5 }}
+                                  style={{
+                                    borderLeftWidth: 1,
+                                    borderLeftColor: isDark ? '#F87171' : '#DC2626',
+                                    paddingVertical: 7,
+                                    paddingLeft: 10,
+                                    paddingRight: 14,
+                                    position: 'relative',
+                                  }}
+                                >
+                                  <LinearGradient
+                                    pointerEvents="none"
+                                    colors={[
+                                      isDark ? '#F87171' : '#DC2626',
+                                      isDark ? 'rgba(248, 113, 113, 0.30)' : 'rgba(220, 38, 38, 0.30)',
+                                      isDark ? 'rgba(24, 24, 27, 0)' : 'rgba(255, 255, 255, 0)',
+                                    ]}
+                                    start={{ x: 0, y: 0.5 }}
+                                    end={{ x: 1, y: 0.5 }}
+                                    style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 1 }}
+                                  />
+                                  <LinearGradient
+                                    pointerEvents="none"
+                                    colors={[
+                                      isDark ? '#F87171' : '#DC2626',
+                                      isDark ? 'rgba(248, 113, 113, 0.30)' : 'rgba(220, 38, 38, 0.30)',
+                                      isDark ? 'rgba(24, 24, 27, 0)' : 'rgba(255, 255, 255, 0)',
+                                    ]}
+                                    start={{ x: 0, y: 0.5 }}
+                                    end={{ x: 1, y: 0.5 }}
+                                    style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 }}
+                                  />
+                                  <Text style={[styles.changeResponseBtnTxt, { color: isDark ? '#FCA5A5' : '#DC2626', textDecorationLine: 'none' }]}>
+                                    Mark Unavailable (Decline)
+                                  </Text>
+                                </LinearGradient>
                               </TouchableOpacity>
                             </View>
-                          </View>
+                          </LinearGradient>
                         )}
 
                         {isDeclined && (
@@ -1529,37 +1739,32 @@ const styles = createAdminThemedStyles({
     paddingBottom: 12,
     backgroundColor: 'transparent',
   },
-  circularBackBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+  plainBackBtn: {
+    width: 40,
+    height: 40,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
   },
   headerTitleWrap: {
+    flex: 1,
+    alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 8,
   },
   headerTitle: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
     color: '#0F172A',
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    letterSpacing: -0.4,
+    letterSpacing: -0.3,
+    textAlign: 'center',
   },
   headerSubtitle: {
     fontSize: 12,
     color: '#64748B',
     fontWeight: '500',
     marginTop: 1,
+    textAlign: 'center',
   },
   centerLoading: {
     flex: 1,
@@ -1644,15 +1849,20 @@ const styles = createAdminThemedStyles({
     paddingBottom: 40,
   },
   heroCard: {
-    backgroundColor: '#0F172A',
-    borderRadius: 20,
-    padding: 18,
-    marginBottom: 14,
-    shadowColor: '#000',
+    borderRadius: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 22,
+    minHeight: 206,
+    justifyContent: 'center',
+    marginTop: 8,
+    marginBottom: 16,
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 10,
-    elevation: 5,
+    shadowOpacity: 0.07,
+    shadowRadius: 12,
+    elevation: 3,
   },
   heroTopRow: {
     flexDirection: 'row',
@@ -1660,61 +1870,37 @@ const styles = createAdminThemedStyles({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  heroCodeBadge: {
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  heroCodeBadgeTxt: {
-    fontFamily: 'monospace',
+  heroCodeText: {
     fontSize: 11.5,
     fontWeight: '800',
-    color: '#93C5FD',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
   },
-  leaderPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  leaderPillTxt: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#059669',
+  heroLeaderText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.1,
   },
   heroName: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
-    color: '#FFFFFF',
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     letterSpacing: -0.3,
+    lineHeight: 28,
   },
   heroDesc: {
-    fontSize: 12.5,
-    color: '#CBD5E1',
-    marginTop: 4,
-    lineHeight: 18,
-  },
-  heroMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.15)',
+    fontSize: 13,
+    marginTop: 5,
+    lineHeight: 19,
   },
   heroMetaItem: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   heroMetaTxt: {
-    fontSize: 12,
-    color: '#F8FAFC',
+    fontSize: 12.5,
     fontWeight: '600',
+    lineHeight: 18,
   },
   leaderCard: {
     backgroundColor: '#FFFFFF',

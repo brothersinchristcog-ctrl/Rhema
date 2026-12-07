@@ -3400,6 +3400,8 @@ class FirestoreService {
               id: cDoc.id,
               author: cData.authorName || cData.author || 'Anonymous',
               body: cData.comment || cData.body || '',
+              senderRole: cData.senderRole || (cData.isAdmin ? 'admin' : undefined),
+              isAdmin: Boolean(cData.isAdmin || cData.senderRole === 'admin'),
               date: cData.createdAt ? (cData.createdAt.toDate ? cData.createdAt.toDate().toISOString() : new Date(cData.createdAt).toISOString()) : new Date().toISOString()
             };
           });
@@ -3616,7 +3618,12 @@ class FirestoreService {
     }
   }
 
-  async addPrayerComment(requestId: string, comment: string, authorName: string) {
+  async addPrayerComment(
+    requestId: string,
+    comment: string,
+    authorName: string,
+    senderRole: 'admin' | 'member' = 'member'
+  ) {
     try {
       const col = await this.getCollection('prayerRequests');
       const docRef = col.doc(requestId);
@@ -3625,6 +3632,8 @@ class FirestoreService {
         body: comment,
         authorName,
         author: authorName,
+        senderRole,
+        isAdmin: senderRole === 'admin',
         createdAt: FieldValue.serverTimestamp()
       });
       // Keep parent commentCount synced so list loads can skip querying 0-comment subcollections
