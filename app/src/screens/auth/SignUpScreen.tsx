@@ -33,6 +33,7 @@ import auth from '@react-native-firebase/auth';
 import { useAuth } from '../../context/AuthContext';
 import { useChurch } from '../../context/ChurchContext';
 import { sendOtpWithoutAutoSignIn, submitPendingRegistration } from '../../utils/phoneAuthHelper';
+import { PENDING_APPROVAL_STORAGE_KEYS } from '../../utils/memberVerificationHelper';
 
 export default function SignUpScreen({ navigation }: any) {
   const { churchId, activeChurch } = useChurch();
@@ -470,8 +471,10 @@ export default function SignUpScreen({ navigation }: any) {
             </Text>
             <TouchableOpacity 
               style={styles.modalBtn} 
-              onPress={() => { 
+              onPress={async () => { 
                 setShowDuplicateModal(false); 
+                const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+                await AsyncStorage.multiRemove([...PENDING_APPROVAL_STORAGE_KEYS]).catch(() => {});
                 navigation.navigate('Login', { showPhoneInput: true }); 
               }}
               activeOpacity={0.88}

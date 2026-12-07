@@ -29,6 +29,7 @@ import FirestoreService from '../services/FirestoreService';
 import InviteLinkService from '../services/InviteLinkService';
 import { phonesMatch } from '../utils/phoneUtils';
 import { isSuperAdminMember } from '../utils/roleUtils';
+import { isApprovedMemberRecord } from '../utils/memberVerificationHelper';
 import { isTabRouteLoaded, markTabRouteLoaded } from '../utils/tabLoadingHelper';
 import { withAdminModuleGuard } from '../components/AdminModuleGuard';
 import {
@@ -1633,19 +1634,17 @@ function Navigation() {
   const isApprovedMember = Boolean(
     user?.isAnonymous ||
     isPlatformSuperAdmin ||
-    (member && (member.status === 'Active' || member.firstName || member.name))
+    isApprovedMemberRecord(member)
   );
 
-  // ONLY block on approval pending if a non-anonymous user is currently authenticated with Firebase
-  // but has NOT been approved as a member yet (awaiting admin review or rejected).
-  // If the user has signed out (!user), they must NEVER be blocked — they must see the Auth screens (Login / SignUp)!
-  // Keep AuthNavigator mounted while SignUp OTP + Firestore registration submission is in progress
+  // ONLY block on approval pending when an authenticated user genuinely requires admin approval
+  // (pending or rejected). Never trap unlinked/in-flight sign-in transitions on !member alone.
   const shouldBlockOnApproval = Boolean(
     !isCompletingSignUp &&
     user &&
     !user.isAnonymous &&
     !isApprovedMember &&
-    (isPendingApproval || isRejected || !member)
+    (isPendingApproval || isRejected)
   );
 
   if (shouldBlockOnApproval) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -8,14 +8,14 @@ import {
   TextInput,
   ActivityIndicator,
   RefreshControl,
-  Dimensions,
-  StatusBar
+  StatusBar,
+  Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import firestore from '@react-native-firebase/firestore';
 import {
-  ChevronLeft,
+  ArrowLeft,
+  ArrowRight,
   Droplets,
   Calendar,
   Clock,
@@ -34,12 +34,12 @@ import {
   ChevronUp,
   Plus,
   Users,
-  MessageSquare
+  MessageSquare,
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { useChurch } from '../context/ChurchContext';
 import { useTheme } from '../context/ThemeContext';
-import FirestoreService, { BaptismRequest, BaptismHistoryItem } from '../services/FirestoreService';
+import FirestoreService, { BaptismRequest } from '../services/FirestoreService';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
 import { formatDateDisplay, formatDateTimeDisplay, formatDatesInText } from '../utils/DateUtils';
 import { CustomAlert } from '../components/CustomAlert';
@@ -49,8 +49,6 @@ import {
   readInstantCache,
   writeInstantCache,
 } from '../utils/instantCache';
-
-const { width } = Dimensions.get('window');
 
 interface FamilyCandidate {
   id: string;
@@ -63,10 +61,24 @@ interface FamilyCandidate {
   isSelf?: boolean;
 }
 
-export default function BaptismRequestScreen({ navigation }: any) {
+type BaptismTab = 'apply' | 'my_requests';
+
+/** Formats a Date object using local calendar fields to avoid UTC timezone shifts. */
+const formatLocalYMD = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export default function BaptismRequestScreen({ route, navigation }: any) {
+  const insets = useSafeAreaInsets();
   const { user, member: authMember } = useAuth();
   const { activeChurch } = useChurch();
-  const { isDark } = useTheme();
+  const { colors, isDark } = useTheme();
+
+  const routeRequestId: string | undefined = route?.params?.requestId;
+
   const cacheKey = React.useMemo(
     () => makeScopedCacheKey('baptism_requests_v1', activeChurch?.id, user?.uid || authMember?.id),
     [activeChurch?.id, user?.uid, authMember?.id]
@@ -83,10 +95,17 @@ export default function BaptismRequestScreen({ navigation }: any) {
   );
   const [isOtherSelected, setIsOtherSelected] = useState(false);
 
+  const [activeTab, setActiveTab] = useState<BaptismTab>(
+    routeRequestId || (initialCache?.requests && initialCache.requests.length > 0) ? 'my_requests' : 'apply'
+  );
+  const hasUserSwitchedTab = useRef(false);
+
   const [loading, setLoading] = useState(!initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
+  const [expandedRequestId, setExpandedRequestId] = useState<string | null>(
+    routeRequestId || initialCache?.requests?.[0]?.id || null
+  );
 
   // Form State
   const [memberName, setMemberName] = useState(
@@ -121,7 +140,21 @@ export default function BaptismRequestScreen({ navigation }: any) {
     onConfirm?: () => void;
   }>({ visible: false, title: '', message: '', type: 'info' });
 
-  // Calculate age when DOB is set
+  // Member View Theme Tokens (matching PrayerWallScreen, VolunteerScreen, TestimoniesScreen)
+  const screenBg = colors.background || (isDark ? '#000000' : '#F2EAE0');
+  const cardBg = colors.surface || (isDark ? '#121212' : '#FFFFFF');
+  const subtleBg = isDark ? '#1C1C20' : '#F8FAFC';
+  const borderColor = colors.border || (isDark ? '#27272A' : '#E2E8F0');
+  const headerDividerColor = isDark ? '#2E2E2E' : '#CBD5E1';
+  const primaryText = colors.text || (isDark ? '#FFFFFF' : '#0F172A');
+  const secondaryText = colors.textSecondary || (isDark ? '#A1A1AA' : '#64748B');
+  const accentColor = colors.accent || (isDark ? '#38BDF8' : '#2563EB');
+  const accentSoftBg = isDark ? 'rgba(56, 189, 248, 0.14)' : '#EFF6FF';
+  const accentBorder = isDark ? 'rgba(56, 189, 248, 0.35)' : '#BFDBFE';
+  const primaryBtnBg = isDark ? '#FFFFFF' : '#0F172A';
+  const primaryBtnText = isDark ? '#000000' : '#FFFFFF';
+  const tabTrackBg = isDark ? '#18181B' : '#F1F5F9';
+
   const calculateAgeFromDob = (dobInput: any): string => {
     if (!dobInput) return '';
     try {
@@ -129,10 +162,8 @@ export default function BaptismRequestScreen({ navigation }: any) {
       const parts = dobString.split(/[-/]/);
       let birth: Date;
       if (parts.length === 3 && parts[2].length === 4) {
-        // DD-MM-YYYY
         birth = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
       } else if (parts.length === 3 && parts[0].length === 4) {
-        // YYYY-MM-DD
         birth = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
       } else {
         birth = new Date(dobString);
@@ -157,19 +188,27 @@ export default function BaptismRequestScreen({ navigation }: any) {
     }
   }, [dob]);
 
-  // Fetch Requests for this Member / Family
-  const fetchMyRequests = async (isRefresh = false): Promise<BaptismRequest[]> => {
-    if (!activeChurch?.id) {
-      return [];
+  useEffect(() => {
+    if (routeRequestId) {
+      setActiveTab('my_requests');
+      setExpandedRequestId(routeRequestId);
     }
+  }, [routeRequestId]);
+
+  // Fetch Requests for this Member / Family
+  const fetchMyRequests = async (): Promise<BaptismRequest[]> => {
+    if (!activeChurch?.id) return [];
 
     try {
       const mId = authMember?.id || user?.uid || '';
       const phone = authMember?.phone || user?.phoneNumber || '';
       const list = await FirestoreService.getMemberBaptismRequests(activeChurch.id, mId, phone);
       setRequests(list);
-      if (list.length > 0 && !expandedRequestId) {
-        setExpandedRequestId(list[0].id);
+      if (list.length > 0) {
+        setExpandedRequestId(prev => prev || routeRequestId || list[0].id);
+        if (!hasUserSwitchedTab.current) {
+          setActiveTab('my_requests');
+        }
       }
       return list;
     } catch (err) {
@@ -188,9 +227,9 @@ export default function BaptismRequestScreen({ navigation }: any) {
       relation: 'Self',
       phone: authMember?.phone || user?.phoneNumber || '',
       dob: authMember?.dob || '',
-      gender: ((authMember as any)?.gender === 'Female' ? 'Female' : 'Male'),
+      gender: (authMember as any)?.gender === 'Female' ? 'Female' : 'Male',
       address: authMember?.mailingStreet || authMember?.city || authMember?.village || authMember?.mailingCity || '',
-      isSelf: true
+      isSelf: true,
     };
 
     const candidates: FamilyCandidate[] = [selfCandidate];
@@ -201,17 +240,27 @@ export default function BaptismRequestScreen({ navigation }: any) {
       const relatedDocs: any[] = [];
       const memberQueries: Promise<any>[] = [];
 
-      // 1. Query by accountId in church members
       if (targetAccountId) {
         memberQueries.push(
-          firestore().collection('Rhema Church').doc(churchId).collection('members').where('accountId', '==', targetAccountId).get().catch(() => null)
+          firestore()
+            .collection('Rhema Church')
+            .doc(churchId)
+            .collection('members')
+            .where('accountId', '==', targetAccountId)
+            .get()
+            .catch(() => null)
         );
       }
 
-      // 2. Query where accountId is authMember.id (if different)
       if (authMember?.id && authMember.id !== targetAccountId) {
         memberQueries.push(
-          firestore().collection('Rhema Church').doc(churchId).collection('members').where('accountId', '==', authMember.id).get().catch(() => null)
+          firestore()
+            .collection('Rhema Church')
+            .doc(churchId)
+            .collection('members')
+            .where('accountId', '==', authMember.id)
+            .get()
+            .catch(() => null)
         );
       }
 
@@ -226,7 +275,6 @@ export default function BaptismRequestScreen({ navigation }: any) {
         }
       });
 
-      // Add related family members (spouse, kids, etc.)
       relatedDocs.forEach(d => {
         if (d.id === authMember?.id || d.id === user?.uid) return;
 
@@ -244,17 +292,16 @@ export default function BaptismRequestScreen({ navigation }: any) {
             relation: d.relation || d.Relation || (d.isKidMember ? 'Child' : 'Family Member'),
             phone: d.phone || d.Phone || d.mobile || selfCandidate.phone,
             dob: d.dob || d.birthdate || d.dateOfBirth || '',
-            gender: (d.gender === 'Female' || d.Gender === 'Female') ? 'Female' : 'Male',
+            gender: d.gender === 'Female' || d.Gender === 'Female' ? 'Female' : 'Male',
             address: d.address || d.mailingStreet || d.city || selfCandidate.address,
-            isSelf: false
+            isSelf: false,
           });
         }
       });
 
-      // Also include any family members from prior submitted requests
       currentRequests.forEach(r => {
-        // Do NOT duplicate self if the request was submitted for the logged in user
-        const isSelfCandidate = (r.memberId === selfCandidate.id || r.memberId === user?.uid) &&
+        const isSelfCandidate =
+          (r.memberId === selfCandidate.id || r.memberId === user?.uid) &&
           (!r.memberName || r.memberName.trim().toLowerCase() === selfCandidate.name.trim().toLowerCase());
 
         if (isSelfCandidate) return;
@@ -266,9 +313,9 @@ export default function BaptismRequestScreen({ navigation }: any) {
             relation: 'Family Member',
             phone: r.memberPhone || selfCandidate.phone,
             dob: r.dob || '',
-            gender: (r.gender === 'Female' ? 'Female' : 'Male'),
+            gender: r.gender === 'Female' ? 'Female' : 'Male',
             address: r.address || selfCandidate.address,
-            isSelf: false
+            isSelf: false,
           });
         }
       });
@@ -278,8 +325,7 @@ export default function BaptismRequestScreen({ navigation }: any) {
 
     setFamilyMembers(candidates);
 
-    // Initial candidate selection if not set
-    if (!selectedCandidate && candidates.length > 0) {
+    if (!selectedCandidate && candidates.length > 0 && !isOtherSelected) {
       const initial = candidates[0];
       setSelectedCandidate(initial);
       setMemberName(initial.name);
@@ -307,8 +353,11 @@ export default function BaptismRequestScreen({ navigation }: any) {
           if (!selectedCandidate && cached.data.familyMembers?.[0]) {
             setSelectedCandidate(cached.data.familyMembers[0]);
           }
-          if (cached.data.requests?.length && !expandedRequestId) {
-            setExpandedRequestId(cached.data.requests[0].id);
+          if (cached.data.requests?.length) {
+            setExpandedRequestId(prev => prev || routeRequestId || cached.data.requests[0].id);
+            if (!hasUserSwitchedTab.current) {
+              setActiveTab('my_requests');
+            }
           }
           setLoading(false);
         });
@@ -329,12 +378,27 @@ export default function BaptismRequestScreen({ navigation }: any) {
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    const reqList = await fetchMyRequests(true);
+    const reqList = await fetchMyRequests();
     await fetchFamilyMembers(reqList);
     setRefreshing(false);
   };
 
-  // Switch selected family candidate
+  const handleSwitchTab = (tab: BaptismTab) => {
+    hasUserSwitchedTab.current = true;
+    setActiveTab(tab);
+  };
+
+  const handleStartNewApplication = () => {
+    hasUserSwitchedTab.current = true;
+    const unsubmittedCandidate = familyMembers.find(cand => !getCandidateRequest(cand));
+    if (unsubmittedCandidate) {
+      handleSelectCandidate(unsubmittedCandidate);
+    } else if (familyMembers.length > 0 && requests.length > 0) {
+      handleSelectOther();
+    }
+    setActiveTab('apply');
+  };
+
   const handleSelectCandidate = (candidate: FamilyCandidate) => {
     setIsOtherSelected(false);
     setSelectedCandidate(candidate);
@@ -348,7 +412,6 @@ export default function BaptismRequestScreen({ navigation }: any) {
     setAdditionalNotes('');
   };
 
-  // Select "Other Member / Kid" to enter custom name
   const handleSelectOther = () => {
     setIsOtherSelected(true);
     setSelectedCandidate(null);
@@ -363,19 +426,29 @@ export default function BaptismRequestScreen({ navigation }: any) {
     setAdditionalNotes('');
   };
 
-  // Find if a candidate has an existing baptism request
-  const getCandidateRequest = (candidate: FamilyCandidate | null): BaptismRequest | undefined => {
-    if (!candidate || isOtherSelected) return undefined;
+  const getCandidateRequest = (
+    candidate: FamilyCandidate | null,
+    reqList: BaptismRequest[] = requests
+  ): BaptismRequest | undefined => {
+    if (!candidate) return undefined;
     const cleanCandName = candidate.name.trim().toLowerCase();
-    return requests.find(r => {
+    return reqList.find(r => {
       const reqName = (r.memberName || '').trim().toLowerCase();
       const matchName = reqName === cleanCandName;
-      const matchId = candidate.id && r.memberId === candidate.id;
+      const matchId = Boolean(candidate.id && r.memberId === candidate.id);
       return matchName || matchId;
     });
   };
 
-  const currentCandidateRequest = getCandidateRequest(selectedCandidate);
+  const currentCandidateRequest = isOtherSelected ? undefined : getCandidateRequest(selectedCandidate);
+
+  const getRelationForRequest = (req: BaptismRequest): string => {
+    const cleanReqName = (req.memberName || '').trim().toLowerCase();
+    const matched = familyMembers.find(
+      c => c.id === req.memberId || c.name.trim().toLowerCase() === cleanReqName
+    );
+    return matched?.relation || (matched?.isSelf ? 'Self' : 'Family');
+  };
 
   const handleSubmitRequest = async () => {
     if (!memberName.trim()) {
@@ -383,18 +456,17 @@ export default function BaptismRequestScreen({ navigation }: any) {
         visible: true,
         title: 'Candidate Name Required',
         message: 'Please enter or select the member name for baptism.',
-        type: 'warning'
+        type: 'warning',
       });
       return;
     }
 
-    // Check if this specific candidate already has a request
     if (currentCandidateRequest) {
       setAlertConfig({
         visible: true,
         title: 'Request Already Submitted',
         message: `A baptism request for ${memberName} has already been submitted and is on file.`,
-        type: 'info'
+        type: 'info',
       });
       return;
     }
@@ -403,8 +475,8 @@ export default function BaptismRequestScreen({ navigation }: any) {
       setAlertConfig({
         visible: true,
         title: 'Reason Required',
-        message: 'Please provide the reason why you desire to take baptism.',
-        type: 'warning'
+        message: 'Please provide the reason why baptism is desired.',
+        type: 'warning',
       });
       return;
     }
@@ -414,7 +486,7 @@ export default function BaptismRequestScreen({ navigation }: any) {
         visible: true,
         title: 'Preferred Date Required',
         message: 'Please select your preferred baptism date.',
-        type: 'warning'
+        type: 'warning',
       });
       return;
     }
@@ -428,14 +500,14 @@ export default function BaptismRequestScreen({ navigation }: any) {
         visible: true,
         title: 'No Church Selected',
         message: 'Please ensure you are connected to a valid church.',
-        type: 'error'
+        type: 'error',
       });
       return;
     }
 
     setSubmitting(true);
     try {
-      const targetMemberId = (!isOtherSelected && selectedCandidate?.id)
+      const targetMemberId = !isOtherSelected && selectedCandidate?.id
         ? selectedCandidate.id
         : (authMember?.id || user?.uid || 'family_member');
 
@@ -443,7 +515,7 @@ export default function BaptismRequestScreen({ navigation }: any) {
         memberId: targetMemberId,
         memberName: memberName.trim(),
         memberPhone: memberPhone || authMember?.phone || user?.phoneNumber || 'No Phone',
-        churchName: churchName,
+        churchName,
         dob: dob || '',
         age: age || '',
         gender: gender || 'Male',
@@ -451,28 +523,35 @@ export default function BaptismRequestScreen({ navigation }: any) {
         previousBaptism: previousBaptism === 'Yes',
         reason: reason.trim(),
         preferredDate: preferredDate || '',
-        additionalNotes: additionalNotes.trim()
+        additionalNotes: additionalNotes.trim(),
       });
 
       if (res.success) {
+        const submittedName = memberName.trim();
         setAlertConfig({
           visible: true,
           title: 'Request Submitted!',
-          message: `The baptism request for ${memberName} has been submitted to the pastoral leadership. You will be notified once reviewed.`,
+          message: `The baptism request for ${submittedName} has been submitted to pastoral leadership. You will be notified once reviewed.`,
           type: 'success',
           onConfirm: async () => {
             setReason('');
             setAdditionalNotes('');
+            setPreferredDate('');
             const updated = await fetchMyRequests();
             await fetchFamilyMembers(updated);
-          }
+            hasUserSwitchedTab.current = true;
+            if (updated.length > 0) {
+              setExpandedRequestId(updated[0].id);
+            }
+            setActiveTab('my_requests');
+          },
         });
       } else {
         setAlertConfig({
           visible: true,
           title: 'Submission Failed',
           message: res.error || 'Could not submit your request. Please try again.',
-          type: 'error'
+          type: 'error',
         });
       }
     } catch (err: any) {
@@ -480,7 +559,7 @@ export default function BaptismRequestScreen({ navigation }: any) {
         visible: true,
         title: 'Error',
         message: err.message || 'Something went wrong.',
-        type: 'error'
+        type: 'error',
       });
     } finally {
       setSubmitting(false);
@@ -491,109 +570,560 @@ export default function BaptismRequestScreen({ navigation }: any) {
     switch (status) {
       case 'approved':
         return {
-          bg: '#DCFCE7',
-          border: '#86EFAC',
-          text: '#15803D',
+          bg: isDark ? 'rgba(34, 197, 94, 0.14)' : '#DCFCE7',
+          border: isDark ? 'rgba(34, 197, 94, 0.35)' : '#86EFAC',
+          text: isDark ? '#4ADE80' : '#15803D',
           label: 'Approved',
           icon: CheckCircle2,
-          desc: 'Congratulations! This baptism request has been approved. Please review the confirmed schedule below.'
+          desc: 'Congratulations! This baptism request has been approved. Please review the confirmed schedule below.',
         };
       case 'completed':
         return {
-          bg: '#EEF2FF',
-          border: '#C7D2FE',
-          text: '#4338CA',
+          bg: isDark ? 'rgba(129, 140, 248, 0.16)' : '#EEF2FF',
+          border: isDark ? 'rgba(129, 140, 248, 0.38)' : '#C7D2FE',
+          text: isDark ? '#A5B4FC' : '#4338CA',
           label: 'Completed',
           icon: Award,
-          desc: 'Praise the Lord! This baptism is completed. May God richly bless their Christian walk!'
+          desc: 'Praise the Lord! This baptism is completed. May God richly bless their Christian walk!',
         };
       case 'under_review':
         return {
-          bg: '#EFF6FF',
-          border: '#BFDBFE',
-          text: '#1D4ED8',
+          bg: isDark ? 'rgba(59, 130, 246, 0.14)' : '#EFF6FF',
+          border: isDark ? 'rgba(59, 130, 246, 0.35)' : '#BFDBFE',
+          text: isDark ? '#93C5FD' : '#1D4ED8',
           label: 'Under Review',
           icon: AlertCircle,
-          desc: 'This baptism request is currently being reviewed by the pastoral leadership team.'
+          desc: 'This baptism request is currently being reviewed by the pastoral leadership team.',
         };
       case 'rejected':
         return {
-          bg: '#FEE2E2',
-          border: '#FCA5A5',
-          text: '#B91C1C',
+          bg: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEE2E2',
+          border: isDark ? 'rgba(239, 68, 68, 0.35)' : '#FCA5A5',
+          text: isDark ? '#FCA5A5' : '#B91C1C',
           label: 'Declined',
           icon: XCircle,
-          desc: 'This baptism request has been declined. Please review any pastoral remarks below or consult church leadership.'
+          desc: 'This baptism request has been declined. Please review any pastoral remarks below or consult church leadership.',
         };
       case 'pending':
       default:
         return {
-          bg: '#FEF3C7',
-          border: '#FDE68A',
-          text: '#B45309',
+          bg: isDark ? 'rgba(245, 158, 11, 0.14)' : '#FEF3C7',
+          border: isDark ? 'rgba(245, 158, 11, 0.35)' : '#FDE68A',
+          text: isDark ? '#FBBF24' : '#B45309',
           label: 'Pending',
           icon: Clock,
-          desc: 'This baptism request has been received and is waiting for pastoral review.'
+          desc: 'This baptism request has been received and is waiting for pastoral review.',
         };
     }
   };
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar barStyle="light-content" backgroundColor="#0F4C5C" />
+  const renderRequestCard = (req: BaptismRequest) => {
+    const badge = getStatusBadge(req.status);
+    const BadgeIcon = badge.icon;
+    const isExpanded = requests.length === 1 || expandedRequestId === req.id;
+    const relation = getRelationForRequest(req);
 
-      {/* Header - Simple and clean */}
-      <LinearGradient colors={['#0F4C5C', '#1A365D']} style={styles.header}>
-        <View style={styles.headerTop}>
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => navigation.goBack()}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <ChevronLeft size={22} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Droplets size={20} color="#67E8F9" style={{ marginRight: 8 }} />
-              <Text style={styles.headerTitle}>Baptism</Text>
-            </View>
-            <Text style={styles.headerSub}>Request & Status</Text>
+    return (
+      <View
+        key={req.id}
+        style={[
+          styles.requestCard,
+          { backgroundColor: cardBg, borderColor },
+        ]}
+      >
+        {/* Header Row - Tap to expand/collapse when multiple requests exist */}
+        <TouchableOpacity
+          activeOpacity={requests.length > 1 ? 0.75 : 1}
+          disabled={requests.length === 1}
+          onPress={() => setExpandedRequestId(prev => (prev === req.id ? null : req.id))}
+          style={styles.candidateHeaderCard}
+        >
+          <View style={[styles.candidateAvatar, { backgroundColor: accentSoftBg, borderColor: accentBorder }]}>
+            <Text style={[styles.candidateAvatarTxt, { color: accentColor }]}>
+              {(req.memberName || 'C')[0].toUpperCase()}
+            </Text>
           </View>
-        </View>
-      </LinearGradient>
 
-      {/* Main Content - Single Section */}
+          <View style={{ flex: 1, marginLeft: 12, marginRight: 8 }}>
+            <Text style={[styles.candidateNameTxt, { color: primaryText }]} numberOfLines={1}>
+              {req.memberName}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4, flexWrap: 'wrap', gap: 6 }}>
+              <View style={[styles.relationBadge, { backgroundColor: subtleBg, borderColor }]}>
+                <Text style={[styles.relationBadgeTxt, { color: secondaryText }]}>{relation}</Text>
+              </View>
+              {req.memberPhone ? (
+                <Text style={[styles.candidatePhoneTxt, { color: secondaryText }]} numberOfLines={1}>
+                  {req.memberPhone}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={{ alignItems: 'flex-end', gap: 6 }}>
+            <View style={[styles.statusBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
+              <BadgeIcon size={12} color={badge.text} style={{ marginRight: 4 }} />
+              <Text style={[styles.statusBadgeTxt, { color: badge.text }]}>{badge.label}</Text>
+            </View>
+            {requests.length > 1 && (
+              isExpanded ? (
+                <ChevronUp size={16} color={secondaryText} />
+              ) : (
+                <ChevronDown size={16} color={secondaryText} />
+              )
+            )}
+          </View>
+        </TouchableOpacity>
+
+        {/* Submission Date Bar */}
+        <View style={[styles.submissionDateBar, { borderBottomColor: isExpanded ? borderColor : 'transparent', paddingBottom: isExpanded ? 12 : 0, marginBottom: isExpanded ? 12 : 0 }]}>
+          <Clock size={12} color={secondaryText} style={{ marginRight: 6 }} />
+          <Text style={[styles.submissionDateTxt, { color: secondaryText }]}>
+            Submitted:{' '}
+            <Text style={{ fontWeight: '700', color: primaryText }}>
+              {formatDateTimeDisplay(req.createdAt)}
+            </Text>
+          </Text>
+        </View>
+
+        {isExpanded && (
+          <View>
+            {/* Status Description Banner */}
+            <View
+              style={[
+                styles.statusBanner,
+                { backgroundColor: badge.bg, borderColor: badge.border, borderLeftColor: badge.text },
+              ]}
+            >
+              <BadgeIcon size={18} color={badge.text} style={{ marginRight: 10, marginTop: 1 }} />
+              <Text style={[styles.statusBannerTxt, { color: badge.text }]}>{badge.desc}</Text>
+            </View>
+
+            {/* Confirmed Schedule Banner */}
+            {(req.status === 'approved' || req.status === 'completed') &&
+              (req.confirmedDate || req.confirmedLocation) && (
+                <View
+                  style={[
+                    styles.confirmedScheduleBox,
+                    {
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.10)' : '#ECFDF5',
+                      borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#A7F3D0',
+                    },
+                  ]}
+                >
+                  <View style={styles.confirmedHeaderRow}>
+                    <Sparkles size={15} color={isDark ? '#34D399' : '#047857'} style={{ marginRight: 6 }} />
+                    <Text style={[styles.confirmedTitle, { color: isDark ? '#34D399' : '#047857' }]}>
+                      CONFIRMED BAPTISM SCHEDULE
+                    </Text>
+                  </View>
+
+                  <View style={styles.scheduleGrid}>
+                    <View
+                      style={[
+                        styles.scheduleItem,
+                        { borderBottomColor: isDark ? 'rgba(16, 185, 129, 0.22)' : '#D1FAE5' },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.scheduleIconWrap,
+                          { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5' },
+                        ]}
+                      >
+                        <Calendar size={15} color={isDark ? '#34D399' : '#065F46'} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.scheduleItemLabel, { color: isDark ? '#6EE7B7' : '#059669' }]}>
+                          BAPTISM DATE
+                        </Text>
+                        <Text style={[styles.scheduleItemVal, { color: isDark ? '#ECFDF5' : '#064E3B' }]}>
+                          {formatDateDisplay(req.confirmedDate)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {req.confirmedTime ? (
+                      <View
+                        style={[
+                          styles.scheduleItem,
+                          { borderBottomColor: isDark ? 'rgba(16, 185, 129, 0.22)' : '#D1FAE5' },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.scheduleIconWrap,
+                            { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5' },
+                          ]}
+                        >
+                          <Clock size={15} color={isDark ? '#34D399' : '#065F46'} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.scheduleItemLabel, { color: isDark ? '#6EE7B7' : '#059669' }]}>
+                            TIME
+                          </Text>
+                          <Text style={[styles.scheduleItemVal, { color: isDark ? '#ECFDF5' : '#064E3B' }]}>
+                            {req.confirmedTime}
+                          </Text>
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {req.confirmedLocation ? (
+                      <View style={[styles.scheduleItem, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                        <View
+                          style={[
+                            styles.scheduleIconWrap,
+                            { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5' },
+                          ]}
+                        >
+                          <MapPin size={15} color={isDark ? '#34D399' : '#065F46'} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.scheduleItemLabel, { color: isDark ? '#6EE7B7' : '#059669' }]}>
+                            VENUE
+                          </Text>
+                          <Text style={[styles.scheduleItemVal, { color: isDark ? '#ECFDF5' : '#064E3B' }]}>
+                            {req.confirmedLocation}
+                          </Text>
+                        </View>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              )}
+
+            {/* Pastoral Remarks */}
+            {req.adminRemarks ? (
+              <View
+                style={[
+                  styles.adminRemarkBox,
+                  {
+                    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.12)' : '#EFF6FF',
+                    borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#BFDBFE',
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                  <Info size={14} color={isDark ? '#93C5FD' : '#1E40AF'} style={{ marginRight: 6 }} />
+                  <Text style={[styles.adminRemarkTitle, { color: isDark ? '#93C5FD' : '#1E40AF' }]}>
+                    Pastoral Remarks / Guidance
+                  </Text>
+                </View>
+                <Text style={[styles.adminRemarkTxt, { color: isDark ? '#DBEAFE' : '#1E3A8A' }]}>
+                  {req.adminRemarks}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Summary Metric Tiles */}
+            <View style={styles.metricGrid}>
+              <View style={[styles.metricCard, { backgroundColor: subtleBg, borderColor }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                  <Calendar size={12} color={secondaryText} style={{ marginRight: 5 }} />
+                  <Text style={[styles.metricLabel, { color: secondaryText }]}>PREFERRED DATE</Text>
+                </View>
+                <Text style={[styles.metricVal, { color: primaryText }]}>
+                  {formatDateDisplay(req.preferredDate) || 'Flexible'}
+                </Text>
+              </View>
+
+              <View style={[styles.metricCard, { backgroundColor: subtleBg, borderColor }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                  <Droplets size={12} color={secondaryText} style={{ marginRight: 5 }} />
+                  <Text style={[styles.metricLabel, { color: secondaryText }]}>PREVIOUS BAPTISM</Text>
+                </View>
+                <Text style={[styles.metricVal, { color: primaryText }]}>
+                  {req.previousBaptism ? 'Yes (Earlier)' : 'No (First Time)'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Reason */}
+            {req.reason ? (
+              <View style={[styles.reasonCard, { backgroundColor: subtleBg, borderColor }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                  <MessageSquare size={13} color={accentColor} style={{ marginRight: 6 }} />
+                  <Text style={[styles.reasonCardTitle, { color: secondaryText }]}>REASON FOR BAPTISM</Text>
+                </View>
+                <Text style={[styles.reasonCardText, { color: primaryText }]}>"{req.reason}"</Text>
+              </View>
+            ) : null}
+
+            {req.additionalNotes ? (
+              <View style={[styles.reasonCard, { backgroundColor: subtleBg, borderColor, marginTop: 8 }]}>
+                <Text style={[styles.reasonCardTitle, { color: secondaryText, marginBottom: 4 }]}>ADDITIONAL NOTES</Text>
+                <Text style={[styles.reasonCardText, { color: primaryText }]}>{req.additionalNotes}</Text>
+              </View>
+            ) : null}
+
+            {/* Candidate Details */}
+            <View style={[styles.candidateDetailsCard, { backgroundColor: subtleBg, borderColor }]}>
+              <Text style={[styles.cardSectionTitle, { color: secondaryText }]}>CANDIDATE DETAILS</Text>
+
+              <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
+                <User size={14} color={secondaryText} style={styles.detailRowIcon} />
+                <Text style={[styles.detailRowLabel, { color: secondaryText }]}>Name</Text>
+                <Text style={[styles.detailRowVal, { color: primaryText }]}>{req.memberName}</Text>
+              </View>
+
+              <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
+                <Phone size={14} color={secondaryText} style={styles.detailRowIcon} />
+                <Text style={[styles.detailRowLabel, { color: secondaryText }]}>Phone</Text>
+                <Text style={[styles.detailRowVal, { color: primaryText }]}>{req.memberPhone}</Text>
+              </View>
+
+              {req.gender ? (
+                <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
+                  <User size={14} color={secondaryText} style={styles.detailRowIcon} />
+                  <Text style={[styles.detailRowLabel, { color: secondaryText }]}>Gender</Text>
+                  <Text style={[styles.detailRowVal, { color: primaryText }]}>{req.gender}</Text>
+                </View>
+              ) : null}
+
+              {req.age ? (
+                <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
+                  <User size={14} color={secondaryText} style={styles.detailRowIcon} />
+                  <Text style={[styles.detailRowLabel, { color: secondaryText }]}>Age</Text>
+                  <Text style={[styles.detailRowVal, { color: primaryText }]}>{req.age} yrs</Text>
+                </View>
+              ) : null}
+
+              {req.dob ? (
+                <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
+                  <Calendar size={14} color={secondaryText} style={styles.detailRowIcon} />
+                  <Text style={[styles.detailRowLabel, { color: secondaryText }]}>DOB</Text>
+                  <Text style={[styles.detailRowVal, { color: primaryText }]}>{formatDateDisplay(req.dob)}</Text>
+                </View>
+              ) : null}
+
+              {req.address ? (
+                <View style={[styles.detailRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                  <MapPin size={14} color={secondaryText} style={styles.detailRowIcon} />
+                  <Text style={[styles.detailRowLabel, { color: secondaryText }]}>Address</Text>
+                  <Text style={[styles.detailRowVal, { color: primaryText, flex: 1 }]}>{req.address}</Text>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Status History Timeline */}
+            {req.history && req.history.length > 0 && (
+              <View style={[styles.timelineContainer, { borderTopColor: borderColor }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
+                  <History size={15} color={accentColor} style={{ marginRight: 6 }} />
+                  <Text style={[styles.timelineHeaderTitle, { color: primaryText }]}>STATUS HISTORY</Text>
+                </View>
+
+                <View style={styles.timelineList}>
+                  {req.history.map((h, hIdx) => {
+                    const isLast = hIdx === (req.history?.length || 0) - 1;
+                    const hBadge = getStatusBadge(h.status || 'pending');
+                    const HIcon = hBadge.icon;
+
+                    return (
+                      <View key={hIdx} style={styles.timelineRow}>
+                        <View style={styles.timelineTrack}>
+                          <View style={[styles.timelineNode, { backgroundColor: hBadge.bg, borderColor: hBadge.border }]}>
+                            <HIcon size={12} color={hBadge.text} />
+                          </View>
+                          {!isLast && <View style={[styles.timelineConnector, { backgroundColor: borderColor }]} />}
+                        </View>
+
+                        <View style={[styles.timelineBody, isLast && { paddingBottom: 4 }]}>
+                          <View style={[styles.timelineBadge, { backgroundColor: hBadge.bg, borderColor: hBadge.border }]}>
+                            <Text style={[styles.timelineBadgeTxt, { color: hBadge.text }]}>
+                              {h.status?.toUpperCase().replace('_', ' ')}
+                            </Text>
+                          </View>
+                          <Text style={[styles.timelineNoteTxt, { color: primaryText }]}>
+                            {formatDatesInText(h.note || 'Status updated')}
+                          </Text>
+                          <View style={styles.timelineDateRow}>
+                            <Clock size={11} color={secondaryText} style={{ marginRight: 4 }} />
+                            <Text style={[styles.timelineDateTxt, { color: secondaryText }]}>
+                              {formatDateTimeDisplay(h.timestamp)}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: screenBg }]}>
+      <StatusBar
+        barStyle={colors.barStyle || (isDark ? 'light-content' : 'dark-content')}
+        backgroundColor={screenBg}
+      />
+
+      {/* Standardized Member View Header */}
+      <View
+        style={[
+          styles.headerRow,
+          {
+            paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 8,
+            borderBottomColor: headerDividerColor,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={[styles.circularBackBtn, { backgroundColor: cardBg, borderColor }]}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <ArrowLeft size={20} color={primaryText} strokeWidth={2.4} />
+        </TouchableOpacity>
+        <Text style={[styles.headerTitleText, { color: primaryText }]}>Baptism</Text>
+        <View style={{ width: 44 }} />
+      </View>
+
+      {/* Segmented Pill Tab Bar (matching PrayerWallScreen & VolunteerScreen) */}
+      <View style={[styles.tabsContainer, { backgroundColor: tabTrackBg, borderColor }]}>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'apply' && { backgroundColor: primaryBtnBg }]}
+          onPress={() => handleSwitchTab('apply')}
+          activeOpacity={0.8}
+        >
+          <Droplets
+            size={15}
+            color={activeTab === 'apply' ? primaryBtnText : secondaryText}
+            strokeWidth={2.2}
+          />
+          <Text
+            style={[
+              styles.tabText,
+              { color: activeTab === 'apply' ? primaryBtnText : secondaryText },
+            ]}
+          >
+            Apply
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'my_requests' && { backgroundColor: primaryBtnBg }]}
+          onPress={() => handleSwitchTab('my_requests')}
+          activeOpacity={0.8}
+        >
+          <History
+            size={15}
+            color={activeTab === 'my_requests' ? primaryBtnText : secondaryText}
+            strokeWidth={2.2}
+          />
+          <Text
+            style={[
+              styles.tabText,
+              { color: activeTab === 'my_requests' ? primaryBtnText : secondaryText },
+            ]}
+          >
+            My Requests{requests.length > 0 ? ` (${requests.length})` : ''}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Main Content */}
       <ScrollView
-        style={styles.content}
+        style={{ flex: 1 }}
         contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={accentColor}
+            colors={[accentColor]}
+          />
+        }
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         {loading ? (
-          <View style={{ paddingVertical: 60, alignItems: 'center' }}>
-            <ActivityIndicator size="large" color="#0F4C5C" />
-            <Text style={{ marginTop: 12, color: '#64748B', fontSize: 14 }}>Loading baptism details...</Text>
+          <View style={styles.loadingState}>
+            <ActivityIndicator size="large" color={accentColor} />
+            <Text style={[styles.loadingText, { color: secondaryText }]}>Loading baptism details...</Text>
+          </View>
+        ) : activeTab === 'my_requests' ? (
+          <View>
+            {requests.length === 0 ? (
+              <View style={[styles.emptyCard, { backgroundColor: cardBg, borderColor }]}>
+                <View style={[styles.emptyIconCircle, { backgroundColor: accentSoftBg, borderColor: accentBorder }]}>
+                  <Droplets size={30} color={accentColor} />
+                </View>
+                <Text style={[styles.emptyTitle, { color: primaryText }]}>No Baptism Requests Yet</Text>
+                <Text style={[styles.emptyDesc, { color: secondaryText }]}>
+                  Submit a baptism application for yourself or a family member to begin pastoral scheduling.
+                </Text>
+                <TouchableOpacity
+                  style={[styles.primaryCtaBtn, { backgroundColor: primaryBtnBg }]}
+                  onPress={handleStartNewApplication}
+                  activeOpacity={0.85}
+                >
+                  <Plus size={16} color={primaryBtnText} strokeWidth={2.4} style={{ marginRight: 6 }} />
+                  <Text style={[styles.primaryCtaBtnTxt, { color: primaryBtnText }]}>Apply for Baptism</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View>
+                {/* Summary Header Bar */}
+                <View style={styles.requestsTopBar}>
+                  <Text style={[styles.sectionHeader, { color: secondaryText, marginBottom: 0 }]}>
+                    {requests.length} SUBMITTED {requests.length === 1 ? 'REQUEST' : 'REQUESTS'}
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.smallActionBtn, { backgroundColor: cardBg, borderColor }]}
+                    onPress={handleStartNewApplication}
+                    activeOpacity={0.8}
+                  >
+                    <Plus size={14} color={accentColor} strokeWidth={2.4} />
+                    <Text style={[styles.smallActionBtnTxt, { color: accentColor }]}>New Request</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {requests.map(req => renderRequestCard(req))}
+
+                {/* Pastoral Help Notice */}
+                <View style={[styles.helpCard, { backgroundColor: cardBg, borderColor }]}>
+                  <Info size={16} color={accentColor} style={{ marginRight: 10, marginTop: 1 }} />
+                  <Text style={[styles.helpCardText, { color: secondaryText }]}>
+                    To update your schedule or ask questions about a baptism request, please reach out to the church pastoral office.
+                  </Text>
+                </View>
+              </View>
+            )}
           </View>
         ) : (
           <View>
-            {/* Intro Card */}
-            <View style={styles.formIntroCard}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-                <Droplets size={22} color="#0F4C5C" style={{ marginRight: 8 }} />
-                <Text style={styles.formIntroTitle}>Baptism Application</Text>
+            {/* Intro Scripture Banner */}
+            <View
+              style={[
+                styles.formIntroCard,
+                { backgroundColor: cardBg, borderColor, borderLeftColor: accentColor },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                <View style={[styles.introIconWrap, { backgroundColor: accentSoftBg, borderColor: accentBorder }]}>
+                  <Droplets size={18} color={accentColor} />
+                </View>
+                <Text style={[styles.formIntroTitle, { color: primaryText }]}>Water Baptism Application</Text>
               </View>
-              <Text style={styles.formIntroText}>
+              <Text style={[styles.formIntroText, { color: secondaryText }]}>
                 Baptism is an essential biblical step of faith and obedience, identifying with Christ's death, burial, and resurrection (Romans 6:4).
               </Text>
             </View>
 
-            {/* Candidate / Family Member Selector */}
+            {/* Family / Candidate Selector */}
             <View style={styles.candidateSelectorContainer}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8, justifyContent: 'space-between' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Users size={15} color="#0F4C5C" style={{ marginRight: 6 }} />
-                  <Text style={styles.candidateSectionLabel}>SELECT CANDIDATE / FAMILY MEMBER</Text>
-                </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
+                <Users size={15} color={accentColor} style={{ marginRight: 6 }} />
+                <Text style={[styles.candidateSectionLabel, { color: secondaryText }]}>
+                  SELECT CANDIDATE / FAMILY MEMBER
+                </Text>
               </View>
 
               <ScrollView
@@ -609,21 +1139,30 @@ export default function BaptismRequestScreen({ navigation }: any) {
                   return (
                     <TouchableOpacity
                       key={cand.id ? `${cand.id}_${idx}` : `cand_${idx}`}
-                      activeOpacity={0.7}
-                      style={[styles.candidateChip, isSelected && styles.candidateChipActive]}
+                      activeOpacity={0.75}
+                      style={[
+                        styles.candidateChip,
+                        {
+                          backgroundColor: isSelected ? accentSoftBg : cardBg,
+                          borderColor: isSelected ? accentColor : borderColor,
+                        },
+                      ]}
                       onPress={() => handleSelectCandidate(cand)}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <User size={14} color={isSelected ? '#0F4C5C' : '#64748B'} style={{ marginRight: 6 }} />
+                        <User size={14} color={isSelected ? accentColor : secondaryText} style={{ marginRight: 6 }} />
                         <Text
-                          style={[styles.candidateChipName, isSelected && styles.candidateChipNameActive]}
+                          style={[
+                            styles.candidateChipName,
+                            { color: isSelected ? primaryText : primaryText },
+                          ]}
                           numberOfLines={1}
                         >
                           {cand.name}
                         </Text>
                       </View>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-                        <Text style={[styles.candidateChipRelation, isSelected && styles.candidateChipRelationActive]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}>
+                        <Text style={[styles.candidateChipRelation, { color: isSelected ? accentColor : secondaryText }]}>
                           {cand.relation || (cand.isSelf ? 'Self' : 'Family')}
                         </Text>
                         {req && statusBadge && (
@@ -638,357 +1177,160 @@ export default function BaptismRequestScreen({ navigation }: any) {
                   );
                 })}
 
-                {/* Option to submit for another family member or child */}
                 <TouchableOpacity
-                  activeOpacity={0.7}
-                  style={[styles.candidateChip, styles.candidateChipOther, isOtherSelected && styles.candidateChipActive]}
+                  activeOpacity={0.75}
+                  style={[
+                    styles.candidateChip,
+                    styles.candidateChipOther,
+                    {
+                      backgroundColor: isOtherSelected ? accentSoftBg : cardBg,
+                      borderColor: isOtherSelected ? accentColor : borderColor,
+                    },
+                  ]}
                   onPress={handleSelectOther}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Plus size={14} color={isOtherSelected ? '#0F4C5C' : '#64748B'} style={{ marginRight: 6 }} />
-                    <Text style={[styles.candidateChipName, isOtherSelected && styles.candidateChipNameActive]}>
+                    <Plus size={14} color={isOtherSelected ? accentColor : secondaryText} style={{ marginRight: 6 }} />
+                    <Text style={[styles.candidateChipName, { color: primaryText }]}>
                       Other Member / Kid
                     </Text>
                   </View>
-                  <Text style={[styles.candidateChipRelation, isOtherSelected && styles.candidateChipRelationActive, { marginTop: 4 }]}>
+                  <Text style={[styles.candidateChipRelation, { color: isOtherSelected ? accentColor : secondaryText, marginTop: 5 }]}>
                     Add New Candidate
                   </Text>
                 </TouchableOpacity>
               </ScrollView>
             </View>
 
-            {/* IF THE SELECTED CANDIDATE HAS AN EXISTING REQUEST -> SHOW STATUS VIEW */}
+            {/* Selected candidate already has a request -> clean redirect card to My Requests */}
             {currentCandidateRequest ? (
-              <View>
-                <View style={styles.requestCard}>
-                  {(() => {
-                    const badge = getStatusBadge(currentCandidateRequest.status);
-                    const BadgeIcon = badge.icon;
-                    return (
-                      <>
-                        {/* Candidate Hero Card Header */}
-                        <View style={styles.candidateHeaderCard}>
-                          <View style={styles.candidateAvatar}>
-                            <Text style={styles.candidateAvatarTxt}>
-                              {(currentCandidateRequest.memberName || 'C')[0].toUpperCase()}
-                            </Text>
-                          </View>
-                          <View style={{ flex: 1, marginLeft: 12 }}>
-                            <Text style={styles.candidateNameTxt} numberOfLines={1}>
-                              {currentCandidateRequest.memberName}
-                            </Text>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
-                              <View style={styles.relationBadge}>
-                                <Text style={styles.relationBadgeTxt}>
-                                  {selectedCandidate?.relation || (selectedCandidate?.isSelf ? 'Self' : 'Family')}
-                                </Text>
-                              </View>
-                              {currentCandidateRequest.memberPhone ? (
-                                <Text style={styles.candidatePhoneTxt}>
-                                  • {currentCandidateRequest.memberPhone}
-                                </Text>
-                              ) : null}
-                            </View>
-                          </View>
-                          <View style={[styles.statusBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
-                            <BadgeIcon size={12} color={badge.text} style={{ marginRight: 4 }} />
-                            <Text style={[styles.statusBadgeTxt, { color: badge.text }]}>{badge.label}</Text>
-                          </View>
-                        </View>
-
-                        {/* Submission Date Header */}
-                        <View style={styles.submissionDateBar}>
-                          <Clock size={12} color="#64748B" style={{ marginRight: 5 }} />
-                          <Text style={styles.submissionDateTxt}>
-                            Request Submitted: <Text style={{ fontWeight: '600', color: '#1E293B' }}>{formatDateTimeDisplay(currentCandidateRequest.createdAt)}</Text>
-                          </Text>
-                        </View>
-
-                        {/* Status Description Banner */}
-                        <View style={[styles.statusBanner, { backgroundColor: badge.bg, borderColor: badge.border, borderLeftColor: badge.text }]}>
-                          <BadgeIcon size={18} color={badge.text} style={{ marginRight: 10, marginTop: 1 }} />
-                          <Text style={[styles.statusBannerTxt, { color: badge.text }]}>
-                            {badge.desc}
-                          </Text>
-                        </View>
-                      </>
-                    );
-                  })()}
-
-                  {/* Confirmed Schedule Banner (If Approved or Completed) */}
-                  {(currentCandidateRequest.status === 'approved' || currentCandidateRequest.status === 'completed') &&
-                    (currentCandidateRequest.confirmedDate || currentCandidateRequest.confirmedLocation) && (
-                      <View style={styles.confirmedScheduleBox}>
-                        <View style={styles.confirmedHeaderRow}>
-                          <Sparkles size={16} color="#047857" style={{ marginRight: 6 }} />
-                          <Text style={styles.confirmedTitle}>CONFIRMED BAPTISM SCHEDULE</Text>
-                        </View>
-                        <View style={styles.scheduleGrid}>
-                          <View style={styles.scheduleItem}>
-                            <View style={styles.scheduleIconWrap}>
-                              <Calendar size={15} color="#065F46" />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.scheduleItemLabel}>BAPTISM DATE</Text>
-                              <Text style={styles.scheduleItemVal}>
-                                {formatDateDisplay(currentCandidateRequest.confirmedDate)}
-                              </Text>
-                            </View>
-                          </View>
-
-                          {currentCandidateRequest.confirmedTime ? (
-                            <View style={styles.scheduleItem}>
-                              <View style={styles.scheduleIconWrap}>
-                                <Clock size={15} color="#065F46" />
-                              </View>
-                              <View style={{ flex: 1 }}>
-                                <Text style={styles.scheduleItemLabel}>TIME</Text>
-                                <Text style={styles.scheduleItemVal}>
-                                  {currentCandidateRequest.confirmedTime}
-                                </Text>
-                              </View>
-                            </View>
-                          ) : null}
-
-                          {currentCandidateRequest.confirmedLocation ? (
-                            <View style={[styles.scheduleItem, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-                              <View style={styles.scheduleIconWrap}>
-                                <MapPin size={15} color="#065F46" />
-                              </View>
-                              <View style={{ flex: 1 }}>
-                                <Text style={styles.scheduleItemLabel}>VENUE</Text>
-                                <Text style={styles.scheduleItemVal}>
-                                  {currentCandidateRequest.confirmedLocation}
-                                </Text>
-                              </View>
-                            </View>
-                          ) : null}
-                        </View>
+              (() => {
+                const badge = getStatusBadge(currentCandidateRequest.status);
+                const BadgeIcon = badge.icon;
+                return (
+                  <View style={[styles.alreadySubmittedCard, { backgroundColor: cardBg, borderColor }]}>
+                    <View style={styles.alreadyTopRow}>
+                      <View style={[styles.candidateAvatar, { backgroundColor: accentSoftBg, borderColor: accentBorder }]}>
+                        <Text style={[styles.candidateAvatarTxt, { color: accentColor }]}>
+                          {(currentCandidateRequest.memberName || 'C')[0].toUpperCase()}
+                        </Text>
                       </View>
-                    )}
-
-                  {/* Admin Remarks Notice */}
-                  {currentCandidateRequest.adminRemarks ? (
-                    <View style={styles.adminRemarkBox}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                        <Info size={14} color="#1E40AF" style={{ marginRight: 6 }} />
-                        <Text style={styles.adminRemarkTitle}>Pastoral Remarks / Guidance:</Text>
+                      <View style={{ flex: 1, marginLeft: 12 }}>
+                        <Text style={[styles.alreadyTitle, { color: primaryText }]} numberOfLines={1}>
+                          {currentCandidateRequest.memberName}
+                        </Text>
+                        <Text style={[styles.alreadySub, { color: secondaryText }]}>
+                          Submitted {formatDateTimeDisplay(currentCandidateRequest.createdAt)}
+                        </Text>
                       </View>
-                      <Text style={styles.adminRemarkTxt}>{currentCandidateRequest.adminRemarks}</Text>
+                      <View style={[styles.statusBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
+                        <BadgeIcon size={12} color={badge.text} style={{ marginRight: 4 }} />
+                        <Text style={[styles.statusBadgeTxt, { color: badge.text }]}>{badge.label}</Text>
+                      </View>
                     </View>
-                  ) : null}
 
-                  {/* Summary Metric Tiles */}
-                  <View style={styles.metricGrid}>
-                    <View style={styles.metricCard}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                        <Calendar size={12} color="#64748B" style={{ marginRight: 5 }} />
-                        <Text style={styles.metricLabel}>PREFERRED DATE</Text>
-                      </View>
-                      <Text style={styles.metricVal}>
-                        {formatDateDisplay(currentCandidateRequest.preferredDate) || 'Flexible'}
-                      </Text>
+                    <View
+                      style={[
+                        styles.statusBanner,
+                        { backgroundColor: badge.bg, borderColor: badge.border, borderLeftColor: badge.text, marginTop: 14 },
+                      ]}
+                    >
+                      <BadgeIcon size={18} color={badge.text} style={{ marginRight: 10, marginTop: 1 }} />
+                      <Text style={[styles.statusBannerTxt, { color: badge.text }]}>{badge.desc}</Text>
                     </View>
-                    <View style={styles.metricCard}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                        <Droplets size={12} color="#64748B" style={{ marginRight: 5 }} />
-                        <Text style={styles.metricLabel}>PREVIOUS BAPTISM</Text>
-                      </View>
-                      <Text style={styles.metricVal}>
-                        {currentCandidateRequest.previousBaptism ? 'Yes (Earlier)' : 'No (First Time)'}
-                      </Text>
+
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+                      <TouchableOpacity
+                        style={[styles.primaryCtaBtn, { backgroundColor: primaryBtnBg, flex: 1 }]}
+                        onPress={() => {
+                          setExpandedRequestId(currentCandidateRequest.id);
+                          handleSwitchTab('my_requests');
+                        }}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={[styles.primaryCtaBtnTxt, { color: primaryBtnText }]}>View Request Status</Text>
+                        <ArrowRight size={16} color={primaryBtnText} style={{ marginLeft: 6 }} />
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[styles.secondaryCtaBtn, { backgroundColor: subtleBg, borderColor }]}
+                        onPress={handleSelectOther}
+                        activeOpacity={0.8}
+                      >
+                        <Plus size={15} color={primaryText} style={{ marginRight: 4 }} />
+                        <Text style={[styles.secondaryCtaBtnTxt, { color: primaryText }]}>Other</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
-
-                  {/* Reason for Baptism */}
-                  {currentCandidateRequest.reason ? (
-                    <View style={styles.reasonCard}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                        <MessageSquare size={13} color="#0F4C5C" style={{ marginRight: 6 }} />
-                        <Text style={styles.reasonCardTitle}>REASON FOR BAPTISM</Text>
-                      </View>
-                      <Text style={styles.reasonCardText}>"{currentCandidateRequest.reason}"</Text>
-                    </View>
-                  ) : null}
-
-                  {currentCandidateRequest.additionalNotes ? (
-                    <View style={[styles.reasonCard, { marginTop: 8 }]}>
-                      <Text style={styles.reasonCardTitle}>ADDITIONAL NOTES</Text>
-                      <Text style={styles.reasonCardText}>{currentCandidateRequest.additionalNotes}</Text>
-                    </View>
-                  ) : null}
-
-                  {/* Candidate Information Details Card */}
-                  <View style={styles.candidateDetailsCard}>
-                    <Text style={styles.cardSectionTitle}>CANDIDATE DETAILS</Text>
-
-                    <View style={styles.detailRow}>
-                      <User size={14} color="#64748B" style={styles.detailRowIcon} />
-                      <Text style={styles.detailRowLabel}>Name:</Text>
-                      <Text style={styles.detailRowVal}>{currentCandidateRequest.memberName}</Text>
-                    </View>
-
-                    <View style={styles.detailRow}>
-                      <Phone size={14} color="#64748B" style={styles.detailRowIcon} />
-                      <Text style={styles.detailRowLabel}>Phone:</Text>
-                      <Text style={styles.detailRowVal}>{currentCandidateRequest.memberPhone}</Text>
-                    </View>
-
-                    {currentCandidateRequest.gender ? (
-                      <View style={styles.detailRow}>
-                        <User size={14} color="#64748B" style={styles.detailRowIcon} />
-                        <Text style={styles.detailRowLabel}>Gender:</Text>
-                        <Text style={styles.detailRowVal}>{currentCandidateRequest.gender}</Text>
-                      </View>
-                    ) : null}
-
-                    {currentCandidateRequest.age ? (
-                      <View style={styles.detailRow}>
-                        <User size={14} color="#64748B" style={styles.detailRowIcon} />
-                        <Text style={styles.detailRowLabel}>Age:</Text>
-                        <Text style={styles.detailRowVal}>{currentCandidateRequest.age} yrs</Text>
-                      </View>
-                    ) : null}
-
-                    {currentCandidateRequest.dob ? (
-                      <View style={styles.detailRow}>
-                        <Calendar size={14} color="#64748B" style={styles.detailRowIcon} />
-                        <Text style={styles.detailRowLabel}>DOB:</Text>
-                        <Text style={styles.detailRowVal}>{formatDateDisplay(currentCandidateRequest.dob)}</Text>
-                      </View>
-                    ) : null}
-
-                    {currentCandidateRequest.address ? (
-                      <View style={[styles.detailRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-                        <MapPin size={14} color="#64748B" style={styles.detailRowIcon} />
-                        <Text style={styles.detailRowLabel}>Address:</Text>
-                        <Text style={[styles.detailRowVal, { flex: 1 }]}>{currentCandidateRequest.address}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  {/* Status History Timeline */}
-                  {currentCandidateRequest.history && currentCandidateRequest.history.length > 0 && (
-                    <View style={styles.timelineContainer}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
-                        <History size={15} color="#0F4C5C" style={{ marginRight: 6 }} />
-                        <Text style={styles.timelineHeaderTitle}>STATUS HISTORY</Text>
-                      </View>
-
-                      <View style={styles.timelineList}>
-                        {currentCandidateRequest.history.map((h, hIdx) => {
-                          const isLast = hIdx === (currentCandidateRequest.history?.length || 0) - 1;
-                          const hBadge = getStatusBadge(h.status || 'pending');
-                          const HIcon = hBadge.icon;
-
-                          return (
-                            <View key={hIdx} style={styles.timelineRow}>
-                              {/* Left track: Icon node + connecting line */}
-                              <View style={styles.timelineTrack}>
-                                <View style={[styles.timelineNode, { backgroundColor: hBadge.bg, borderColor: hBadge.border }]}>
-                                  <HIcon size={12} color={hBadge.text} />
-                                </View>
-                                {!isLast && <View style={styles.timelineConnector} />}
-                              </View>
-
-                              {/* Right body: Badge, note, timestamp */}
-                              <View style={[styles.timelineBody, isLast && { paddingBottom: 4 }]}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                                  <View style={[styles.timelineBadge, { backgroundColor: hBadge.bg, borderColor: hBadge.border }]}>
-                                    <Text style={[styles.timelineBadgeTxt, { color: hBadge.text }]}>
-                                      {h.status?.toUpperCase().replace('_', ' ')}
-                                    </Text>
-                                  </View>
-                                </View>
-                                <Text style={styles.timelineNoteTxt}>
-                                  {formatDatesInText(h.note || 'Status updated')}
-                                </Text>
-                                <View style={styles.timelineDateRow}>
-                                  <Clock size={11} color="#94A3B8" style={{ marginRight: 4 }} />
-                                  <Text style={styles.timelineDateTxt}>
-                                    {formatDateTimeDisplay(h.timestamp)}
-                                  </Text>
-                                </View>
-                              </View>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  )}
-                </View>
-
-                {/* Pastoral Help note */}
-                <View style={styles.helpCard}>
-                  <Info size={16} color="#0F4C5C" style={{ marginRight: 8, marginTop: 1 }} />
-                  <Text style={styles.helpCardText}>
-                    To update schedule or ask questions about this baptism request, please reach out to the church pastoral office.
-                  </Text>
-                </View>
-              </View>
+                );
+              })()
             ) : (
-              /* IF CANDIDATE HAS NOT SUBMITTED -> SHOW APPLICATION FORM */
-              <View>
-                <Text style={styles.sectionHeader}>
-                  {isOtherSelected ? 'APPLY FOR FAMILY MEMBER / KID' : `APPLY FOR ${memberName.toUpperCase() || 'BAPTISM'}`}
+              /* Application Form inside themed surface card */
+              <View style={[styles.formCard, { backgroundColor: cardBg, borderColor }]}>
+                <Text style={[styles.formCardHeading, { color: primaryText }]}>
+                  {isOtherSelected ? 'New Family / Kid Candidate' : `Application for ${memberName || 'Candidate'}`}
+                </Text>
+                <Text style={[styles.formCardSub, { color: secondaryText }]}>
+                  Complete the details below so the pastoral team can schedule preparation & baptism.
                 </Text>
 
                 {/* Member Name */}
                 <View style={styles.formGroup}>
-                  <Text style={styles.label}>Member / Candidate Name *</Text>
-                  <View style={styles.inputBox}>
-                    <User size={16} color="#64748B" style={{ marginRight: 8 }} />
+                  <Text style={[styles.label, { color: primaryText }]}>Member / Candidate Name *</Text>
+                  <View style={[styles.inputBox, { backgroundColor: subtleBg, borderColor }]}>
+                    <User size={16} color={secondaryText} style={{ marginRight: 8 }} />
                     <TextInput
-                      style={styles.inputText}
+                      style={[styles.inputText, { color: primaryText }]}
                       value={memberName}
                       onChangeText={setMemberName}
-                      placeholder="Enter Candidate Full Name"
-                      placeholderTextColor="#94A3B8"
+                      placeholder="Enter candidate full name"
+                      placeholderTextColor={secondaryText}
                     />
                   </View>
                 </View>
 
                 {/* Mobile Number */}
                 <View style={styles.formGroup}>
-                  <Text style={styles.label}>Contact Phone Number</Text>
-                  <View style={styles.inputBox}>
-                    <Phone size={16} color="#64748B" style={{ marginRight: 8 }} />
+                  <Text style={[styles.label, { color: primaryText }]}>Contact Phone Number</Text>
+                  <View style={[styles.inputBox, { backgroundColor: subtleBg, borderColor }]}>
+                    <Phone size={16} color={secondaryText} style={{ marginRight: 8 }} />
                     <TextInput
-                      style={styles.inputText}
+                      style={[styles.inputText, { color: primaryText }]}
                       value={memberPhone}
                       onChangeText={setMemberPhone}
                       keyboardType="phone-pad"
-                      placeholder="Contact Mobile Number"
-                      placeholderTextColor="#94A3B8"
+                      placeholder="Contact mobile number"
+                      placeholderTextColor={secondaryText}
                     />
                   </View>
                 </View>
 
-                {/* Date of Birth & Age */}
+                {/* DOB & Age */}
                 <View style={styles.twoColRow}>
-                  <View style={[styles.formGroup, { flex: 1.4, marginRight: 8 }]}>
-                    <Text style={styles.label}>Date of Birth</Text>
+                  <View style={[styles.formGroup, { flex: 1.4, marginRight: 10 }]}>
+                    <Text style={[styles.label, { color: primaryText }]}>Date of Birth</Text>
                     <TouchableOpacity
-                      style={[styles.inputBox, { justifyContent: 'space-between' }]}
+                      style={[styles.inputBox, { backgroundColor: subtleBg, borderColor, justifyContent: 'space-between' }]}
                       onPress={() => setDobPickerVisible(true)}
+                      activeOpacity={0.8}
                     >
-                      <Text style={{ fontSize: 14, color: dob ? '#1E293B' : '#94A3B8', fontWeight: dob ? '600' : '400' }}>
+                      <Text style={{ fontSize: 14, color: dob ? primaryText : secondaryText, fontWeight: dob ? '600' : '400' }}>
                         {dob ? formatDateDisplay(dob) : 'Select DOB'}
                       </Text>
-                      <Calendar size={16} color="#64748B" />
+                      <Calendar size={16} color={secondaryText} />
                     </TouchableOpacity>
                   </View>
 
                   <View style={[styles.formGroup, { flex: 0.8 }]}>
-                    <Text style={styles.label}>Age (Years)</Text>
-                    <View style={styles.inputBox}>
+                    <Text style={[styles.label, { color: primaryText }]}>Age (Yrs)</Text>
+                    <View style={[styles.inputBox, { backgroundColor: subtleBg, borderColor }]}>
                       <TextInput
-                        style={[styles.inputText, { textAlign: 'center' }]}
+                        style={[styles.inputText, { color: primaryText, textAlign: 'center' }]}
                         value={age}
                         onChangeText={setAge}
                         keyboardType="numeric"
                         placeholder="Age"
-                        placeholderTextColor="#94A3B8"
+                        placeholderTextColor={secondaryText}
                       />
                     </View>
                   </View>
@@ -996,72 +1338,102 @@ export default function BaptismRequestScreen({ navigation }: any) {
 
                 {/* Gender */}
                 <View style={styles.formGroup}>
-                  <Text style={styles.label}>Gender</Text>
+                  <Text style={[styles.label, { color: primaryText }]}>Gender</Text>
                   <View style={{ flexDirection: 'row', gap: 10 }}>
-                    {(['Male', 'Female'] as const).map(g => (
-                      <TouchableOpacity
-                        key={g}
-                        style={[styles.genderBtn, gender === g && styles.genderBtnActive]}
-                        onPress={() => setGender(g)}
-                      >
-                        <Text style={[styles.genderBtnTxt, gender === g && styles.genderBtnTxtActive]}>
-                          {g === 'Male' ? '👨 Male' : '👩 Female'}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                    {(['Male', 'Female'] as const).map(g => {
+                      const active = gender === g;
+                      return (
+                        <TouchableOpacity
+                          key={g}
+                          activeOpacity={0.8}
+                          style={[
+                            styles.choiceChip,
+                            {
+                              backgroundColor: active ? accentSoftBg : subtleBg,
+                              borderColor: active ? accentColor : borderColor,
+                            },
+                          ]}
+                          onPress={() => setGender(g)}
+                        >
+                          <Text
+                            style={[
+                              styles.choiceChipTxt,
+                              { color: active ? accentColor : secondaryText, fontWeight: active ? '800' : '600' },
+                            ]}
+                          >
+                            {g}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
 
                 {/* Address */}
                 <View style={styles.formGroup}>
-                  <Text style={styles.label}>Address / Village / City</Text>
-                  <View style={styles.inputBox}>
-                    <MapPin size={16} color="#64748B" style={{ marginRight: 8 }} />
+                  <Text style={[styles.label, { color: primaryText }]}>Address / Village / City</Text>
+                  <View style={[styles.inputBox, { backgroundColor: subtleBg, borderColor }]}>
+                    <MapPin size={16} color={secondaryText} style={{ marginRight: 8 }} />
                     <TextInput
-                      style={styles.inputText}
+                      style={[styles.inputText, { color: primaryText }]}
                       value={address}
                       onChangeText={setAddress}
                       placeholder="Enter street, village or city"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={secondaryText}
                     />
                   </View>
                 </View>
 
                 {/* Previous Baptism Status */}
                 <View style={styles.formGroup}>
-                  <Text style={styles.label}>Have you been baptized before?</Text>
+                  <Text style={[styles.label, { color: primaryText }]}>Have you been baptized before?</Text>
                   <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <TouchableOpacity
-                      style={[styles.genderBtn, previousBaptism === 'No' && styles.genderBtnActive]}
-                      onPress={() => setPreviousBaptism('No')}
-                    >
-                      <Text style={[styles.genderBtnTxt, previousBaptism === 'No' && styles.genderBtnTxtActive]}>
-                        No (First Time Baptism)
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.genderBtn, previousBaptism === 'Yes' && styles.genderBtnActive]}
-                      onPress={() => setPreviousBaptism('Yes')}
-                    >
-                      <Text style={[styles.genderBtnTxt, previousBaptism === 'Yes' && styles.genderBtnTxtActive]}>
-                        Yes (Previously Baptized)
-                      </Text>
-                    </TouchableOpacity>
+                    {(
+                      [
+                        { value: 'No', label: 'No (First Time)' },
+                        { value: 'Yes', label: 'Yes (Earlier)' },
+                      ] as const
+                    ).map(opt => {
+                      const active = previousBaptism === opt.value;
+                      return (
+                        <TouchableOpacity
+                          key={opt.value}
+                          activeOpacity={0.8}
+                          style={[
+                            styles.choiceChip,
+                            {
+                              backgroundColor: active ? accentSoftBg : subtleBg,
+                              borderColor: active ? accentColor : borderColor,
+                            },
+                          ]}
+                          onPress={() => setPreviousBaptism(opt.value)}
+                        >
+                          <Text
+                            style={[
+                              styles.choiceChipTxt,
+                              { color: active ? accentColor : secondaryText, fontWeight: active ? '800' : '600' },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
 
                 {/* Reason for Baptism */}
                 <View style={styles.formGroup}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={styles.label}>Reason for Baptism *</Text>
-                    <Text style={{ fontSize: 11, color: '#94A3B8' }}>Required</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <Text style={[styles.label, { color: primaryText, marginBottom: 0 }]}>Reason for Baptism *</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: accentColor }}>Required</Text>
                   </View>
                   <TextInput
-                    style={[styles.inputBox, styles.textArea]}
+                    style={[styles.textAreaInput, { backgroundColor: subtleBg, borderColor, color: primaryText }]}
                     value={reason}
                     onChangeText={setReason}
-                    placeholder="Tell us about faith in Jesus Christ and why baptism is desired..."
-                    placeholderTextColor="#94A3B8"
+                    placeholder="Share your faith in Jesus Christ and why baptism is desired..."
+                    placeholderTextColor={secondaryText}
                     multiline
                     numberOfLines={4}
                     textAlignVertical="top"
@@ -1070,30 +1442,37 @@ export default function BaptismRequestScreen({ navigation }: any) {
 
                 {/* Preferred Baptism Date */}
                 <View style={styles.formGroup}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={styles.label}>Preferred Baptism Date *</Text>
-                    <Text style={{ fontSize: 11, color: '#94A3B8' }}>Required</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <Text style={[styles.label, { color: primaryText, marginBottom: 0 }]}>Preferred Baptism Date *</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: accentColor }}>Required</Text>
                   </View>
                   <TouchableOpacity
-                    style={[styles.inputBox, { justifyContent: 'space-between' }]}
+                    style={[styles.inputBox, { backgroundColor: subtleBg, borderColor, justifyContent: 'space-between' }]}
                     onPress={() => setPreferredDatePickerVisible(true)}
+                    activeOpacity={0.8}
                   >
-                    <Text style={{ fontSize: 14, color: preferredDate ? '#1E293B' : '#94A3B8', fontWeight: preferredDate ? '600' : '400' }}>
-                      {preferredDate ? formatDateDisplay(preferredDate) : 'Select Preferred Date'}
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        color: preferredDate ? primaryText : secondaryText,
+                        fontWeight: preferredDate ? '600' : '400',
+                      }}
+                    >
+                      {preferredDate ? formatDateDisplay(preferredDate) : 'Select preferred date'}
                     </Text>
-                    <Calendar size={18} color="#0F4C5C" />
+                    <Calendar size={17} color={accentColor} />
                   </TouchableOpacity>
                 </View>
 
                 {/* Additional Notes */}
                 <View style={styles.formGroup}>
-                  <Text style={styles.label}>Additional Notes / Prayer Needs (Optional)</Text>
+                  <Text style={[styles.label, { color: primaryText }]}>Additional Notes / Prayer Needs (Optional)</Text>
                   <TextInput
-                    style={[styles.inputBox, styles.textArea, { height: 75 }]}
+                    style={[styles.textAreaInput, { backgroundColor: subtleBg, borderColor, color: primaryText, minHeight: 84 }]}
                     value={additionalNotes}
                     onChangeText={setAdditionalNotes}
-                    placeholder="Any health considerations, specific questions, or notes for the pastoral team..."
-                    placeholderTextColor="#94A3B8"
+                    placeholder="Any health considerations, questions, or prayer requests..."
+                    placeholderTextColor={secondaryText}
                     multiline
                     numberOfLines={3}
                     textAlignVertical="top"
@@ -1102,16 +1481,23 @@ export default function BaptismRequestScreen({ navigation }: any) {
 
                 {/* Submit Button */}
                 <TouchableOpacity
-                  style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
+                  style={[
+                    styles.submitBtn,
+                    { backgroundColor: primaryBtnBg },
+                    submitting && { opacity: 0.7 },
+                  ]}
                   onPress={handleSubmitRequest}
                   disabled={submitting}
+                  activeOpacity={0.85}
                 >
                   {submitting ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
+                    <ActivityIndicator color={primaryBtnText} size="small" />
                   ) : (
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Send size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-                      <Text style={styles.submitBtnTxt}>Submit Baptism Request</Text>
+                      <Send size={17} color={primaryBtnText} style={{ marginRight: 8 }} />
+                      <Text style={[styles.submitBtnTxt, { color: primaryBtnText }]}>
+                        Submit Baptism Request
+                      </Text>
                     </View>
                   )}
                 </TouchableOpacity>
@@ -1127,7 +1513,7 @@ export default function BaptismRequestScreen({ navigation }: any) {
         mode="date"
         maximumDate={new Date()}
         onConfirm={date => {
-          setDob(date.toISOString().split('T')[0]);
+          setDob(formatLocalYMD(date));
           setDobPickerVisible(false);
         }}
         onCancel={() => setDobPickerVisible(false)}
@@ -1139,7 +1525,7 @@ export default function BaptismRequestScreen({ navigation }: any) {
         mode="date"
         minimumDate={new Date()}
         onConfirm={date => {
-          setPreferredDate(date.toISOString().split('T')[0]);
+          setPreferredDate(formatLocalYMD(date));
           setPreferredDatePickerVisible(false);
         }}
         onCancel={() => setPreferredDatePickerVisible(false)}
@@ -1157,207 +1543,290 @@ export default function BaptismRequestScreen({ navigation }: any) {
             onPress: () => {
               setAlertConfig(prev => ({ ...prev, visible: false }));
               if (alertConfig.onConfirm) alertConfig.onConfirm();
-            }
-          }
+            },
+          },
         ]}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  container: {
     flex: 1,
-    backgroundColor: '#0F4C5C'
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 16
-  },
-  headerTop: {
+  headerRow: {
     flexDirection: 'row',
-    alignItems: 'center'
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    borderBottomWidth: 1.2,
   },
-  headerTitle: {
+  circularBackBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerTitleText: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 0.3
+    letterSpacing: -0.3,
   },
-  headerSub: {
-    fontSize: 12,
-    color: '#E0F2FE',
-    fontWeight: '500',
-    marginTop: 2
+  tabsContainer: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginTop: 14,
+    marginBottom: 4,
+    borderRadius: 14,
+    padding: 4,
+    borderWidth: 1,
   },
-  content: {
+  tabBtn: {
     flex: 1,
-    backgroundColor: '#F8FAFC'
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: 10,
+    gap: 6,
+  },
+  tabText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  loadingState: {
+    paddingVertical: 70,
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 12,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  emptyCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 28,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  emptyIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  emptyDesc: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginBottom: 22,
+  },
+  primaryCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  primaryCtaBtnTxt: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  secondaryCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  secondaryCtaBtnTxt: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  requestsTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
   },
   sectionHeader: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#64748B',
-    letterSpacing: 0.8,
-    marginBottom: 12,
-    marginLeft: 2,
-    marginTop: 4
+    letterSpacing: 0.7,
+    marginBottom: 10,
+  },
+  smallActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  smallActionBtnTxt: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  formIntroCard: {
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+  },
+  introIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  formIntroTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  formIntroText: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   candidateSelectorContainer: {
-    marginBottom: 16
+    marginBottom: 18,
   },
   candidateSectionLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
-    color: '#0F4C5C',
-    letterSpacing: 0.6
+    letterSpacing: 0.7,
   },
   candidateChipsScroll: {
-    paddingVertical: 4
+    paddingRight: 8,
+    gap: 10,
   },
   candidateChip: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    paddingHorizontal: 14,
     paddingVertical: 10,
-    marginRight: 10,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    minWidth: 140,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1
-  },
-  candidateChipActive: {
-    borderColor: '#0F4C5C',
-    backgroundColor: '#F0FDFA'
+    paddingHorizontal: 14,
+    borderWidth: 1.2,
+    minWidth: 135,
   },
   candidateChipOther: {
-    borderStyle: 'dashed'
+    borderStyle: 'dashed',
   },
   candidateChipName: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#334155'
-  },
-  candidateChipNameActive: {
-    color: '#0F4C5C',
-    fontWeight: '800'
+    maxWidth: 140,
   },
   candidateChipRelation: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500'
-  },
-  candidateChipRelationActive: {
-    color: '#0F4C5C'
+    fontSize: 11.5,
+    fontWeight: '600',
   },
   chipMiniBadge: {
     marginLeft: 6,
     paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 8,
-    borderWidth: 0.8
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   chipMiniBadgeTxt: {
-    fontSize: 9,
-    fontWeight: '800'
+    fontSize: 9.5,
+    fontWeight: '800',
   },
-  // Request Card Styles
+  alreadySubmittedCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+  },
+  alreadyTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  alreadyTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  alreadySub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
   requestCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2
   },
   candidateHeaderCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12
+    marginBottom: 12,
   },
   candidateAvatar: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#0F4C5C',
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#0F4C5C',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 2
   },
   candidateAvatarTxt: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800'
+    fontSize: 17,
+    fontWeight: '800',
   },
   candidateNameTxt: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0F172A'
   },
   relationBadge: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
-    marginRight: 6
+    borderWidth: 1,
   },
   relationBadgeTxt: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
-    color: '#475569'
   },
   candidatePhoneTxt: {
     fontSize: 12,
-    color: '#64748B'
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 20,
-    borderWidth: 1
+    borderWidth: 1,
   },
   statusBadgeTxt: {
     fontSize: 11,
-    fontWeight: '700'
+    fontWeight: '800',
   },
   submissionDateBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#F1F5F9'
+    borderBottomWidth: 1,
   },
   submissionDateTxt: {
-    fontSize: 11,
-    color: '#64748B'
+    fontSize: 12,
   },
   statusBanner: {
     flexDirection: 'row',
@@ -1366,351 +1835,287 @@ const styles = StyleSheet.create({
     padding: 12,
     borderWidth: 1,
     borderLeftWidth: 4,
-    marginBottom: 14
+    marginBottom: 14,
   },
   statusBannerTxt: {
     flex: 1,
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '600',
-    lineHeight: 18
+    lineHeight: 19,
   },
   confirmedScheduleBox: {
-    backgroundColor: '#F0FDF4',
     borderRadius: 14,
     padding: 14,
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    marginBottom: 14
+    marginBottom: 14,
+    borderWidth: 1,
   },
   confirmedHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10
+    marginBottom: 12,
   },
   confirmedTitle: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#047857',
-    letterSpacing: 0.6
+    letterSpacing: 0.6,
   },
   scheduleGrid: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: '#DCFCE7'
+    gap: 10,
   },
   scheduleItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#F0FDF4'
   },
   scheduleIconWrap: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: '#DCFCE7',
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10
+    marginRight: 12,
   },
   scheduleItemLabel: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '700',
-    color: '#047857',
-    letterSpacing: 0.4
+    letterSpacing: 0.5,
   },
   scheduleItemVal: {
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '800',
-    color: '#065F46',
-    marginTop: 1
+    marginTop: 1,
   },
   adminRemarkBox: {
-    backgroundColor: '#EFF6FF',
     borderRadius: 12,
     padding: 12,
+    marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-    marginBottom: 14
   },
   adminRemarkTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1E40AF',
-    letterSpacing: 0.3
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   adminRemarkTxt: {
     fontSize: 13,
-    color: '#1E3A8A',
-    lineHeight: 18,
-    marginTop: 2
+    lineHeight: 19,
+    fontWeight: '500',
   },
   metricGrid: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 14
+    marginBottom: 12,
   },
   metricCard: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0'
   },
   metricLabel: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#64748B',
-    letterSpacing: 0.5
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   metricVal: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#0F172A',
-    marginTop: 2
   },
   reasonCard: {
-    backgroundColor: '#F8FAFC',
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 14
   },
   reasonCardTitle: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '800',
-    color: '#0F4C5C',
-    letterSpacing: 0.5
+    letterSpacing: 0.5,
   },
   reasonCardText: {
     fontSize: 13,
-    color: '#334155',
-    fontStyle: 'italic',
     lineHeight: 19,
-    marginTop: 2
+    fontStyle: 'italic',
   },
   candidateDetailsCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 14,
+    padding: 14,
+    marginTop: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 14
   },
   cardSectionTitle: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '800',
-    color: '#64748B',
     letterSpacing: 0.6,
-    marginBottom: 8
+    marginBottom: 10,
   },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9'
   },
   detailRowIcon: {
-    marginRight: 8
+    marginRight: 8,
   },
   detailRowLabel: {
-    fontSize: 12,
-    color: '#64748B',
-    width: 80,
-    fontWeight: '500'
+    fontSize: 12.5,
+    fontWeight: '600',
+    width: 68,
   },
   detailRowVal: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#1E293B',
-    flex: 1
+    fontWeight: '600',
   },
   timelineContainer: {
-    marginTop: 6,
-    paddingTop: 14,
+    marginTop: 16,
+    paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9'
   },
   timelineHeaderTitle: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#0F4C5C',
-    letterSpacing: 0.6
+    letterSpacing: 0.6,
   },
   timelineList: {
-    paddingLeft: 2
+    paddingLeft: 4,
   },
   timelineRow: {
     flexDirection: 'row',
-    alignItems: 'stretch'
+    alignItems: 'flex-start',
   },
   timelineTrack: {
     alignItems: 'center',
-    width: 24,
-    marginRight: 10
+    width: 26,
+    marginRight: 12,
   },
   timelineNode: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 2
   },
   timelineConnector: {
-    flex: 1,
     width: 2,
-    backgroundColor: '#E2E8F0',
-    marginVertical: 3
+    flex: 1,
+    minHeight: 28,
+    marginVertical: 4,
   },
   timelineBody: {
     flex: 1,
-    paddingBottom: 16
+    paddingBottom: 16,
   },
   timelineBadge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
-    borderWidth: 1
+    borderWidth: 1,
+    marginBottom: 4,
   },
   timelineBadgeTxt: {
     fontSize: 10,
-    fontWeight: '800'
+    fontWeight: '800',
   },
   timelineNoteTxt: {
-    fontSize: 12.5,
-    color: '#334155',
-    lineHeight: 17,
-    marginTop: 2
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: 18,
   },
   timelineDateRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 4
+    marginTop: 4,
   },
   timelineDateTxt: {
-    fontSize: 10.5,
-    color: '#64748B',
-    fontWeight: '500'
+    fontSize: 11,
+    fontWeight: '500',
   },
   helpCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 4,
+    borderRadius: 14,
+    padding: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0'
+    marginTop: 4,
   },
   helpCardText: {
     flex: 1,
-    fontSize: 12,
-    color: '#475569',
-    lineHeight: 17
+    fontSize: 12.5,
+    lineHeight: 18,
   },
-  // Form Styles
-  formIntroCard: {
-    backgroundColor: '#E0F2FE',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 16,
+  formCard: {
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#BAE6FD'
+    padding: 16,
   },
-  formIntroTitle: {
-    fontSize: 16,
+  formCardHeading: {
+    fontSize: 17,
     fontWeight: '800',
-    color: '#0369A1'
+    marginBottom: 4,
   },
-  formIntroText: {
-    fontSize: 12,
-    color: '#0C4A6E',
-    lineHeight: 17
+  formCardSub: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 18,
   },
   formGroup: {
-    marginBottom: 14
+    marginBottom: 14,
+  },
+  twoColRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
   },
   label: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
-    color: '#334155',
     marginBottom: 6,
-    letterSpacing: 0.3
   },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
     borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 12,
-    paddingVertical: 12
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    height: 48,
   },
   inputText: {
     flex: 1,
-    fontSize: 14,
-    color: '#1E293B',
-    padding: 0
-  },
-  textArea: {
-    height: 90,
-    alignItems: 'flex-start'
-  },
-  twoColRow: {
-    flexDirection: 'row',
-    alignItems: 'center'
-  },
-  genderBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  genderBtnActive: {
-    borderColor: '#0F4C5C',
-    backgroundColor: '#F0FDFA'
-  },
-  genderBtnTxt: {
-    fontSize: 13,
+    fontSize: 14.5,
     fontWeight: '600',
-    color: '#64748B'
   },
-  genderBtnTxtActive: {
-    color: '#0F4C5C',
-    fontWeight: '800'
+  textAreaInput: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    fontWeight: '500',
+    minHeight: 104,
+  },
+  choiceChip: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1.2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  choiceChipTxt: {
+    fontSize: 13,
   },
   submitBtn: {
-    backgroundColor: '#0F4C5C',
     borderRadius: 14,
     paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 10,
-    shadowColor: '#0F4C5C',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4
+    marginTop: 8,
   },
   submitBtnTxt: {
-    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
-    letterSpacing: 0.5
-  }
+    letterSpacing: 0.3,
+  },
 });
