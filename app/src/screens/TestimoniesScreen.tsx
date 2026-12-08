@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -14,8 +14,10 @@ import {
   Platform,
   StatusBar,
   Modal,
+  Pressable,
+  BackHandler,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import {
@@ -32,7 +34,6 @@ import {
   Clock,
   XCircle,
   AlertCircle,
-  Play,
   Trash2,
   Edit3,
   RotateCcw,
@@ -43,7 +44,7 @@ import {
   CheckSquare,
   Square,
   X,
-  MessageCircle,
+  MoreVertical,
 } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -51,6 +52,7 @@ import { useChurch } from '../context/ChurchContext';
 import { RHEMA_CHURCH_ID } from '../constants/ChurchConfig';
 import TestimonyService from '../services/TestimonyService';
 import { CachedImage } from '../components/CachedImage';
+import TestimonyVideoPreview from '../components/TestimonyVideoPreview';
 import { getInstantMemory, readInstantCache, writeInstantCache, makeScopedCacheKey } from '../utils/instantCache';
 import {
   Testimony,
@@ -104,6 +106,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
   const { colors, isDark } = useTheme();
   const { user, member } = useAuth();
   const { churchId } = useChurch();
+  const insets = useSafeAreaInsets();
   const initialTab: ActiveTab = route?.params?.initialTab || 'feed';
 
   const activeChurchId =
@@ -167,10 +170,45 @@ export default function TestimoniesScreen({ route, navigation }: any) {
   const draftTestimonyIdRef = useRef<string>(
     TestimonyService.generateTestimonyId(activeChurchId)
   );
+  const formScrollViewRef = useRef<ScrollView>(null);
+  const videoSectionYRef = useRef<number>(0);
+  const docsSectionYRef = useRef<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [uploadConfig] = useState(() => TestimonyService.getUploadConfig());
   const [showSuccessModal, setShowSuccessModal] = useState<boolean>(false);
+  const [menuVisible, setMenuVisible] = useState<boolean>(false);
+  const [memberProfilesMap, setMemberProfilesMap] = useState<
+    Record<string, { photoURL: string; name: string }>
+  >({});
+  const [viewableFeedIds, setViewableFeedIds] = useState<Set<string>>(() => new Set());
+  const [viewableMineIds, setViewableMineIds] = useState<Set<string>>(() => new Set());
+  const resolvedVideoUrlsRef = useRef<Record<string, string>>({});
+
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 15,
+    minimumViewTime: 60,
+  }).current;
+
+  const onFeedViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: Array<{ item?: Testimony }> }) => {
+    const next = new Set<string>();
+    for (const entry of viewableItems) {
+      if (entry?.item?.testimonyId) {
+        next.add(entry.item.testimonyId);
+      }
+    }
+    setViewableFeedIds(next);
+  }, []);
+
+  const onMineViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: Array<{ item?: Testimony }> }) => {
+    const next = new Set<string>();
+    for (const entry of viewableItems) {
+      if (entry?.item?.testimonyId) {
+        next.add(entry.item.testimonyId);
+      }
+    }
+    setViewableMineIds(next);
+  }, []);
 
   useEffect(() => {
     let isActive = true;
@@ -239,6 +277,73 @@ export default function TestimoniesScreen({ route, navigation }: any) {
       unsubMine();
     };
   }, [activeChurchId, user?.uid, mineCacheKey]);
+
+  // Resolve live member profile photos & names for Feed items
+  useEffect(() => {
+    if (!publicFeed || publicFeed.length === 0) return;
+    const mIds = Array.from(new Set(publicFeed.map((t) => t.memberId).filter(Boolean)));
+    const phs = Array.from(
+      new Set(publicFeed.map((t) => t.memberPhone).filter(Boolean))
+    ) as string[];
+
+    TestimonyService.getChurchMemberPhotos(activeChurchId, mIds, phs)
+      .then((map) => {
+        setMemberProfilesMap((prev) => ({ ...prev, ...map }));
+      })
+      .catch(() => { });
+  }, [publicFeed, activeChurchId]);
+
+  const getMemberDisplay = useCallback(
+    (item: Testimony) => {
+      const cleanPhone = (item.memberPhone || '').replace(/\D/g, '').slice(-10);
+      const profile =
+        (item.memberId && memberProfilesMap[item.memberId]) ||
+        (cleanPhone && memberProfilesMap[cleanPhone]) ||
+        (item.memberPhone && memberProfilesMap[item.memberPhone]);
+
+      return {
+        photoURL: profile?.photoURL || item.memberPhotoUrl || null,
+        name: profile?.name || item.memberName || 'Church Member',
+      };
+    },
+    [memberProfilesMap]
+  );
+
+  const handleHeaderBack = useCallback(() => {
+    if (activeTab !== 'feed') {
+      setActiveTab('feed');
+      return true;
+    }
+    navigation.goBack();
+    return true;
+  }, [activeTab, navigation]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab !== 'feed') {
+        setActiveTab('feed');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeTab]);
+
+  const navigateToDetail = useCallback(
+    (item: Testimony) => {
+      const preloadedVideoUrl = item.videoStoragePath
+        ? resolvedVideoUrlsRef.current[item.testimonyId] ||
+          TestimonyService.getCachedSignedMediaUrl(item.videoStoragePath)
+        : null;
+      navigation.navigate('TestimonyDetail', {
+        testimonyId: item.testimonyId,
+        churchId: item.churchId || activeChurchId,
+        preloadedTestimony: item,
+        preloadedVideoUrl,
+      });
+    },
+    [navigation, activeChurchId]
+  );
 
   // Helper to check whether a testimony belongs to the currently logged-in member
   const isMySubmission = (item: Testimony): boolean => {
@@ -706,9 +811,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
         description.trim() ||
         (writtenContent.trim()
           ? writtenContent.trim().slice(0, 180)
-          : hasVideo
-            ? 'Video Testimony'
-            : 'Testimony');
+          : '');
 
       if (editingTestimony) {
         await TestimonyService.updateMemberTestimony(
@@ -863,20 +966,109 @@ export default function TestimoniesScreen({ route, navigation }: any) {
   };
 
   // --- Render Public Feed Card ---
-  const renderFeedCard = ({ item }: { item: Testimony }) => {
+  const renderFeedCard = ({ item, index }: { item: Testimony; index: number }) => {
     const hasVideo = Boolean(item.videoStoragePath);
-    const previewText =
-      item.description || item.writtenContent || 'Tap to view complete testimony';
+    const { photoURL: memberPhoto, name: memberName } = getMemberDisplay(item);
+    const rawDesc = (item.description || '').trim();
+    const trimmedDesc = /^(video testimony|testimony)$/i.test(rawDesc) ? '' : rawDesc;
+    const trimmedWritten = (item.writtenContent || '').trim();
+    const showDescription = Boolean(trimmedDesc);
+    const showWrittenSnippet = Boolean(trimmedWritten && trimmedWritten !== trimmedDesc);
+    const isVideoViewable =
+      activeTab === 'feed' &&
+      (viewableFeedIds.size > 0 ? viewableFeedIds.has(item.testimonyId) : index < 4);
+
+    if (hasVideo) {
+      return (
+        <TouchableOpacity
+          activeOpacity={0.96}
+          onPress={() => navigateToDetail(item)}
+          style={[
+            styles.card,
+            styles.videoFeedCard,
+            {
+              backgroundColor: cardBg,
+              borderColor,
+            },
+          ]}
+        >
+          {/* YouTube-Style Full-Bleed 16:9 Video Preview at Top */}
+          <TestimonyVideoPreview
+            videoStoragePath={item.videoStoragePath!}
+            durationMs={item.videoDurationMs}
+            isActive={isVideoViewable}
+            accentColor={accentColor}
+            onUrlResolved={(url) => {
+              resolvedVideoUrlsRef.current[item.testimonyId] = url;
+            }}
+          />
+
+          {/* YouTube-Style Details Below Video: Title + Description first, Member Name below */}
+          <View style={styles.videoCardBody}>
+            <View style={styles.ytInfoRow}>
+              {memberPhoto ? (
+                <CachedImage source={{ uri: memberPhoto }} style={styles.avatarImg} />
+              ) : (
+                <View
+                  style={[
+                    styles.avatarPlaceholder,
+                    { backgroundColor: subtleBg, borderColor },
+                  ]}
+                >
+                  <User size={18} color={secondaryTextColor} />
+                </View>
+              )}
+
+              <View style={{ flex: 1 }}>
+                {item.title ? (
+                  <Text style={[styles.ytCardTitle, { color: primaryTextColor }]}>
+                    {item.title}
+                  </Text>
+                ) : null}
+
+                {showDescription ? (
+                  <Text
+                    style={[
+                      styles.ytCardDesc,
+                      { color: secondaryTextColor },
+                    ]}
+                  >
+                    {trimmedDesc}
+                  </Text>
+                ) : null}
+
+                {showWrittenSnippet ? (
+                  <Text
+                    style={[
+                      styles.ytCardDesc,
+                      { color: primaryTextColor, opacity: 0.9 },
+                    ]}
+                    numberOfLines={3}
+                  >
+                    {trimmedWritten}
+                  </Text>
+                ) : null}
+
+                <View style={styles.ytMetaRow}>
+                  <Text style={[styles.ytMetaAuthor, { color: secondaryTextColor }]}>
+                    {memberName}
+                  </Text>
+                  <Text style={[styles.ytMetaDot, { color: secondaryTextColor }]}>•</Text>
+                  <Text style={[styles.ytMetaDate, { color: secondaryTextColor }]}>
+                    {formatDate(item.publishedAt || item.createdAt) || 'Published'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+        </TouchableOpacity>
+      );
+    }
 
     return (
       <TouchableOpacity
         activeOpacity={0.88}
-        onPress={() =>
-          navigation.navigate('TestimonyDetail', {
-            testimonyId: item.testimonyId,
-            churchId: item.churchId || activeChurchId,
-          })
-        }
+        onPress={() => navigateToDetail(item)}
         style={[
           styles.card,
           {
@@ -887,8 +1079,8 @@ export default function TestimoniesScreen({ route, navigation }: any) {
       >
         {/* Author Header */}
         <View style={styles.cardHeaderRow}>
-          {item.memberPhotoUrl ? (
-            <CachedImage source={{ uri: item.memberPhotoUrl }} style={styles.avatarImg} />
+          {memberPhoto ? (
+            <CachedImage source={{ uri: memberPhoto }} style={styles.avatarImg} />
           ) : (
             <View
               style={[
@@ -900,8 +1092,8 @@ export default function TestimoniesScreen({ route, navigation }: any) {
             </View>
           )}
           <View style={{ flex: 1 }}>
-            <Text style={[styles.memberNameText, { color: primaryTextColor }]} numberOfLines={1}>
-              {item.memberName || 'Church Member'}
+            <Text style={[styles.memberNameText, { color: primaryTextColor }]}>
+              {memberName}
             </Text>
             <View style={styles.cardSubMetaRow}>
               <Calendar size={11} color={secondaryTextColor} />
@@ -910,69 +1102,41 @@ export default function TestimoniesScreen({ route, navigation }: any) {
               </Text>
             </View>
           </View>
-          {item.category ? (
-            <View
-              style={[
-                styles.categoryChip,
-                { backgroundColor: subtleBg, borderColor },
-              ]}
-            >
-              <Sparkles size={11} color={accentColor} />
-              <Text style={[styles.categoryChipText, { color: primaryTextColor }]}>
-                {item.category}
-              </Text>
-            </View>
-          ) : null}
         </View>
 
-        {/* Title */}
-        <Text style={[styles.cardTitle, { color: primaryTextColor }]} numberOfLines={2}>
+        {/* Full Title */}
+        <Text style={[styles.cardTitle, { color: primaryTextColor }]}>
           {item.title}
         </Text>
 
-        {/* Video Thumbnail Preview Banner */}
-        {hasVideo ? (
-          <View
-            style={[
-              styles.videoBannerPreview,
-              { backgroundColor: subtleBg, borderColor },
-            ]}
-          >
-            <View style={[styles.videoPlayCircle, { backgroundColor: accentColor }]}>
-              <Play size={18} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.videoBannerTitle, { color: primaryTextColor }]}>
-                Video Testimony
-              </Text>
-              <Text style={[styles.videoBannerSub, { color: secondaryTextColor }]} numberOfLines={1}>
-                {item.videoDurationMs
-                  ? `Duration ${formatDuration(item.videoDurationMs)} • Tap to watch in-app`
-                  : 'Tap to watch video inside the app'}
-              </Text>
-            </View>
-          </View>
+        {showDescription ? (
+          <Text style={[styles.cardDescription, { color: secondaryTextColor }]}>
+            {trimmedDesc}
+          </Text>
         ) : null}
 
-        <Text
-          style={[styles.cardDescription, { color: secondaryTextColor }]}
-          numberOfLines={hasVideo ? 2 : 3}
-        >
-          {previewText}
-        </Text>
+        {showWrittenSnippet ? (
+          <Text
+            style={[
+              styles.cardDescription,
+              { color: primaryTextColor, opacity: 0.9 },
+            ]}
+            numberOfLines={4}
+          >
+            {trimmedWritten}
+          </Text>
+        ) : null}
+
+        {!showDescription && !showWrittenSnippet ? (
+          <Text style={[styles.cardDescription, { color: secondaryTextColor }]}>
+            Tap to view complete testimony
+          </Text>
+        ) : null}
 
         {/* Footer Actions */}
         <View style={[styles.cardFooter, { borderTopColor: borderColor }]}>
           <View style={styles.formatPillRow}>
-            {hasVideo && (
-              <View style={styles.formatMiniPill}>
-                <VideoIcon size={12} color={accentColor} />
-                <Text style={[styles.formatMiniText, { color: accentColor }]}>
-                  Video
-                </Text>
-              </View>
-            )}
-            {Boolean(item.writtenContent) && (
+            {Boolean(trimmedWritten) && (
               <View style={styles.formatMiniPill}>
                 <BookOpen size={12} color={secondaryTextColor} />
                 <Text style={[styles.formatMiniText, { color: secondaryTextColor }]}>
@@ -993,7 +1157,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
 
           <View style={styles.ctaActionRow}>
             <Text style={[styles.ctaActionText, { color: accentColor }]}>
-              {hasVideo ? 'Watch Video' : 'Read More'}
+              Read More
             </Text>
             <ChevronRight size={15} color={accentColor} strokeWidth={2.4} />
           </View>
@@ -1003,14 +1167,22 @@ export default function TestimoniesScreen({ route, navigation }: any) {
   };
 
   // --- Render My Testimony Card ---
-  const renderMyTestimonyCard = ({ item }: { item: Testimony }) => {
+  const renderMyTestimonyCard = ({ item, index }: { item: Testimony; index: number }) => {
     const statusBadge = getStatusStyle(item.status);
     const StatusIcon = statusBadge.icon;
+    const hasVideo = Boolean(item.videoStoragePath);
+    const rawDesc = (item.description || '').trim();
+    const trimmedDesc = /^(video testimony|testimony)$/i.test(rawDesc) ? '' : rawDesc;
+    const trimmedWritten = (item.writtenContent || '').trim();
+    const isVideoViewable =
+      activeTab === 'mine' &&
+      (viewableMineIds.size > 0 ? viewableMineIds.has(item.testimonyId) : index < 4);
 
     return (
       <View
         style={[
           styles.card,
+          hasVideo && styles.videoFeedCard,
           {
             backgroundColor: cardBg,
             borderColor,
@@ -1018,82 +1190,117 @@ export default function TestimoniesScreen({ route, navigation }: any) {
         ]}
       >
         <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() =>
-            navigation.navigate('TestimonyDetail', {
-              testimonyId: item.testimonyId,
-              churchId: item.churchId || activeChurchId,
-            })
-          }
+          activeOpacity={0.96}
+          onPress={() => navigateToDetail(item)}
         >
-          <View style={styles.myCardTopRow}>
-            <View
-              style={[
-                styles.statusBadge,
-                {
-                  backgroundColor: statusBadge.bg,
-                  borderColor: statusBadge.border,
-                  borderWidth: 1,
-                },
-              ]}
-            >
-              <StatusIcon size={12} color={statusBadge.text} />
-              <Text style={[styles.statusBadgeText, { color: statusBadge.text }]}>
-                {item.status}
+          {hasVideo ? (
+            <TestimonyVideoPreview
+              videoStoragePath={item.videoStoragePath!}
+              durationMs={item.videoDurationMs}
+              isActive={isVideoViewable}
+              accentColor={accentColor}
+              onUrlResolved={(url) => {
+                resolvedVideoUrlsRef.current[item.testimonyId] = url;
+              }}
+            />
+          ) : null}
+
+          <View style={hasVideo ? styles.videoCardBody : undefined}>
+            <View style={styles.myCardTopRow}>
+              <View
+                style={[
+                  styles.statusBadge,
+                  {
+                    backgroundColor: statusBadge.bg,
+                    borderColor: statusBadge.border,
+                    borderWidth: 1,
+                  },
+                ]}
+              >
+                <StatusIcon size={12} color={statusBadge.text} />
+                <Text style={[styles.statusBadgeText, { color: statusBadge.text }]}>
+                  {item.status}
+                </Text>
+              </View>
+
+              <View style={styles.myCardMetaRight}>
+                <View style={styles.privacyTag}>
+                  {item.privacy === 'Private' ? (
+                    <>
+                      <Lock size={12} color={secondaryTextColor} />
+                      <Text style={[styles.privacyTagText, { color: secondaryTextColor }]}>
+                        Private
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Globe size={12} color={accentColor} />
+                      <Text style={[styles.privacyTagText, { color: accentColor }]}>
+                        Public
+                      </Text>
+                    </>
+                  )}
+                </View>
+              </View>
+            </View>
+
+            <Text style={[styles.cardTitle, { color: primaryTextColor }]}>
+              {item.title}
+            </Text>
+
+            <View style={[styles.cardSubMetaRow, { marginBottom: 8, marginTop: -2 }]}>
+              <Calendar size={11} color={secondaryTextColor} />
+              <Text style={[styles.dateText, { color: secondaryTextColor }]}>
+                {formatDate(item.publishedAt || item.createdAt) || 'Submitted recently'}
               </Text>
             </View>
 
-            <View style={styles.privacyTag}>
-              {item.privacy === 'Private' ? (
-                <>
-                  <Lock size={12} color={secondaryTextColor} />
-                  <Text style={[styles.privacyTagText, { color: secondaryTextColor }]}>
-                    Private
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Globe size={12} color={accentColor} />
-                  <Text style={[styles.privacyTagText, { color: accentColor }]}>
-                    Public
-                  </Text>
-                </>
-              )}
-            </View>
-          </View>
+            {trimmedDesc ? (
+              <Text style={[styles.cardDescription, { color: secondaryTextColor }]}>
+                {trimmedDesc}
+              </Text>
+            ) : null}
 
-          <Text style={[styles.cardTitle, { color: primaryTextColor }]} numberOfLines={2}>
-            {item.title}
-          </Text>
+            {trimmedWritten && trimmedWritten !== trimmedDesc ? (
+              <Text
+                style={[
+                  styles.cardDescription,
+                  { color: primaryTextColor, opacity: 0.9, marginTop: trimmedDesc ? -4 : 0 },
+                ]}
+                numberOfLines={3}
+              >
+                {trimmedWritten}
+              </Text>
+            ) : null}
 
-          <Text
-            style={[styles.cardDescription, { color: secondaryTextColor }]}
-            numberOfLines={2}
-          >
-            {item.description || item.writtenContent || 'Tap to view testimony details'}
-          </Text>
-
-          {item.status === 'Rejected' && item.rejectionReason ? (
-            <View
-              style={[
-                styles.rejectionAlertBox,
-                {
-                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEE2E2',
-                  borderColor: isDark ? 'rgba(239, 68, 68, 0.3)' : '#FECACA',
-                },
-              ]}
-            >
-              <AlertCircle size={15} color="#DC2626" />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rejectionAlertTitle}>Admin Review Note:</Text>
-                <Text style={styles.rejectionAlertBody}>{item.rejectionReason}</Text>
+            {item.status === 'Rejected' && item.rejectionReason ? (
+              <View
+                style={[
+                  styles.rejectionAlertBox,
+                  {
+                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEE2E2',
+                    borderColor: isDark ? 'rgba(239, 68, 68, 0.3)' : '#FECACA',
+                  },
+                ]}
+              >
+                <AlertCircle size={15} color="#DC2626" />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rejectionAlertTitle}>Admin Review Note:</Text>
+                  <Text style={styles.rejectionAlertBody}>{item.rejectionReason}</Text>
+                </View>
               </View>
-            </View>
-          ) : null}
+            ) : null}
+          </View>
         </TouchableOpacity>
 
         {/* Member Card Actions */}
-        <View style={[styles.myCardActionRow, { borderTopColor: borderColor }]}>
+        <View
+          style={[
+            styles.myCardActionRow,
+            { borderTopColor: borderColor },
+            hasVideo && { marginHorizontal: 14, marginBottom: 14 },
+          ]}
+        >
           <TouchableOpacity
             style={[
               styles.secondaryActionBtn,
@@ -1161,7 +1368,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
       <View style={[styles.headerRow, { borderBottomColor: isDark ? '#2E2E2E' : '#CBD5E1' }]}>
         <TouchableOpacity
           style={styles.circularBackBtn}
-          onPress={() => navigation.goBack()}
+          onPress={handleHeaderBack}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           activeOpacity={0.8}
         >
@@ -1169,83 +1376,22 @@ export default function TestimoniesScreen({ route, navigation }: any) {
         </TouchableOpacity>
 
         <Text style={[styles.headerTitleText, { color: primaryTextColor }]} numberOfLines={1}>
-          Testimonies
+          {activeTab === 'share'
+            ? editingTestimony
+              ? 'Edit Testimony'
+              : 'Publish Testimony'
+            : activeTab === 'mine'
+              ? 'My Testimonies'
+              : 'Testimonies'}
         </Text>
 
-        <View style={styles.headerRightSpacer} />
-      </View>
-
-      {/* Reusable Segmented Tabs (Matches Prayer & Care Cell Tabs) */}
-      <View
-        style={[
-          styles.tabsContainer,
-          { backgroundColor: cardBg, borderColor },
-        ]}
-      >
         <TouchableOpacity
-          style={[
-            styles.tabBtn,
-            activeTab === 'feed' && { backgroundColor: accentColor },
-          ]}
-          onPress={() => setActiveTab('feed')}
-          activeOpacity={0.85}
+          style={styles.circularBackBtn}
+          onPress={() => setMenuVisible(true)}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          activeOpacity={0.8}
         >
-          <Sparkles
-            size={14}
-            color={activeTab === 'feed' ? '#FFFFFF' : secondaryTextColor}
-          />
-          <Text
-            style={[
-              styles.tabBtnText,
-              { color: activeTab === 'feed' ? '#FFFFFF' : secondaryTextColor },
-            ]}
-          >
-            Feed ({otherMembersFeed.length})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.tabBtn,
-            activeTab === 'share' && { backgroundColor: accentColor },
-          ]}
-          onPress={() => setActiveTab('share')}
-          activeOpacity={0.85}
-        >
-          <PlusCircle
-            size={14}
-            color={activeTab === 'share' ? '#FFFFFF' : secondaryTextColor}
-          />
-          <Text
-            style={[
-              styles.tabBtnText,
-              { color: activeTab === 'share' ? '#FFFFFF' : secondaryTextColor },
-            ]}
-          >
-            {editingTestimony ? 'Edit' : 'Share'}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.tabBtn,
-            activeTab === 'mine' && { backgroundColor: accentColor },
-          ]}
-          onPress={() => setActiveTab('mine')}
-          activeOpacity={0.85}
-        >
-          <User
-            size={14}
-            color={activeTab === 'mine' ? '#FFFFFF' : secondaryTextColor}
-          />
-          <Text
-            style={[
-              styles.tabBtnText,
-              { color: activeTab === 'mine' ? '#FFFFFF' : secondaryTextColor },
-            ]}
-          >
-            My ({myTestimonies.length})
-          </Text>
+          <MoreVertical size={20} color={primaryTextColor} strokeWidth={2.2} />
         </TouchableOpacity>
       </View>
 
@@ -1257,7 +1403,10 @@ export default function TestimoniesScreen({ route, navigation }: any) {
             <View
               style={[
                 styles.searchBox,
-                { backgroundColor: cardBg, borderColor },
+                {
+                  backgroundColor: cardBg,
+                  borderColor: isDark ? '#3F3F46' : '#CBD5E1',
+                },
               ]}
             >
               <Search size={16} color={secondaryTextColor} />
@@ -1282,6 +1431,9 @@ export default function TestimoniesScreen({ route, navigation }: any) {
             >
               {['All', ...TESTIMONY_CATEGORIES].map((cat) => {
                 const selected = selectedCategoryFilter === cat;
+                const selectedBg = isDark ? '#FFFFFF' : '#111827';
+                const selectedText = isDark ? '#111827' : '#FFFFFF';
+                const unselectedBorder = isDark ? '#3F3F46' : '#CBD5E1';
                 return (
                   <TouchableOpacity
                     key={cat}
@@ -1290,15 +1442,15 @@ export default function TestimoniesScreen({ route, navigation }: any) {
                     style={[
                       styles.filterChip,
                       {
-                        backgroundColor: selected ? accentColor : cardBg,
-                        borderColor: selected ? accentColor : borderColor,
+                        backgroundColor: selected ? selectedBg : cardBg,
+                        borderColor: selected ? selectedBg : unselectedBorder,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.filterChipText,
-                        { color: selected ? '#FFFFFF' : secondaryTextColor },
+                        { color: selected ? selectedText : primaryTextColor },
                       ]}
                     >
                       {cat}
@@ -1315,9 +1467,15 @@ export default function TestimoniesScreen({ route, navigation }: any) {
             </View>
           ) : filteredFeed.length === 0 ? (
             <View style={styles.emptyState}>
-              <View style={[styles.emptyIconBox, { backgroundColor: subtleBg, borderColor }]}>
-                <MessageCircle size={44} color={secondaryTextColor} />
-              </View>
+              <Image
+                source={
+                  isDark
+                    ? require('../../assets/testimonies_empty_dark.png')
+                    : require('../../assets/testimonies_empty_light.png')
+                }
+                style={styles.emptyStateIllustration}
+                resizeMode="contain"
+              />
               <Text style={[styles.emptyTitle, { color: primaryTextColor }]}>
                 No Published Testimonies Yet
               </Text>
@@ -1325,12 +1483,23 @@ export default function TestimoniesScreen({ route, navigation }: any) {
                 Be the first to glorify God by sharing your personal testimony with your church family!
               </Text>
               <TouchableOpacity
-                style={[styles.primaryActionBtn, { backgroundColor: accentColor }]}
+                style={[
+                  styles.primaryActionBtn,
+                  styles.emptyPublishBtn,
+                  { backgroundColor: isDark ? '#FFFFFF' : '#111827' },
+                ]}
                 onPress={() => setActiveTab('share')}
                 activeOpacity={0.85}
               >
-                <PlusCircle size={16} color="#FFFFFF" />
-                <Text style={styles.primaryActionBtnTxt}>Share Testimony</Text>
+                <PlusCircle size={16} color={isDark ? '#111827' : '#FFFFFF'} />
+                <Text
+                  style={[
+                    styles.primaryActionBtnTxt,
+                    { color: isDark ? '#111827' : '#FFFFFF' },
+                  ]}
+                >
+                  Publish Testimony
+                </Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -1340,10 +1509,11 @@ export default function TestimoniesScreen({ route, navigation }: any) {
               renderItem={renderFeedCard}
               contentContainerStyle={styles.listContainer}
               showsVerticalScrollIndicator={false}
-              initialNumToRender={8}
-              maxToRenderPerBatch={6}
+              initialNumToRender={6}
+              maxToRenderPerBatch={4}
               windowSize={5}
-              removeClippedSubviews={Platform.OS === 'android'}
+              viewabilityConfig={viewabilityConfig}
+              onViewableItemsChanged={onFeedViewableItemsChanged}
             />
           )}
         </View>
@@ -1356,6 +1526,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
+            ref={formScrollViewRef}
             contentContainerStyle={styles.formContainer}
             showsVerticalScrollIndicator={false}
           >
@@ -1403,27 +1574,47 @@ export default function TestimoniesScreen({ route, navigation }: any) {
               ).map((fmt) => {
                 const IconComp = fmt.icon;
                 const active = selectedFormat === fmt.key;
+                const activeBorder = isDark ? '#FFFFFF' : '#111827';
+                const inactiveBorder = isDark ? '#3F3F46' : '#CBD5E1';
                 return (
                   <TouchableOpacity
                     key={fmt.key}
-                    onPress={() => setSelectedFormat(fmt.key)}
+                    onPress={() => {
+                      setSelectedFormat(fmt.key);
+                      if (fmt.key === 'Video') {
+                        requestAnimationFrame(() => {
+                          formScrollViewRef.current?.scrollTo({
+                            y: Math.max(0, videoSectionYRef.current - 12),
+                            animated: true,
+                          });
+                        });
+                      } else if (fmt.key === 'Document') {
+                        requestAnimationFrame(() => {
+                          formScrollViewRef.current?.scrollTo({
+                            y: Math.max(0, docsSectionYRef.current - 12),
+                            animated: true,
+                          });
+                        });
+                      }
+                    }}
                     activeOpacity={0.8}
                     style={[
                       styles.formatCard,
                       {
                         backgroundColor: active ? subtleBg : cardBg,
-                        borderColor: active ? accentColor : borderColor,
+                        borderColor: active ? activeBorder : inactiveBorder,
+                        borderWidth: active ? 1.8 : 1,
                       },
                     ]}
                   >
                     <IconComp
                       size={18}
-                      color={active ? accentColor : secondaryTextColor}
+                      color={active ? activeBorder : secondaryTextColor}
                     />
                     <Text
                       style={[
                         styles.formatCardTxt,
-                        { color: active ? accentColor : primaryTextColor },
+                        { color: active ? activeBorder : primaryTextColor },
                       ]}
                     >
                       {fmt.label}
@@ -1536,6 +1727,9 @@ export default function TestimoniesScreen({ route, navigation }: any) {
 
             {/* 6. Video Upload Section */}
             <View
+              onLayout={(e) => {
+                videoSectionYRef.current = e.nativeEvent.layout.y;
+              }}
               style={[
                 styles.sectionBox,
                 { backgroundColor: cardBg, borderColor },
@@ -1650,6 +1844,9 @@ export default function TestimoniesScreen({ route, navigation }: any) {
 
             {/* 7. Documents Attachments */}
             <View
+              onLayout={(e) => {
+                docsSectionYRef.current = e.nativeEvent.layout.y;
+              }}
               style={[
                 styles.sectionBox,
                 { backgroundColor: cardBg, borderColor },
@@ -1870,26 +2067,31 @@ export default function TestimoniesScreen({ route, navigation }: any) {
               style={[
                 styles.primaryActionBtn,
                 {
-                  backgroundColor: accentColor,
+                  backgroundColor: isDark ? '#FFFFFF' : '#111827',
                   opacity: isSubmitting || videoUploading ? 0.65 : 1,
                 },
               ]}
             >
               {isSubmitting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator
+                  size="small"
+                  color={isDark ? '#111827' : '#FFFFFF'}
+                />
               ) : (
-                <>
-                  <Sparkles size={17} color="#FFFFFF" />
-                  <Text style={styles.primaryActionBtnTxt}>
-                    {editingTestimony
-                      ? privacy === 'Private'
-                        ? 'Save Private Testimony'
-                        : 'Update & Submit for Review'
-                      : privacy === 'Private'
-                        ? 'Submit Private Testimony'
-                        : 'Submit Public Testimony'}
-                  </Text>
-                </>
+                <Text
+                  style={[
+                    styles.primaryActionBtnTxt,
+                    { color: isDark ? '#111827' : '#FFFFFF' },
+                  ]}
+                >
+                  {editingTestimony
+                    ? privacy === 'Private'
+                      ? 'Save Private Testimony'
+                      : 'Update & Submit for Review'
+                    : privacy === 'Private'
+                      ? 'Submit Private Testimony'
+                      : 'Submit Public Testimony'}
+                </Text>
               )}
             </TouchableOpacity>
           </ScrollView>
@@ -1905,9 +2107,15 @@ export default function TestimoniesScreen({ route, navigation }: any) {
             </View>
           ) : myTestimonies.length === 0 ? (
             <View style={styles.emptyState}>
-              <View style={[styles.emptyIconBox, { backgroundColor: subtleBg, borderColor }]}>
-                <BookOpen size={44} color={secondaryTextColor} />
-              </View>
+              <Image
+                source={
+                  isDark
+                    ? require('../../assets/testimonies_empty_dark.png')
+                    : require('../../assets/testimonies_empty_light.png')
+                }
+                style={styles.emptyStateIllustration}
+                resizeMode="contain"
+              />
               <Text style={[styles.emptyTitle, { color: primaryTextColor }]}>
                 No Testimonies Submitted Yet
               </Text>
@@ -1915,12 +2123,23 @@ export default function TestimoniesScreen({ route, navigation }: any) {
                 Share your personal testimony publicly with church members or privately for pastoral encouragement.
               </Text>
               <TouchableOpacity
-                style={[styles.primaryActionBtn, { backgroundColor: accentColor }]}
+                style={[
+                  styles.primaryActionBtn,
+                  styles.emptyPublishBtn,
+                  { backgroundColor: isDark ? '#FFFFFF' : '#111827' },
+                ]}
                 onPress={() => setActiveTab('share')}
                 activeOpacity={0.85}
               >
-                <PlusCircle size={16} color="#FFFFFF" />
-                <Text style={styles.primaryActionBtnTxt}>Share Testimony</Text>
+                <PlusCircle size={16} color={isDark ? '#111827' : '#FFFFFF'} />
+                <Text
+                  style={[
+                    styles.primaryActionBtnTxt,
+                    { color: isDark ? '#111827' : '#FFFFFF' },
+                  ]}
+                >
+                  Publish Testimony
+                </Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -1930,14 +2149,93 @@ export default function TestimoniesScreen({ route, navigation }: any) {
               renderItem={renderMyTestimonyCard}
               contentContainerStyle={styles.listContainer}
               showsVerticalScrollIndicator={false}
-              initialNumToRender={8}
-              maxToRenderPerBatch={6}
+              initialNumToRender={6}
+              maxToRenderPerBatch={4}
               windowSize={5}
-              removeClippedSubviews={Platform.OS === 'android'}
+              viewabilityConfig={viewabilityConfig}
+              onViewableItemsChanged={onMineViewableItemsChanged}
             />
           )}
         </View>
       )}
+
+      {/* ── Top-Right Three-Dot Dropdown Menu ── */}
+      <Modal
+        visible={menuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuVisible(false)}
+      >
+        <Pressable
+          style={styles.menuBackdrop}
+          onPress={() => setMenuVisible(false)}
+        >
+          <View
+            style={[
+              styles.dropdownMenuCard,
+              {
+                top: Math.max(insets.top, 12) + 52,
+                backgroundColor: cardBg,
+                borderColor: isDark ? '#3F3F46' : '#CBD5E1',
+              },
+            ]}
+          >
+            {activeTab !== 'feed' && (
+              <TouchableOpacity
+                style={[styles.dropdownMenuItem, { borderBottomColor: borderColor, borderBottomWidth: StyleSheet.hairlineWidth }]}
+                onPress={() => {
+                  setMenuVisible(false);
+                  setActiveTab('feed');
+                }}
+                activeOpacity={0.75}
+              >
+                <Sparkles size={17} color={primaryTextColor} />
+                <Text style={[styles.dropdownMenuItemTxt, { color: primaryTextColor }]}>
+                  Testimonies Feed
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={[styles.dropdownMenuItem, { borderBottomColor: borderColor, borderBottomWidth: StyleSheet.hairlineWidth }]}
+              onPress={() => {
+                setMenuVisible(false);
+                setActiveTab('share');
+              }}
+              activeOpacity={0.75}
+            >
+              <PlusCircle size={17} color={accentColor} />
+              <Text style={[styles.dropdownMenuItemTxt, { color: primaryTextColor }]}>
+                Publish
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.dropdownMenuItem}
+              onPress={() => {
+                setMenuVisible(false);
+                setActiveTab('mine');
+              }}
+              activeOpacity={0.75}
+            >
+              <User size={17} color={primaryTextColor} />
+              <Text style={[styles.dropdownMenuItemTxt, { color: primaryTextColor }]}>
+                My Testimonies
+              </Text>
+              <View
+                style={[
+                  styles.dropdownCountPill,
+                  { backgroundColor: subtleBg, borderColor },
+                ]}
+              >
+                <Text style={[styles.dropdownCountTxt, { color: secondaryTextColor }]}>
+                  {myTestimonies.length}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
 
       {/* ── Public Testimony Submission Success Modal ── */}
       <Modal
@@ -2029,49 +2327,65 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
   },
-  // Segmented Tabs Container (Matches Prayer & Care Cell Tabs)
-  tabsContainer: {
-    flexDirection: 'row',
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 8,
-    padding: 4,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  tabBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  tabBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
   // Filter Section
   filterSection: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 12,
     paddingBottom: 4,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 42,
-    gap: 8,
-    marginBottom: 10,
+    borderWidth: 1.4,
+    borderRadius: 24,
+    paddingHorizontal: 15,
+    height: 44,
+    gap: 9,
+    marginBottom: 11,
   },
   searchInput: {
     flex: 1,
     fontSize: 14,
     paddingVertical: 0,
+  },
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.18)',
+  },
+  dropdownMenuCard: {
+    position: 'absolute',
+    right: 16,
+    minWidth: 205,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+  },
+  dropdownMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  dropdownMenuItemTxt: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '600',
+  },
+  dropdownCountPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  dropdownCountTxt: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   categoryFilterScroll: {
     paddingBottom: 6,
@@ -2103,6 +2417,51 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 8,
+  },
+  videoFeedCard: {
+    padding: 0,
+    overflow: 'hidden',
+  },
+  videoCardBody: {
+    padding: 14,
+  },
+  ytInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 11,
+  },
+  ytCardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 22,
+    marginBottom: 4,
+  },
+  ytCardDesc: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginBottom: 6,
+  },
+  ytMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  ytMetaAuthor: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  ytMetaDot: {
+    fontSize: 11,
+    opacity: 0.7,
+  },
+  ytMetaDate: {
+    fontSize: 12,
+  },
+  myCardMetaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -2136,48 +2495,11 @@ const styles = StyleSheet.create({
   dateText: {
     fontSize: 11,
   },
-  categoryChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  categoryChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
   cardTitle: {
     fontSize: 17,
     fontWeight: '700',
     lineHeight: 23,
     marginBottom: 8,
-  },
-  videoBannerPreview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 10,
-  },
-  videoPlayCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  videoBannerTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  videoBannerSub: {
-    fontSize: 11,
   },
   cardDescription: {
     fontSize: 14,
@@ -2552,16 +2874,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
-    paddingVertical: 60,
+    paddingTop: 12,
+    paddingBottom: 78,
   },
-  emptyIconBox: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
+  emptyStateIllustration: {
+    width: 126,
+    height: 215,
+    marginBottom: 12,
+  },
+  emptyPublishBtn: {
+    paddingHorizontal: 24,
+    borderRadius: 24,
   },
   emptyTitle: {
     fontSize: 17,

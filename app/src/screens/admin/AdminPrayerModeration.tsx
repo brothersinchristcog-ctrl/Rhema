@@ -276,7 +276,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
     try {
       const verse = verseParam !== undefined ? verseParam : selectedVerses[id];
       if (responseText && responseText.trim()) {
-        await FirestoreService.addPrayerComment(id, responseText.trim(), adminName);
+        await FirestoreService.addPrayerComment(id, responseText.trim(), adminName, 'admin');
       }
       await FirestoreService.markAsAnswered(id, responseText, adminName, true, verse);
       
@@ -312,7 +312,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
     try {
       const verse = verseParam !== undefined ? verseParam : selectedVerses[id];
       if (responseText && responseText.trim()) {
-        await FirestoreService.addPrayerComment(id, responseText.trim(), adminName);
+        await FirestoreService.addPrayerComment(id, responseText.trim(), adminName, 'admin');
       }
       await FirestoreService.markAsAnswered(id, responseText, adminName, false, verse);
       

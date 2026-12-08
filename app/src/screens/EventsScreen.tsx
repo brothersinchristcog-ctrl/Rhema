@@ -19,7 +19,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { 
   ArrowLeft, 
   MapPin, 
-  CalendarCheck,
   Calendar,
   Clock,
   Play,
@@ -685,14 +684,18 @@ export default function EventsScreen({ navigation }: any) {
             </View>
           ) : (
             <View style={styles.emptyState}>
-              <CalendarCheck size={56} color={isDark ? '#475569' : '#CBD5E1'} strokeWidth={1.5} />
+              <Image
+                source={require('../../assets/events_empty.png')}
+                style={styles.emptyIllustration}
+                resizeMode="contain"
+              />
               <Text style={[styles.emptyTitle, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
                 {activeTab === 'past' ? t('events.noPastEvents') : t('events.noUpcomingEvents')}
               </Text>
               <Text style={[styles.emptySub, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                {activeTab === 'thisWeek' 
-                  ? (t('events.noThisWeek') || 'No events scheduled for this week.')
-                  : (t('events.noUpcomingSub') || 'Check back later for newly scheduled church services and events.')}
+                {activeTab === 'thisWeek'
+                  ? 'No events scheduled for this week.'
+                  : 'Check back later for newly scheduled church services and events.'}
               </Text>
             </View>
           )
@@ -1044,8 +1047,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.25,
   },
 
-    emptyState: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, paddingBottom: 60 },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', marginTop: 14 },
+  emptyState: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, paddingTop: 20, paddingBottom: 60 },
+  emptyIllustration: { width: 126, height: 215 },
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', marginTop: 12 },
   emptySub: { fontSize: 14, color: '#94a3b8', textAlign: 'center', marginTop: 8 },
 
   // Show More Pagination Button (Past Events)

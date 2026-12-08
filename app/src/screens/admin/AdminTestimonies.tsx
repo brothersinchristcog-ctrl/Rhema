@@ -14,13 +14,14 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Video, ResizeMode, AVPlaybackStatus } from 'expo-av';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import {
-  Sparkles,
   Search,
   CheckCircle2,
   XCircle,
@@ -28,8 +29,6 @@ import {
   Clock,
   Lock,
   Globe,
-  Play,
-  Pause,
   RotateCcw,
   FileText,
   Image as ImageIcon,
@@ -44,8 +43,6 @@ import {
   X,
   BookOpen,
   Video as VideoIcon,
-  Maximize2,
-  Minimize2,
 } from 'lucide-react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useVideoOrientationController } from '../../utils/videoOrientation';
@@ -70,6 +67,39 @@ const ADMIN_CATEGORIES: TestimonyStatus[] = [
   'Approved',
   'Published',
   'Rejected',
+];
+
+const TESTIMONY_CARD_PALETTES = [
+  {
+    accentLight: '#7C5C48', // 1. Warm Bronze
+    accentDark: '#D4B59E',
+    tintLight: ['rgba(124, 92, 72, 0.11)', 'rgba(124, 92, 72, 0.04)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(212, 181, 158, 0.14)', 'rgba(212, 181, 158, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#4338CA', // 2. Royal Indigo
+    accentDark: '#A5B4FC',
+    tintLight: ['rgba(67, 56, 202, 0.11)', 'rgba(67, 56, 202, 0.04)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(165, 180, 252, 0.15)', 'rgba(165, 180, 252, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#BE123C', // 3. Crimson Rose
+    accentDark: '#FDA4AF',
+    tintLight: ['rgba(190, 18, 60, 0.10)', 'rgba(190, 18, 60, 0.03)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(253, 164, 175, 0.14)', 'rgba(253, 164, 175, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#D97706', // 4. Warm Amber Gold
+    accentDark: '#FDE68A',
+    tintLight: ['rgba(217, 119, 6, 0.11)', 'rgba(217, 119, 6, 0.04)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(253, 230, 138, 0.14)', 'rgba(253, 230, 138, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
+  {
+    accentLight: '#0F766E', // 5. Deep Ocean Teal
+    accentDark: '#5EEAD4',
+    tintLight: ['rgba(15, 118, 110, 0.10)', 'rgba(15, 118, 110, 0.03)', 'rgba(255, 255, 255, 0)'] as const,
+    tintDark: ['rgba(94, 234, 212, 0.14)', 'rgba(94, 234, 212, 0.05)', 'rgba(24, 24, 30, 0)'] as const,
+  },
 ];
 
 const formatDate = (ts: any): string => {
@@ -128,9 +158,9 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
     secondaryText,
     borderColor: adminBorderColor,
   } = useAdminTheme();
+  const activeAccent = isDark ? '#3B82F6' : adminColors?.accent || '#2563EB';
 
   const accentColor = isDark ? '#38BDF8' : '#2563EB';
-  const activeTabColor = isDark ? '#2563EB' : (adminColors?.accent || '#2563EB');
 
   const { user, member, isPlatformSuperAdmin } = useAuth();
   const { activeChurch } = useChurch();
@@ -151,6 +181,9 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
     useState<TestimonyStatus>('Pending Review');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const topVideoHeight = Math.round((windowWidth * 9) / 16);
+
   // Inspection & Action Modal State
   const [selectedTestimony, setSelectedTestimony] = useState<Testimony | null>(
     null
@@ -167,19 +200,14 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [positionMs, setPositionMs] = useState(0);
-  const [durationMs, setDurationMs] = useState(0);
   const isFocused = useIsFocused();
   const {
     isLandscape: isAdminVideoLandscape,
-    playerHeight: adminVideoHeight,
     handleNativeFullscreenUpdate: handleAdminFullscreenUpdate,
-    toggleOrientation: toggleAdminVideoOrientation,
   } = useVideoOrientationController(
     isFocused && Boolean(selectedTestimony && videoUrl),
     'modal:AdminTestimonyVideo',
-    { theaterInLandscape: false, horizontalPadding: 64, maxPortraitWidth: 600, landscapeVerticalReserve: 96 }
+    { theaterInLandscape: false, horizontalPadding: 0, maxPortraitWidth: 600, landscapeVerticalReserve: 96 }
   );
 
   // Attachments & In-App Document Viewer state
@@ -337,11 +365,11 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
   const handleOpenReviewModal = async (item: Testimony) => {
     setSelectedTestimony(item);
     setMemberSummary(null);
-    setVideoUrl(null);
+    const cachedVideo = item.videoStoragePath
+      ? TestimonyService.getCachedSignedMediaUrl(item.videoStoragePath)
+      : null;
+    setVideoUrl(cachedVideo);
     setVideoError(null);
-    setIsPlaying(false);
-    setPositionMs(0);
-    setDurationMs(item.videoDurationMs || 0);
     setAttachmentUrls({});
 
     // Fetch live Member record from Rhema Church/{churchId}/members/{memberId}
@@ -366,8 +394,8 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
       })
       .catch(() => {});
 
-    // Resolve signed Video URL if present
-    if (item.videoStoragePath) {
+    // Resolve signed Video URL if present and not already cached
+    if (item.videoStoragePath && !cachedVideo) {
       setVideoLoading(true);
       const signed = await TestimonyService.getSignedMediaUrl(item.videoStoragePath);
       if (signed) {
@@ -375,6 +403,8 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
       } else {
         setVideoError('Could not load video stream. Tap Retry.');
       }
+      setVideoLoading(false);
+    } else {
       setVideoLoading(false);
     }
 
@@ -404,29 +434,6 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
       setVideoError('Video stream could not be loaded.');
     }
     setVideoLoading(false);
-  };
-
-  const handleTogglePlayPause = async () => {
-    if (!videoRef.current) return;
-    try {
-      const status = await videoRef.current.getStatusAsync();
-      if (status.isLoaded) {
-        if (status.isPlaying) {
-          await videoRef.current.pauseAsync();
-        } else {
-          await videoRef.current.playAsync();
-        }
-      }
-    } catch {}
-  };
-
-  const handlePlaybackStatusUpdate = (status: AVPlaybackStatus) => {
-    if (!status.isLoaded) return;
-    setIsPlaying(status.isPlaying);
-    setPositionMs(status.positionMillis || 0);
-    if (status.durationMillis && status.durationMillis > 0) {
-      setDurationMs(status.durationMillis);
-    }
   };
 
   const handleOpenAttachment = async (att: TestimonyAttachment) => {
@@ -799,26 +806,28 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
           {ADMIN_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat;
             const count = countsByCategory[cat] || 0;
+            const tabActiveBg = isDark ? '#FFFFFF' : '#000000';
+            const tabActiveFg = isDark ? '#000000' : '#FFFFFF';
+            const tabActiveBadgeBg = isDark
+              ? 'rgba(0, 0, 0, 0.12)'
+              : 'rgba(255, 255, 255, 0.22)';
             return (
               <TouchableOpacity
                 key={cat}
                 onPress={() => setSelectedCategory(cat)}
+                activeOpacity={0.85}
                 style={[
                   styles.categoryTab,
                   {
-                    backgroundColor: active
-                      ? activeTabColor
-                      : cardSurface,
-                    borderColor: active
-                      ? activeTabColor
-                      : adminBorderColor,
+                    backgroundColor: active ? tabActiveBg : cardSurface,
+                    borderColor: active ? tabActiveBg : adminBorderColor,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.categoryTabText,
-                    { color: active ? '#FFFFFF' : primaryText },
+                    { color: active ? tabActiveFg : primaryText },
                   ]}
                 >
                   {cat}
@@ -828,7 +837,7 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
                     styles.countBadge,
                     {
                       backgroundColor: active
-                        ? 'rgba(255,255,255,0.22)'
+                        ? tabActiveBadgeBg
                         : secondarySurface,
                     },
                   ]}
@@ -836,7 +845,7 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
                   <Text
                     style={[
                       styles.countBadgeText,
-                      { color: active ? '#FFFFFF' : primaryText },
+                      { color: active ? tabActiveFg : primaryText },
                     ]}
                   >
                     {count}
@@ -851,11 +860,15 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
       {/* Submissions List */}
       {loading ? (
         <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color={accentColor} />
+          <ActivityIndicator size="large" color={activeAccent} />
         </View>
       ) : filteredTestimonies.length === 0 ? (
         <View style={styles.centerBox}>
-          <Sparkles size={40} color={accentColor} />
+          <Image
+            source={require('../../../assets/admin_testimonies_empty.png')}
+            style={styles.emptyIllustration}
+            resizeMode="contain"
+          />
           <Text style={[styles.emptyTitle, { color: primaryText }]}>
             No {selectedCategory} Testimonies
           </Text>
@@ -869,139 +882,175 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
           keyExtractor={(item) => item.testimonyId}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             const isPriv = item.privacy === 'Private';
             const badge = getBadgeStyle(item.status, isPriv);
             const BadgeIcon = badge.icon;
             const { photoURL, name } = getMemberProfile(item);
+            const palette =
+              TESTIMONY_CARD_PALETTES[index % TESTIMONY_CARD_PALETTES.length];
+            const itemAccent = isDark ? palette.accentDark : palette.accentLight;
+            const itemGradient = isDark ? palette.tintDark : palette.tintLight;
 
             return (
               <TouchableOpacity
                 activeOpacity={0.86}
                 onPress={() => handleOpenReviewModal(item)}
-                style={[
-                  styles.submissionCard,
-                  { backgroundColor: cardSurface, borderColor: adminBorderColor },
-                ]}
+                style={styles.submissionCardWrap}
               >
-                <View style={styles.cardTopRow}>
-                  <View style={styles.memberMiniRow}>
-                    {photoURL ? (
-                      <Image
-                        source={{ uri: photoURL }}
-                        style={styles.memberAvatarCircle}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.memberAvatarCircle,
-                          { backgroundColor: '#2563EB' },
-                        ]}
-                      >
-                        <Text style={styles.memberAvatarInitials}>
-                          {getInitials(name)}
+                <LinearGradient
+                  colors={itemGradient}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={[
+                    styles.submissionCard,
+                    {
+                      borderLeftColor: itemAccent,
+                    },
+                  ]}
+                >
+                  {/* 1px Top Border Line Fading Right into Transparent */}
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={[itemAccent, `${itemAccent}44`, 'rgba(255, 255, 255, 0)']}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.fadingBorderTop}
+                  />
+                  {/* 1px Bottom Border Line Fading Right into Transparent */}
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={[itemAccent, `${itemAccent}44`, 'rgba(255, 255, 255, 0)']}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.fadingBorderBottom}
+                  />
+
+                  <View style={styles.cardTopRow}>
+                    <View style={styles.memberMiniRow}>
+                      {photoURL ? (
+                        <Image
+                          source={{ uri: photoURL }}
+                          style={styles.memberAvatarCircle}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View
+                          style={[
+                            styles.memberAvatarCircle,
+                            { backgroundColor: itemAccent },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.memberAvatarInitials,
+                              { color: isDark ? '#0F172A' : '#FFFFFF' },
+                            ]}
+                          >
+                            {getInitials(name)}
+                          </Text>
+                        </View>
+                      )}
+                      <View style={styles.memberTextCol}>
+                        <Text
+                          style={[styles.memberName, { color: primaryText }]}
+                          numberOfLines={1}
+                        >
+                          {name}
+                        </Text>
+                        <Text
+                          style={[styles.submissionDate, { color: secondaryText }]}
+                          numberOfLines={1}
+                        >
+                          {formatDate(item.createdAt)}
                         </Text>
                       </View>
-                    )}
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[styles.memberName, { color: primaryText }]}
-                        numberOfLines={1}
-                      >
-                        {name}
-                      </Text>
-                      <Text
-                        style={[styles.submissionDate, { color: secondaryText }]}
-                      >
-                        {formatDate(item.createdAt)}
+                    </View>
+
+                    <View style={[styles.statusPill, { backgroundColor: badge.bg }]}>
+                      <BadgeIcon size={11} color={badge.text} />
+                      <Text style={[styles.statusPillText, { color: badge.text }]}>
+                        {isPriv ? 'Private' : item.status}
                       </Text>
                     </View>
                   </View>
 
-                  <View style={[styles.statusPill, { backgroundColor: badge.bg }]}>
-                    <BadgeIcon size={12} color={badge.text} />
-                    <Text style={[styles.statusPillText, { color: badge.text }]}>
-                      {isPriv ? 'Private' : item.status}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text
-                  style={[styles.submissionTitle, { color: primaryText }]}
-                  numberOfLines={2}
-                >
-                  {item.title}
-                </Text>
-
-                <Text
-                  style={[styles.submissionPreview, { color: secondaryText }]}
-                  numberOfLines={2}
-                >
-                  {item.description || item.writtenContent || 'Tap to inspect submission'}
-                </Text>
-
-                {/* Media Badges Row */}
-                <View
-                  style={[
-                    styles.cardFooterRow,
-                    { borderTopColor: adminBorderColor },
-                  ]}
-                >
-                  <View style={styles.mediaIndicatorsRow}>
-                    {item.writtenContent ? (
-                      <View style={styles.mediaIndicator}>
-                        <BookOpen size={13} color={isDark ? '#CBD5E1' : '#64748B'} />
-                        <Text
-                          style={[
-                            styles.mediaIndicatorText,
-                            { color: isDark ? '#E2E8F0' : '#475569' },
-                          ]}
-                        >
-                          Written
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {item.videoStoragePath ? (
-                      <View style={styles.mediaIndicator}>
-                        <VideoIcon size={13} color={accentColor} />
-                        <Text
-                          style={[
-                            styles.mediaIndicatorText,
-                            { color: accentColor },
-                          ]}
-                        >
-                          Video
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {item.attachmentStoragePaths?.length > 0 ? (
-                      <View style={styles.mediaIndicator}>
-                        <FileText size={13} color={isDark ? '#CBD5E1' : '#64748B'} />
-                        <Text
-                          style={[
-                            styles.mediaIndicatorText,
-                            { color: isDark ? '#E2E8F0' : '#475569' },
-                          ]}
-                        >
-                          {item.attachmentStoragePaths.length} Attachment
-                          {item.attachmentStoragePaths.length > 1 ? 's' : ''}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
+                  <Text
+                    style={[styles.submissionTitle, { color: primaryText }]}
+                    numberOfLines={2}
+                  >
+                    {item.title}
+                  </Text>
 
                   <Text
+                    style={[styles.submissionPreview, { color: secondaryText }]}
+                    numberOfLines={2}
+                  >
+                    {item.description || item.writtenContent || 'Tap to inspect submission'}
+                  </Text>
+
+                  {/* Media & Manage Row */}
+                  <View
                     style={[
-                      styles.inspectActionText,
-                      { color: accentColor },
+                      styles.cardFooterRow,
+                      { borderTopColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.08)' },
                     ]}
                   >
-                    Review & Manage →
-                  </Text>
-                </View>
+                    <View style={styles.mediaIndicatorsRow}>
+                      {item.writtenContent ? (
+                        <View style={styles.mediaIndicator}>
+                          <BookOpen size={13} color={secondaryText} />
+                          <Text
+                            style={[
+                              styles.mediaIndicatorText,
+                              { color: secondaryText },
+                            ]}
+                          >
+                            Written
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {item.videoStoragePath ? (
+                        <View style={styles.mediaIndicator}>
+                          <VideoIcon size={13} color={itemAccent} />
+                          <Text
+                            style={[
+                              styles.mediaIndicatorText,
+                              { color: itemAccent },
+                            ]}
+                          >
+                            Video
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {item.attachmentStoragePaths?.length > 0 ? (
+                        <View style={styles.mediaIndicator}>
+                          <FileText size={13} color={secondaryText} />
+                          <Text
+                            style={[
+                              styles.mediaIndicatorText,
+                              { color: secondaryText },
+                            ]}
+                          >
+                            {item.attachmentStoragePaths.length} Attachment
+                            {item.attachmentStoragePaths.length > 1 ? 's' : ''}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.inspectActionText,
+                        { color: itemAccent },
+                      ]}
+                    >
+                      Review & Manage →
+                    </Text>
+                  </View>
+                </LinearGradient>
               </TouchableOpacity>
             );
           }}
@@ -1030,9 +1079,11 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
               >
                 <TouchableOpacity
                   onPress={() => setSelectedTestimony(null)}
-                  style={[styles.backBtn, { backgroundColor: secondarySurface }]}
+                  style={styles.modalBackArrowBtn}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  activeOpacity={0.7}
                 >
-                  <X size={20} color={primaryText} />
+                  <ArrowLeft size={22} color={primaryText} strokeWidth={2.3} />
                 </TouchableOpacity>
                 <Text
                   style={[styles.modalHeaderTitle, { color: primaryText }]}
@@ -1042,152 +1093,132 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
                 </Text>
                 <TouchableOpacity
                   onPress={() => handleDeleteTestimony(selectedTestimony)}
-                  style={[
-                    styles.backBtn,
-                    { backgroundColor: 'rgba(239, 68, 68, 0.12)' },
-                  ]}
+                  style={styles.modalDeleteIconBtn}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  activeOpacity={0.7}
                 >
-                  <Trash2 size={18} color="#EF4444" />
+                  <Trash2 size={20} color="#EF4444" />
                 </TouchableOpacity>
               </View>
+
+              {/* ── PINNED YOUTUBE-STYLE VIDEO AT VERY TOP ── */}
+              {selectedTestimony.videoStoragePath ? (
+                <View
+                  style={[
+                    styles.topPinnedVideoBox,
+                    isAdminVideoLandscape
+                      ? { width: windowWidth, height: Math.min(windowHeight * 0.52, topVideoHeight) }
+                      : { width: windowWidth, height: topVideoHeight },
+                  ]}
+                >
+                  {videoLoading ? (
+                    <View style={styles.videoCenterState}>
+                      <ActivityIndicator size="large" color="#FFFFFF" />
+                      <Text style={styles.videoStateLabel}>Loading video...</Text>
+                    </View>
+                  ) : videoError ? (
+                    <View style={styles.videoCenterState}>
+                      <AlertCircle size={28} color="#EF4444" />
+                      <Text style={styles.videoErrorLabel}>{videoError}</Text>
+                      <TouchableOpacity
+                        style={[styles.retryBtn, { backgroundColor: accentColor }]}
+                        onPress={handleRetryVideo}
+                      >
+                        <RotateCcw size={14} color="#FFFFFF" />
+                        <Text style={styles.retryBtnText}>Retry</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : videoUrl ? (
+                    <Video
+                      ref={videoRef}
+                      source={{ uri: videoUrl }}
+                      style={styles.videoElement}
+                      useNativeControls
+                      resizeMode={ResizeMode.CONTAIN}
+                      shouldPlay={true}
+                      onFullscreenUpdate={handleAdminFullscreenUpdate}
+                      onError={() => setVideoError('Error playing video file.')}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
 
               <ScrollView
                 contentContainerStyle={styles.modalScrollContent}
                 showsVerticalScrollIndicator={false}
               >
-                {/* Submitting Member Details Card */}
-                <View
-                  style={[
-                    styles.sectionCard,
-                    {
-                      backgroundColor: cardSurface,
-                      borderColor: adminBorderColor,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[styles.sectionCardHeading, { color: isDark ? '#94A3B8' : secondaryText }]}
-                  >
-                    SUBMITTING MEMBER DETAILS
-                  </Text>
-                  <View style={styles.memberDetailRow}>
-                    {(() => {
-                      const profile = getMemberProfile(selectedTestimony);
-                      const resolvedPhoto = memberSummary?.photoURL || profile.photoURL;
-                      const resolvedName = memberSummary?.name || profile.name;
+                {(() => {
+                  const profile = getMemberProfile(selectedTestimony);
+                  const resolvedPhoto = memberSummary?.photoURL || profile.photoURL;
+                  const resolvedName = memberSummary?.name || profile.name;
+                  const resolvedPhone = memberSummary?.phone || selectedTestimony.memberPhone;
+                  const badge = getBadgeStyle(
+                    selectedTestimony.status,
+                    selectedTestimony.privacy === 'Private'
+                  );
+                  const BadgeIcon = badge.icon;
+                  const subtitleParts = [
+                    memberSummary?.role || 'Member',
+                    (memberSummary as any)?.cellGroup || '',
+                  ].filter(Boolean);
 
-                      return (
-                        <>
-                          {resolvedPhoto ? (
-                            <Image
-                              source={{ uri: resolvedPhoto }}
-                              style={styles.memberLargeAvatar}
-                              resizeMode="cover"
-                            />
-                          ) : (
-                            <View
-                              style={[
-                                styles.memberLargeAvatarFallback,
-                                { backgroundColor: '#2563EB' },
-                              ]}
-                            >
-                              <Text style={styles.memberLargeAvatarInitials}>
-                                {getInitials(resolvedName)}
-                              </Text>
-                            </View>
-                          )}
-
-                          <View style={{ flex: 1 }}>
-                            <Text
-                              style={[
-                                styles.memberDetailName,
-                                { color: isDark ? '#FFFFFF' : primaryText },
-                              ]}
-                            >
-                              {resolvedName}
-                            </Text>
-                            <View style={styles.memberMetaBadgesRow}>
-                              <View
-                                style={[
-                                  styles.roleBadgeBox,
-                                  {
-                                    backgroundColor: isDark
-                                      ? 'rgba(56, 189, 248, 0.16)'
-                                      : 'rgba(37, 99, 235, 0.12)',
-                                  },
-                                ]}
-                              >
-                                <Text style={[styles.roleBadgeTxt, { color: accentColor }]}>
-                                  {memberSummary?.role || 'Member'}
-                                </Text>
-                              </View>
-                              {(memberSummary as any)?.cellGroup ? (
-                                <View
-                                  style={[
-                                    styles.roleBadgeBox,
-                                    {
-                                      backgroundColor: isDark
-                                        ? 'rgba(16, 185, 129, 0.16)'
-                                        : 'rgba(16, 185, 129, 0.12)',
-                                    },
-                                  ]}
-                                >
-                                  <Text style={[styles.roleBadgeTxt, { color: '#10B981' }]}>
-                                    {(memberSummary as any).cellGroup}
-                                  </Text>
-                                </View>
-                              ) : null}
-                            </View>
-                            {(memberSummary?.phone || selectedTestimony.memberPhone) && (
-                              <View style={styles.phoneRow}>
-                                <Phone size={13} color={accentColor} />
-                                <Text
-                                  style={[
-                                    styles.phoneText,
-                                    { color: isDark ? '#E2E8F0' : primaryText },
-                                  ]}
-                                >
-                                  {memberSummary?.phone || selectedTestimony.memberPhone}
-                                </Text>
-                              </View>
-                            )}
-                          </View>
-                        </>
-                      );
-                    })()}
-                  </View>
-
-                  <View
-                    style={[
-                      styles.metadataGrid,
-                      { borderTopColor: adminBorderColor },
-                    ]}
-                  >
-                    <View style={styles.metaRowTop}>
-                      <View style={styles.metaCol}>
-                        <Text style={[styles.metaLabel, { color: isDark ? '#94A3B8' : secondaryText }]}>
-                          Privacy
-                        </Text>
-                        <View
+                  return (
+                    <>
+                      {/* 1. YouTube-Style Title & Clean Meta Line */}
+                      <View style={styles.ytDetailTitleBlock}>
+                        <Text
                           style={[
-                            styles.metaPill,
-                            {
-                              backgroundColor:
-                                selectedTestimony.privacy === 'Private'
-                                  ? 'rgba(167, 139, 250, 0.14)'
-                                  : 'rgba(52, 211, 153, 0.14)',
-                            },
+                            styles.detailTitle,
+                            { color: isDark ? '#FFFFFF' : primaryText },
                           ]}
+                          selectable
                         >
+                          {selectedTestimony.title}
+                        </Text>
+
+                        <View style={styles.ytMetaInlineRow}>
                           <Text
                             style={[
-                              styles.metaValue,
+                              styles.ytMetaText,
+                              { color: isDark ? '#94A3B8' : secondaryText },
+                            ]}
+                          >
+                            {formatDate(selectedTestimony.createdAt)}
+                          </Text>
+                          {selectedTestimony.category ? (
+                            <>
+                              <Text
+                                style={[
+                                  styles.ytMetaDot,
+                                  { color: isDark ? '#94A3B8' : secondaryText },
+                                ]}
+                              >
+                                •
+                              </Text>
+                              <Text
+                                style={[styles.ytMetaAccent, { color: accentColor }]}
+                              >
+                                {selectedTestimony.category}
+                              </Text>
+                            </>
+                          ) : null}
+                          <Text
+                            style={[
+                              styles.ytMetaDot,
+                              { color: isDark ? '#94A3B8' : secondaryText },
+                            ]}
+                          >
+                            •
+                          </Text>
+                          <Text
+                            style={[
+                              styles.ytMetaText,
                               {
                                 color:
                                   selectedTestimony.privacy === 'Private'
-                                    ? '#A78BFA'
-                                    : '#34D399',
-                                fontWeight: '800',
+                                    ? '#8B5CF6'
+                                    : '#10B981',
+                                fontWeight: '700',
                               },
                             ]}
                           >
@@ -1195,373 +1226,341 @@ export default function AdminTestimonies({ navigation, route, routeParams }: any
                           </Text>
                         </View>
                       </View>
-                      <View style={styles.metaCol}>
-                        <Text style={[styles.metaLabel, { color: isDark ? '#94A3B8' : secondaryText }]}>
-                          Current Status
-                        </Text>
+
+                      {/* 2. YouTube-Style Submitting Member Channel Row */}
+                      <View
+                        style={[
+                          styles.ytMemberBar,
+                          {
+                            borderBottomColor: isDark
+                              ? 'rgba(255,255,255,0.08)'
+                              : 'rgba(15,23,42,0.08)',
+                          },
+                        ]}
+                      >
+                        {resolvedPhoto ? (
+                          <Image
+                            source={{ uri: resolvedPhoto }}
+                            style={styles.ytMemberAvatar}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View
+                            style={[
+                              styles.ytMemberAvatarFallback,
+                              { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.ytMemberAvatarInitials,
+                                { color: isDark ? '#0F172A' : '#FFFFFF' },
+                              ]}
+                            >
+                              {getInitials(resolvedName)}
+                            </Text>
+                          </View>
+                        )}
+
+                        <View style={styles.ytMemberInfo}>
+                          <Text
+                            style={[
+                              styles.ytMemberName,
+                              { color: isDark ? '#FFFFFF' : primaryText },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {resolvedName}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.ytMemberSub,
+                              { color: isDark ? '#94A3B8' : secondaryText },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {subtitleParts.join(' · ')}
+                          </Text>
+                          {resolvedPhone ? (
+                            <TouchableOpacity
+                              onPress={() =>
+                                Linking.openURL(`tel:${resolvedPhone}`).catch(() => {})
+                              }
+                              style={styles.ytPhoneInline}
+                              activeOpacity={0.75}
+                            >
+                              <Phone size={11.5} color={accentColor} />
+                              <Text style={[styles.ytPhoneText, { color: accentColor }]}>
+                                {resolvedPhone}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+
                         <View
                           style={[
-                            styles.metaPill,
+                            styles.ytStatusPill,
+                            { backgroundColor: badge.bg },
+                          ]}
+                        >
+                          <BadgeIcon size={12} color={badge.text} />
+                          <Text
+                            style={[styles.ytStatusPillText, { color: badge.text }]}
+                          >
+                            {selectedTestimony.privacy === 'Private'
+                              ? 'Private'
+                              : selectedTestimony.status}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* 3. YouTube-Style Description & Review Log Strip */}
+                      {(selectedTestimony.description ||
+                        selectedTestimony.reviewedAt) && (
+                        <View
+                          style={[
+                            styles.ytDescriptionBox,
                             {
-                              backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                              backgroundColor: isDark
+                                ? 'rgba(255,255,255,0.06)'
+                                : 'rgba(15,23,42,0.045)',
                             },
                           ]}
                         >
+                          {selectedTestimony.description ? (
+                            <Text
+                              style={[
+                                styles.detailSummary,
+                                { color: isDark ? '#E2E8F0' : primaryText },
+                              ]}
+                              selectable
+                            >
+                              {selectedTestimony.description}
+                            </Text>
+                          ) : null}
+                          {selectedTestimony.reviewedAt ? (
+                            <Text
+                              style={[
+                                styles.ytReviewedLine,
+                                {
+                                  color: isDark ? '#94A3B8' : secondaryText,
+                                  marginTop: selectedTestimony.description ? 8 : 0,
+                                },
+                              ]}
+                            >
+                              Last reviewed by{' '}
+                              {selectedTestimony.reviewedByName || 'Admin'} on{' '}
+                              {formatDate(selectedTestimony.reviewedAt)}
+                            </Text>
+                          ) : null}
+                        </View>
+                      )}
+
+                      {/* 4. Private Protection Notice */}
+                      {selectedTestimony.privacy === 'Private' && (
+                        <View style={styles.ytPrivateBanner}>
+                          <Lock size={17} color="#8B5CF6" />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.privateProtectionTitle}>
+                              Strict Private Submission
+                            </Text>
+                            <Text style={styles.privateProtectionBody}>
+                              Submitted as Private. Visible only to the member and
+                              authorized Admins, and cannot be published unless the
+                              member changes privacy to Public.
+                            </Text>
+                          </View>
+                        </View>
+                      )}
+
+                      {/* 5. Open Written Testimony Section */}
+                      {selectedTestimony.writtenContent ? (
+                        <View
+                          style={[
+                            styles.ytOpenSection,
+                            {
+                              borderTopColor: isDark
+                                ? 'rgba(255,255,255,0.08)'
+                                : 'rgba(15,23,42,0.08)',
+                            },
+                          ]}
+                        >
+                          <View style={styles.sectionHeaderRow}>
+                            <BookOpen size={16} color={accentColor} />
+                            <Text
+                              style={[
+                                styles.sectionHeaderTitle,
+                                { color: isDark ? '#FFFFFF' : primaryText },
+                              ]}
+                            >
+                              Written Testimony
+                            </Text>
+                          </View>
                           <Text
                             style={[
-                              styles.metaValue,
-                              { color: isDark ? '#FFFFFF' : primaryText, fontWeight: '800' },
+                              styles.writtenStoryText,
+                              {
+                                color: isDark ? '#E2E8F0' : primaryText,
+                                fontSize: 14.5,
+                                lineHeight: 24,
+                              },
                             ]}
+                            selectable
                           >
-                            {selectedTestimony.status}
+                            {selectedTestimony.writtenContent}
                           </Text>
                         </View>
-                      </View>
-                    </View>
-                    <View style={[styles.metaSubmittedBlock, { borderTopColor: adminBorderColor }]}>
-                      <Text style={[styles.metaLabel, { color: isDark ? '#94A3B8' : secondaryText }]}>
-                        Submitted
-                      </Text>
-                      <Text style={[styles.metaValue, { color: isDark ? '#FFFFFF' : primaryText, fontWeight: '700' }]}>
-                        {formatDate(selectedTestimony.createdAt)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {selectedTestimony.reviewedAt && (
-                    <Text
-                      style={[
-                        styles.reviewedFootNote,
-                        { color: isDark ? '#94A3B8' : secondaryText },
-                      ]}
-                    >
-                      Last reviewed by{' '}
-                      {selectedTestimony.reviewedByName || 'Admin'} on{' '}
-                      {formatDate(selectedTestimony.reviewedAt)}
-                    </Text>
-                  )}
-                </View>
-
-                {/* Private Protection Warning Banner */}
-                {selectedTestimony.privacy === 'Private' && (
-                  <View style={styles.privateProtectionBanner}>
-                    <Lock size={18} color="#8B5CF6" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.privateProtectionTitle}>
-                        Strict Private Submission
-                      </Text>
-                      <Text style={styles.privateProtectionBody}>
-                        This member submitted this testimony as Private. It can only be viewed by the member and authorized Admins, and cannot be published to the public feed unless the member explicitly changes privacy to Public.
-                      </Text>
-                    </View>
-                  </View>
-                )}
-
-                {/* Title & Summary */}
-                <View
-                  style={[
-                    styles.sectionCard,
-                    {
-                      backgroundColor: cardSurface,
-                      borderColor: adminBorderColor,
-                    },
-                  ]}
-                >
-                  {selectedTestimony.category ? (
-                    <Text
-                      style={[
-                        styles.categoryTagLabel,
-                        { color: '#38BDF8', fontWeight: '800', letterSpacing: 0.8 },
-                      ]}
-                    >
-                      CATEGORY: {selectedTestimony.category.toUpperCase()}
-                    </Text>
-                  ) : null}
-                  <Text style={[styles.detailTitle, { color: isDark ? '#FFFFFF' : primaryText }]}>
-                    {selectedTestimony.title}
-                  </Text>
-                  {selectedTestimony.description ? (
-                    <Text
-                      style={[styles.detailSummary, { color: isDark ? '#CBD5E1' : secondaryText }]}
-                    >
-                      {selectedTestimony.description}
-                    </Text>
-                  ) : null}
-                </View>
-
-                {/* Video Player Section */}
-                {selectedTestimony.videoStoragePath ? (
-                  <View
-                    style={[
-                      styles.sectionCard,
-                      {
-                        backgroundColor: cardSurface,
-                        borderColor: adminBorderColor,
-                      },
-                    ]}
-                  >
-                    <View style={styles.sectionHeaderRow}>
-                      <VideoIcon size={16} color={accentColor} />
-                      <Text
-                        style={[styles.sectionHeaderTitle, { color: isDark ? '#FFFFFF' : primaryText }]}
-                      >
-                        Uploaded Video Testimony
-                      </Text>
-                      {durationMs > 0 && (
-                        <Text
-                          style={[
-                            styles.durationLabel,
-                            { color: isDark ? '#94A3B8' : secondaryText },
-                          ]}
-                        >
-                          {formatDuration(positionMs)} / {formatDuration(durationMs)}
-                        </Text>
-                      )}
-                    </View>
-
-                    <View style={[styles.videoPlayerBox, { height: Math.max(200, adminVideoHeight) }]}>
-                      {videoLoading ? (
-                        <View style={styles.videoCenterState}>
-                          <ActivityIndicator size="large" color="#FFFFFF" />
-                          <Text style={styles.videoStateLabel}>
-                            Loading video...
-                          </Text>
-                        </View>
-                      ) : videoError ? (
-                        <View style={styles.videoCenterState}>
-                          <AlertCircle size={28} color="#EF4444" />
-                          <Text style={styles.videoErrorLabel}>{videoError}</Text>
-                          <TouchableOpacity
-                            style={[
-                              styles.retryBtn,
-                              { backgroundColor: accentColor },
-                            ]}
-                            onPress={handleRetryVideo}
-                          >
-                            <RotateCcw size={14} color="#FFFFFF" />
-                            <Text style={styles.retryBtnText}>Retry</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : videoUrl ? (
-                        <Video
-                          ref={videoRef}
-                          source={{ uri: videoUrl }}
-                          style={styles.videoElement}
-                          useNativeControls
-                          resizeMode={ResizeMode.CONTAIN}
-                          shouldPlay={false}
-                          onFullscreenUpdate={handleAdminFullscreenUpdate}
-                          onPlaybackStatusUpdate={handlePlaybackStatusUpdate}
-                          onError={() =>
-                            setVideoError('Error playing video file.')
-                          }
-                        />
                       ) : null}
-                    </View>
 
-                    {videoUrl && !videoError && (
-                      <View style={styles.videoControlsWrapper}>
-                        <TouchableOpacity
-                          style={[
-                            styles.playPauseBtn,
-                            { backgroundColor: accentColor, marginTop: 0 },
-                          ]}
-                          activeOpacity={0.85}
-                          onPress={handleTogglePlayPause}
-                        >
-                          {isPlaying ? (
-                            <>
-                              <Pause size={16} color="#FFFFFF" />
-                              <Text style={styles.playPauseBtnText}>Pause Video</Text>
-                            </>
-                          ) : (
-                            <>
-                              <Play size={16} color="#FFFFFF" />
-                              <Text style={styles.playPauseBtnText}>Play Video</Text>
-                            </>
-                          )}
-                        </TouchableOpacity>
-
-                        <View style={styles.videoSecondaryRow}>
-                          <TouchableOpacity
-                            style={[
-                              styles.videoSecondaryBtn,
-                              {
-                                backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
-                                borderColor: isDark ? 'rgba(255,255,255,0.12)' : '#CBD5E1',
-                              },
-                            ]}
-                            activeOpacity={0.85}
-                            onPress={toggleAdminVideoOrientation}
-                          >
-                            {isAdminVideoLandscape ? (
-                              <Minimize2 size={15} color={isDark ? '#F8FAFC' : '#0F172A'} />
-                            ) : (
-                              <Maximize2 size={15} color={isDark ? '#F8FAFC' : '#0F172A'} />
-                            )}
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.videoSecondaryBtnText, { color: isDark ? '#F8FAFC' : '#0F172A' }]}
-                            >
-                              {isAdminVideoLandscape ? 'Portrait' : 'Landscape'}
-                            </Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[
-                              styles.videoSecondaryBtn,
-                              {
-                                backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
-                                borderColor: isDark ? 'rgba(255,255,255,0.12)' : '#CBD5E1',
-                              },
-                            ]}
-                            activeOpacity={0.85}
-                            onPress={() => {
-                              videoRef.current?.presentFullscreenPlayer?.().catch(() => {});
-                            }}
-                          >
-                            <Maximize2 size={15} color={accentColor} />
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.videoSecondaryBtnText, { color: accentColor }]}
-                            >
-                              Full Screen
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    )}
-                  </View>
-                ) : null}
-
-                {/* Complete Written Testimony */}
-                {selectedTestimony.writtenContent ? (
-                  <View
-                    style={[
-                      styles.sectionCard,
-                      {
-                        backgroundColor: cardSurface,
-                        borderColor: adminBorderColor,
-                      },
-                    ]}
-                  >
-                    <View style={styles.sectionHeaderRow}>
-                      <BookOpen size={16} color={accentColor} />
-                      <Text
-                        style={[styles.sectionHeaderTitle, { color: isDark ? '#FFFFFF' : primaryText }]}
-                      >
-                        Complete Written Testimony
-                      </Text>
-                    </View>
-                    <Text style={[styles.writtenStoryText, { color: isDark ? '#F1F5F9' : primaryText, fontSize: 14.5, lineHeight: 24 }]}>
-                      {selectedTestimony.writtenContent}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {/* Document Attachments */}
-                {selectedTestimony.attachmentStoragePaths &&
-                  selectedTestimony.attachmentStoragePaths.length > 0 && (
-                    <View
-                      style={[
-                        styles.sectionCard,
-                        {
-                          backgroundColor: cardSurface,
-                          borderColor: adminBorderColor,
-                        },
-                      ]}
-                    >
-                      <View style={styles.sectionHeaderRow}>
-                        <FileText size={16} color={accentColor} />
-                        <Text
-                          style={[
-                            styles.sectionHeaderTitle,
-                            { color: isDark ? '#FFFFFF' : primaryText },
-                          ]}
-                        >
-                          Supporting Attachments (
-                          {selectedTestimony.attachmentStoragePaths.length})
-                        </Text>
-                      </View>
-
-                      {selectedTestimony.attachmentStoragePaths.map((att, idx) => {
-                        const isImg =
-                          att.mimeType?.toLowerCase().includes('image') ||
-                          /\.(jpg|jpeg|png)$/i.test(att.name || '');
-                        const isDownloading = downloadingAttachmentPath === att.path;
-
-                        return (
+                      {/* 6. Open Supporting Attachments Section */}
+                      {selectedTestimony.attachmentStoragePaths &&
+                        selectedTestimony.attachmentStoragePaths.length > 0 && (
                           <View
-                            key={`${att.path}_${idx}`}
                             style={[
-                              styles.attachmentItem,
+                              styles.ytOpenSection,
                               {
-                                backgroundColor: isDark ? '#27272A' : secondarySurface,
-                                borderColor: adminBorderColor,
+                                borderTopColor: isDark
+                                  ? 'rgba(255,255,255,0.08)'
+                                  : 'rgba(15,23,42,0.08)',
                               },
                             ]}
                           >
-                            <TouchableOpacity
-                              style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}
-                              onPress={() => handleOpenAttachment(att)}
-                              activeOpacity={0.7}
-                            >
-                              <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: isDark ? '#18181B' : '#E2E8F0', alignItems: 'center', justifyContent: 'center' }}>
-                                {isImg ? (
-                                  <ImageIcon size={18} color={accentColor} />
-                                ) : (
-                                  <FileText size={18} color={accentColor} />
-                                )}
-                              </View>
-                              <View style={{ flex: 1 }}>
-                                <Text
-                                  style={[
-                                    styles.attachmentItemName,
-                                    { color: isDark ? '#FFFFFF' : primaryText },
-                                  ]}
-                                  numberOfLines={1}
-                                >
-                                  {att.name}
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.attachmentItemMeta,
-                                    { color: isDark ? '#94A3B8' : secondaryText },
-                                  ]}
-                                >
-                                  {formatFileSize(att.sizeBytes)} • Tap to {isImg ? 'view image' : 'open document'}
-                                </Text>
-                              </View>
-                            </TouchableOpacity>
+                            <View style={styles.sectionHeaderRow}>
+                              <FileText size={16} color={accentColor} />
+                              <Text
+                                style={[
+                                  styles.sectionHeaderTitle,
+                                  { color: isDark ? '#FFFFFF' : primaryText },
+                                ]}
+                              >
+                                Supporting Attachments (
+                                {selectedTestimony.attachmentStoragePaths.length})
+                              </Text>
+                            </View>
 
-                            <TouchableOpacity
-                              onPress={() => handleDownloadAttachment(att)}
-                              disabled={isDownloading}
-                              style={{ padding: 8, borderRadius: 8, backgroundColor: isDark ? '#3F3F46' : '#E2E8F0', marginLeft: 8 }}
-                            >
-                              {isDownloading ? (
-                                <ActivityIndicator size="small" color={accentColor} />
-                              ) : (
-                                <Download size={16} color={accentColor} />
-                              )}
-                            </TouchableOpacity>
+                            {selectedTestimony.attachmentStoragePaths.map(
+                              (att, idx) => {
+                                const isImg =
+                                  att.mimeType?.toLowerCase().includes('image') ||
+                                  /\.(jpg|jpeg|png)$/i.test(att.name || '');
+                                const isDownloading =
+                                  downloadingAttachmentPath === att.path;
+
+                                return (
+                                  <View
+                                    key={`${att.path}_${idx}`}
+                                    style={[
+                                      styles.ytAttachmentRow,
+                                      {
+                                        backgroundColor: isDark
+                                          ? 'rgba(255,255,255,0.05)'
+                                          : 'rgba(15,23,42,0.04)',
+                                      },
+                                    ]}
+                                  >
+                                    <TouchableOpacity
+                                      style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        flex: 1,
+                                        gap: 10,
+                                      }}
+                                      onPress={() => handleOpenAttachment(att)}
+                                      activeOpacity={0.7}
+                                    >
+                                      <View
+                                        style={{
+                                          width: 36,
+                                          height: 36,
+                                          borderRadius: 10,
+                                          backgroundColor: isDark
+                                            ? '#18181B'
+                                            : '#E2E8F0',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                        }}
+                                      >
+                                        {isImg ? (
+                                          <ImageIcon size={18} color={accentColor} />
+                                        ) : (
+                                          <FileText size={18} color={accentColor} />
+                                        )}
+                                      </View>
+                                      <View style={{ flex: 1 }}>
+                                        <Text
+                                          style={[
+                                            styles.attachmentItemName,
+                                            {
+                                              color: isDark
+                                                ? '#FFFFFF'
+                                                : primaryText,
+                                            },
+                                          ]}
+                                          numberOfLines={1}
+                                        >
+                                          {att.name}
+                                        </Text>
+                                        <Text
+                                          style={[
+                                            styles.attachmentItemMeta,
+                                            {
+                                              color: isDark
+                                                ? '#94A3B8'
+                                                : secondaryText,
+                                            },
+                                          ]}
+                                        >
+                                          {formatFileSize(att.sizeBytes)} • Tap to{' '}
+                                          {isImg ? 'view image' : 'open document'}
+                                        </Text>
+                                      </View>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                      onPress={() => handleDownloadAttachment(att)}
+                                      disabled={isDownloading}
+                                      style={{
+                                        padding: 8,
+                                        borderRadius: 8,
+                                        backgroundColor: isDark
+                                          ? '#27272A'
+                                          : '#E2E8F0',
+                                        marginLeft: 8,
+                                      }}
+                                    >
+                                      {isDownloading ? (
+                                        <ActivityIndicator
+                                          size="small"
+                                          color={accentColor}
+                                        />
+                                      ) : (
+                                        <Download size={16} color={accentColor} />
+                                      )}
+                                    </TouchableOpacity>
+                                  </View>
+                                );
+                              }
+                            )}
                           </View>
-                        );
-                      })}
-                    </View>
-                  )}
+                        )}
 
-                {/* Rejection Reason if Rejected */}
-                {selectedTestimony.status === 'Rejected' &&
-                  selectedTestimony.rejectionReason && (
-                    <View style={styles.rejectedReasonCard}>
-                      <Text style={styles.rejectedReasonHeading}>
-                        Rejection Reason Sent to Member:
-                      </Text>
-                      <Text style={styles.rejectedReasonBody}>
-                        {selectedTestimony.rejectionReason}
-                      </Text>
-                    </View>
-                  )}
+                      {/* 7. Rejection Reason if Rejected */}
+                      {selectedTestimony.status === 'Rejected' &&
+                        selectedTestimony.rejectionReason && (
+                          <View style={styles.ytRejectedWrap}>
+                            <View style={styles.rejectedReasonCard}>
+                              <Text style={styles.rejectedReasonHeading}>
+                                Rejection Reason Sent to Member:
+                              </Text>
+                              <Text style={styles.rejectedReasonBody}>
+                                {selectedTestimony.rejectionReason}
+                              </Text>
+                            </View>
+                          </View>
+                        )}
+                    </>
+                  );
+                })()}
               </ScrollView>
 
               {/* Admin Action Footer Bar */}
@@ -1844,9 +1843,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 12,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 7,
+    borderRadius: 999,
     borderWidth: 1,
   },
   categoryTabText: {
@@ -1854,9 +1854,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   countBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 10,
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   countBadgeText: {
     fontSize: 11,
@@ -1866,16 +1869,34 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 48,
   },
-  submissionCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
+  submissionCardWrap: {
     marginBottom: 12,
+  },
+  submissionCard: {
+    position: 'relative',
+    borderRadius: 0,
+    borderLeftWidth: 1,
+    padding: 15,
+  },
+  fadingBorderTop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 1,
+  },
+  fadingBorderBottom: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 1,
   },
   cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 10,
   },
   memberMiniRow: {
@@ -1883,18 +1904,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     flex: 1,
+    minWidth: 0,
+  },
+  memberTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   memberAvatarCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   memberAvatarInitials: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
   },
   memberName: {
@@ -1903,15 +1929,16 @@ const styles = StyleSheet.create({
   },
   submissionDate: {
     fontSize: 11,
-    marginTop: 1,
+    marginTop: 2,
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    flexShrink: 0,
   },
   statusPillText: {
     fontSize: 11,
@@ -1920,7 +1947,8 @@ const styles = StyleSheet.create({
   submissionTitle: {
     fontSize: 16,
     fontWeight: '800',
-    marginBottom: 6,
+    lineHeight: 22,
+    marginBottom: 4,
   },
   submissionPreview: {
     fontSize: 13,
@@ -1931,13 +1959,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   mediaIndicatorsRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
   },
   mediaIndicator: {
     flexDirection: 'row',
@@ -1951,12 +1982,18 @@ const styles = StyleSheet.create({
   inspectActionText: {
     fontSize: 12,
     fontWeight: '700',
+    flexShrink: 0,
   },
   centerBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
+  },
+  emptyIllustration: {
+    width: 126,
+    height: 225,
+    marginBottom: 4,
   },
   emptyTitle: {
     fontSize: 18,
@@ -1988,9 +2025,152 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: 'center',
   },
+  modalBackArrowBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  modalDeleteIconBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  topPinnedVideoBox: {
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
   modalScrollContent: {
-    padding: 16,
-    paddingBottom: 40,
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: 36,
+  },
+  ytDetailTitleBlock: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 10,
+  },
+  ytMetaInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  ytMetaText: {
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  ytMetaDot: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  ytMetaAccent: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  ytMemberBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  ytMemberAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+  },
+  ytMemberAvatarFallback: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ytMemberAvatarInitials: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  ytMemberInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  ytMemberName: {
+    fontSize: 15.5,
+    fontWeight: '800',
+  },
+  ytMemberSub: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  ytPhoneInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 3,
+  },
+  ytPhoneText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  ytStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    flexShrink: 0,
+  },
+  ytStatusPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  ytDescriptionBox: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    borderRadius: 12,
+    padding: 13,
+  },
+  ytReviewedLine: {
+    fontSize: 11.5,
+    fontStyle: 'italic',
+  },
+  ytPrivateBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 13,
+    borderRadius: 12,
+    backgroundColor: 'rgba(139, 92, 246, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.3)',
+  },
+  ytOpenSection: {
+    marginTop: 16,
+    paddingTop: 16,
+    paddingHorizontal: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  ytAttachmentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 12,
+    padding: 10,
+    marginTop: 8,
+  },
+  ytRejectedWrap: {
+    paddingHorizontal: 16,
+    marginTop: 16,
   },
   sectionCard: {
     borderRadius: 16,
