@@ -1168,24 +1168,44 @@ function Navigation() {
     const LAST_HANDLED_EXPO_NOTIF_KEY = '@rhema_last_handled_expo_notif';
     const LAST_HANDLED_FCM_NOTIF_KEY = '@rhema_last_handled_fcm_notif';
 
+    const readHandledNotifKeys = async (storageKey: string): Promise<string[]> => {
+      try {
+        const raw = await AsyncStorage.getItem(storageKey);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map(String);
+        return [String(raw)];
+      } catch {
+        const raw = await AsyncStorage.getItem(storageKey).catch(() => null);
+        return raw ? [raw] : [];
+      }
+    };
+
+    const recordHandledNotifKey = async (storageKey: string, key: string) => {
+      if (!key) return;
+      const existing = await readHandledNotifKeys(storageKey);
+      const next = [key, ...existing.filter((k) => k !== key)].slice(0, 25);
+      await AsyncStorage.setItem(storageKey, JSON.stringify(next)).catch(() => { });
+    };
+
     const buildExpoResponseKey = (response: any) => {
       const notifId = response?.notification?.request?.identifier || '';
       const notifDate = String(response?.notification?.date || '');
       const actionId = response?.actionIdentifier || '';
       const d = (response?.notification?.request?.content?.data || {}) as any;
-      return `${notifId}::${notifDate}::${actionId}::${d.type || ''}::${d.msgId || d.roomId || d.videoId || d.id || ''}`;
+      return `${notifId}::${notifDate}::${actionId}::${d.type || ''}::${d.msgId || d.roomId || d.videoId || d.prayerId || d.requestId || d.id || ''}`;
     };
 
     const buildFcmMessageKey = (remoteMessage: any) => {
       if (!remoteMessage) return '';
       if (remoteMessage.messageId) return String(remoteMessage.messageId);
       const d = remoteMessage.data || {};
-      return `${remoteMessage.sentTime || ''}::${d.type || ''}::${d.msgId || d.roomId || d.videoId || d.id || ''}`;
+      return `${remoteMessage.sentTime || ''}::${d.type || ''}::${d.msgId || d.roomId || d.videoId || d.prayerId || d.requestId || d.id || ''}`;
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener(response => {
       const responseKey = buildExpoResponseKey(response);
-      AsyncStorage.setItem(LAST_HANDLED_EXPO_NOTIF_KEY, responseKey).catch(() => { });
+      recordHandledNotifKey(LAST_HANDLED_EXPO_NOTIF_KEY, responseKey).catch(() => { });
       // Clear cached native response immediately so JS reloads/refreshes never replay this tap
       (Notifications as any).clearLastNotificationResponseAsync?.().catch(() => { });
 
@@ -1204,11 +1224,11 @@ function Navigation() {
         // Always clear native cached response immediately so subsequent refreshes stay clean
         (Notifications as any).clearLastNotificationResponseAsync?.().catch(() => { });
 
-        const lastHandled = await AsyncStorage.getItem(LAST_HANDLED_EXPO_NOTIF_KEY).catch(() => null);
-        if (lastHandled && lastHandled === responseKey) {
+        const handledKeys = await readHandledNotifKeys(LAST_HANDLED_EXPO_NOTIF_KEY);
+        if (handledKeys.includes(responseKey)) {
           return; // Already handled in an earlier session/reload
         }
-        await AsyncStorage.setItem(LAST_HANDLED_EXPO_NOTIF_KEY, responseKey).catch(() => { });
+        await recordHandledNotifKey(LAST_HANDLED_EXPO_NOTIF_KEY, responseKey);
 
         // Guard against stale YouTube Live notifications cached from hours earlier
         if (data?.type === 'youtube_live') {
@@ -1228,7 +1248,7 @@ function Navigation() {
       if (!remoteMessage) return;
       const fcmKey = buildFcmMessageKey(remoteMessage);
       if (fcmKey) {
-        AsyncStorage.setItem(LAST_HANDLED_FCM_NOTIF_KEY, fcmKey).catch(() => { });
+        recordHandledNotifKey(LAST_HANDLED_FCM_NOTIF_KEY, fcmKey).catch(() => { });
       }
       const { navigationRef } = require('../../App');
       if (
@@ -1263,11 +1283,11 @@ function Navigation() {
       if (remoteMessage) {
         const fcmKey = buildFcmMessageKey(remoteMessage);
         if (fcmKey) {
-          const lastHandledFcm = await AsyncStorage.getItem(LAST_HANDLED_FCM_NOTIF_KEY).catch(() => null);
-          if (lastHandledFcm && lastHandledFcm === fcmKey) {
+          const handledFcmKeys = await readHandledNotifKeys(LAST_HANDLED_FCM_NOTIF_KEY);
+          if (handledFcmKeys.includes(fcmKey)) {
             return; // Already handled — prevent replay on reload/refresh
           }
-          await AsyncStorage.setItem(LAST_HANDLED_FCM_NOTIF_KEY, fcmKey).catch(() => { });
+          await recordHandledNotifKey(LAST_HANDLED_FCM_NOTIF_KEY, fcmKey);
         }
 
         // Guard against stale YouTube Live initial notification older than 1 hour

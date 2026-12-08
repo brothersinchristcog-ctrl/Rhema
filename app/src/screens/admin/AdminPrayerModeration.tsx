@@ -90,7 +90,12 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
   const { setActiveTab } = React.useContext(AdminTabContext);
   const adminName = member?.name || 'Administrator';
   const targetPrayerId = routeParams?.prayerId || routeParams?.requestId || route?.params?.prayerId || route?.params?.requestId;
+  const targetPrayerTimestamp = routeParams?.timestamp || route?.params?.timestamp || '';
   const scrollViewRef = useRef<ScrollView>(null);
+  const isMountedRef = useRef(true);
+  const lastHandledTargetKeyRef = useRef<string | null>(null);
+  const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [highlightedPrayerId, setHighlightedPrayerId] = useState<string | null>(targetPrayerId || null);
   const [detailPrayer, setDetailPrayer] = useState<any | null>(null);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [activeStatFilter, setActiveStatFilter] = useState<'all' | 'pending' | 'answered'>('all');
@@ -238,34 +243,80 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
     }
   }, []);
 
+  const clearPrayerDeepLinkParams = useCallback(() => {
+    navigation?.setParams?.({
+      prayerId: undefined,
+      requestId: undefined,
+      targetTab: undefined,
+      timestamp: undefined,
+    });
+  }, [navigation]);
+
+  const closeDetailModal = useCallback(() => {
+    Keyboard.dismiss();
+    if (autoCloseTimerRef.current) {
+      clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
+    setDetailModalVisible(false);
+    clearPrayerDeepLinkParams();
+  }, [clearPrayerDeepLinkParams]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (autoCloseTimerRef.current) {
+        clearTimeout(autoCloseTimerRef.current);
+        autoCloseTimerRef.current = null;
+      }
+      setDetailModalVisible(false);
+    };
+  }, []);
+
   useEffect(() => {
     fetchPrayers();
   }, [fetchPrayers]);
 
   useEffect(() => {
-    if (targetPrayerId) {
-      const match = prayers.find(p => p.id === targetPrayerId);
-      if (match) {
-        setDetailPrayer(match);
-        setDetailModalVisible(true);
-        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-      } else {
-        FirestoreService.getPrayerRequestById(targetPrayerId).then((fetched: any) => {
-          if (fetched && (fetched.text || fetched.request || fetched.requestEn || fetched.name || fetched.memberName)) {
-            setDetailPrayer(fetched);
-            setDetailModalVisible(true);
-            setPrayers(prev => {
-              if (prev.some(p => p.id === fetched.id)) return prev;
-              return [fetched, ...prev];
-            });
-            scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-          }
-        }).catch(err => {
-          console.warn('Could not fetch target prayer request directly:', err);
-        });
-      }
+    if (!targetPrayerId) return;
+    const deepLinkKey = `${targetPrayerId}:${targetPrayerTimestamp}`;
+    if (lastHandledTargetKeyRef.current === deepLinkKey) return;
+
+    let cancelled = false;
+    const openTargetPrayer = (prayerItem: any) => {
+      if (cancelled || !isMountedRef.current) return;
+      lastHandledTargetKeyRef.current = deepLinkKey;
+      setHighlightedPrayerId(prayerItem.id || targetPrayerId);
+      setDetailPrayer(prayerItem);
+      setDetailModalVisible(true);
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      clearPrayerDeepLinkParams();
+    };
+
+    const match = prayers.find(p => p.id === targetPrayerId);
+    if (match) {
+      openTargetPrayer(match);
+    } else {
+      lastHandledTargetKeyRef.current = deepLinkKey;
+      FirestoreService.getPrayerRequestById(targetPrayerId).then((fetched: any) => {
+        if (cancelled || !isMountedRef.current) return;
+        if (fetched && (fetched.text || fetched.request || fetched.requestEn || fetched.name || fetched.memberName)) {
+          setPrayers(prev => {
+            if (prev.some(p => p.id === fetched.id)) return prev;
+            return [fetched, ...prev];
+          });
+          openTargetPrayer(fetched);
+        }
+      }).catch(err => {
+        console.warn('Could not fetch target prayer request directly:', err);
+      });
     }
-  }, [targetPrayerId, prayers.length, routeParams?.timestamp, route?.params?.timestamp]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetPrayerId, targetPrayerTimestamp, prayers, clearPrayerDeepLinkParams]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -811,7 +862,9 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
                     verseText: currentVerse?.text,
                     verseTextTe: currentVerse?.textTe
                   }));
-                  setTimeout(() => setDetailModalVisible(false), 800);
+                  autoCloseTimerRef.current = setTimeout(() => {
+                    if (isMountedRef.current) closeDetailModal();
+                  }, 800);
                 }
               }}
               activeOpacity={0.8}
@@ -832,7 +885,9 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
                     verseText: currentVerse?.text,
                     verseTextTe: currentVerse?.textTe
                   }));
-                  setTimeout(() => setDetailModalVisible(false), 800);
+                  autoCloseTimerRef.current = setTimeout(() => {
+                    if (isMountedRef.current) closeDetailModal();
+                  }, 800);
                 }
               }}
               activeOpacity={0.8}
@@ -902,7 +957,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
             try {
               setPrayers(prev => prev.filter(p => p.id !== id));
               if (detailPrayer?.id === id) {
-                setDetailModalVisible(false);
+                closeDetailModal();
                 setDetailPrayer(null);
               }
               await FirestoreService.deletePrayerRequest(id);
@@ -1052,21 +1107,23 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
     }
   };
 
+  const activeTargetPrayerId = targetPrayerId || highlightedPrayerId;
+
   const pendingPrayers = prayers
     .filter(p => !p.isAnswered && !p.isClosed)
     .sort((a, b) => {
-      if (targetPrayerId) {
-        if (a.id === targetPrayerId) return -1;
-        if (b.id === targetPrayerId) return 1;
+      if (activeTargetPrayerId) {
+        if (a.id === activeTargetPrayerId) return -1;
+        if (b.id === activeTargetPrayerId) return 1;
       }
       return 0;
     });
   const answeredPrayers = prayers
     .filter(p => p.isAnswered && !p.isClosed)
     .sort((a, b) => {
-      if (targetPrayerId) {
-        if (a.id === targetPrayerId) return -1;
-        if (b.id === targetPrayerId) return 1;
+      if (activeTargetPrayerId) {
+        if (a.id === activeTargetPrayerId) return -1;
+        if (b.id === activeTargetPrayerId) return 1;
       }
       return 0;
     });
@@ -1098,7 +1155,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
     if (!item || !item.id) return null;
     const hasValidContent = Boolean((item.text || item.request || item.requestEn || item.textTe || item.name || item.memberName || '').trim());
     if (!hasValidContent) return null;
-    const isTarget = Boolean(targetPrayerId && item?.id === targetPrayerId);
+    const isTarget = Boolean(activeTargetPrayerId && item?.id === activeTargetPrayerId);
     return (
     <TouchableOpacity 
       key={item.id} 
@@ -1516,10 +1573,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
         transparent
         animationType="slide"
         statusBarTranslucent
-        onRequestClose={() => {
-          Keyboard.dismiss();
-          setDetailModalVisible(false);
-        }}
+        onRequestClose={closeDetailModal}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1567,10 +1621,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
                 </TouchableOpacity>
               )}
               <TouchableOpacity
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setDetailModalVisible(false);
-                }}
+                onPress={closeDetailModal}
                 style={styles.detailModalCloseBtn}
               >
                 <XCircle size={26} color="#64748B" />
@@ -1733,7 +1784,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
                 <TouchableOpacity
                   style={{ flex: 1, backgroundColor: '#FEE2E2', paddingVertical: 12, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#FECACA' }}
                   onPress={() => {
-                    setDetailModalVisible(false);
+                    closeDetailModal();
                     if (detailPrayer?.id) handleClose(detailPrayer.id);
                   }}
                 >
