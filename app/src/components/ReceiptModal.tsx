@@ -7,9 +7,11 @@ import {
   TouchableOpacity,
   ScrollView,
   Platform,
-  Alert
+  Alert,
+  StatusBar,
 } from 'react-native';
-import { X, Download } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowLeft, Download } from 'lucide-react-native';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { useTheme, FONT_STYLE_OPTIONS } from '../context/ThemeContext';
@@ -36,6 +38,7 @@ interface ReceiptModalProps {
 
 export default function ReceiptModal({ visible, onClose, donation }: ReceiptModalProps) {
   const viewShotRef = useRef<ViewShot>(null);
+  const insets = useSafeAreaInsets();
   const { isDark, colors, fontStyle, scaleFont } = useTheme();
   const { activeChurch } = useChurch();
 
@@ -48,9 +51,11 @@ export default function ReceiptModal({ visible, onClose, donation }: ReceiptModa
   const appFontFamily = activeFontOption.family;
   const fStyle = { fontFamily: appFontFamily };
 
-  const screenBg = isDark ? '#000000' : (colors.background || '#f5efe6');
-  const primaryText = isDark ? '#FFFFFF' : (colors.text || '#1a1a1a');
-  const buttonBg = isDark ? '#27272A' : '#1e1e2e';
+  const screenBg = isDark ? '#000000' : (colors.surface || '#FFFFFF');
+  const primaryText = isDark ? '#FFFFFF' : (colors.text || '#0F172A');
+  const headerBorder = isDark ? '#27272A' : '#CBD5E1';
+  const btnBg = isDark ? '#FFFFFF' : '#000000';
+  const btnText = isDark ? '#000000' : '#FFFFFF';
 
   const dateObj = new Date(donation.date);
   const dateStr = dateObj.toLocaleDateString('en-IN', {
@@ -90,94 +95,142 @@ export default function ReceiptModal({ visible, onClose, donation }: ReceiptModa
   };
 
   return (
-    <Modal visible={visible} transparent={true} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <View style={[styles.overlay, { backgroundColor: screenBg }]}>
-        
-        {/* Top Header */}
-        <View style={[styles.topHeader, { backgroundColor: screenBg }]}>
-          <Text style={[styles.topHeaderTitle, fStyle, { color: primaryText, fontSize: scaleFont(22) }]}>Official Receipt</Text>
+        <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={screenBg} />
+
+        {/* Top Header with Back Button & Bottom Line */}
+        <View
+          style={[
+            styles.topHeader,
+            {
+              backgroundColor: screenBg,
+              borderBottomColor: headerBorder,
+              paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 16 : 12) + 4,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            onPress={onClose}
+            style={styles.backBtn}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ArrowLeft size={22} color={primaryText} strokeWidth={2.2} />
+          </TouchableOpacity>
+          <Text style={[styles.topHeaderTitle, fStyle, { color: primaryText, fontSize: scaleFont(19) }]} numberOfLines={1}>
+            Official Receipt
+          </Text>
+          <View style={{ width: 40, height: 40 }} />
         </View>
 
-        <View style={[styles.content, { backgroundColor: screenBg }]}>
-          
+        <ScrollView
+          style={styles.contentScroll}
+          contentContainerStyle={styles.contentScrollInner}
+          showsVerticalScrollIndicator={false}
+        >
           <ViewShot ref={viewShotRef} options={{ format: 'jpg', quality: 0.95 }} style={styles.receiptContainerWrapper}>
-            <View style={{ height: 5, backgroundColor: '#d4af37', width: '100%' }} />
             <View style={styles.receiptCard}>
-              
-              {/* Header */}
-              <View style={styles.receiptHeader}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={[styles.churchName, fStyle]} numberOfLines={1} adjustsFontSizeToFit>{churchName}</Text>
-                  <Text style={[styles.churchEmail, fStyle]} numberOfLines={1} adjustsFontSizeToFit>{churchEmail}</Text>
-                </View>
-                <View style={styles.receiptBadgeWrapper}>
-                   <View style={[styles.receiptBadge, isPaid && { backgroundColor: '#065f46' }]}>
-                     <Text style={[styles.receiptBadgeText, fStyle]}>{isPaid ? 'VERIFIED RECEIPT' : 'RECEIPT'}</Text>
-                   </View>
-                   <Text style={[styles.receiptMetaText, fStyle]}>Receipt No: <Text style={[styles.boldText, fStyle]}>{receiptNo}</Text></Text>
-                   <Text style={[styles.receiptMetaText, fStyle]}>Date: <Text style={[styles.boldText, fStyle]}>{dateStr}</Text></Text>
-                </View>
+              <View style={styles.watermarkContainer} pointerEvents="none">
+                <Text style={styles.watermarkText}>Rhema Global Ministries</Text>
               </View>
-
-              {/* Acknowledgment */}
-              <View style={styles.ackBox}>
-                <Text style={[styles.ackText, fStyle]} numberOfLines={2} adjustsFontSizeToFit>
-                  We gratefully acknowledge the receipt of <Text style={[styles.ackAmount, fStyle]}>₹{Number(donation.amount || 0).toLocaleString('en-IN')}</Text> from <Text style={[styles.ackName, fStyle]}>{donation.userName || 'Anonymous'}</Text>{'\n'}as a generous contribution towards <Text style={[styles.ackCategory, fStyle]}>{donation.category}</Text>.
-                </Text>
-              </View>
-
-              {/* Table */}
-              <View style={styles.table}>
-                <View style={styles.tableHeader}>
-                  <Text style={[styles.tableHeaderText, fStyle, { flex: 2 }]} numberOfLines={1}>DONATION TYPE</Text>
-                  <Text style={[styles.tableHeaderText, fStyle, { flex: 2 }]} numberOfLines={1}>PAYMENT METHOD</Text>
-                  <Text style={[styles.tableHeaderText, fStyle, { flex: 1.5, textAlign: 'right' }]} numberOfLines={1}>AMOUNT</Text>
-                </View>
-                <View style={styles.tableRow}>
-                  <Text style={[styles.tableCellText, fStyle, { flex: 2, fontWeight: '700' }]} numberOfLines={1}>{donation.category}</Text>
-                  <Text style={[styles.tableCellText, fStyle, { flex: 2, color: '#64748b' }]} numberOfLines={1}>{donation.paymentMethod || 'Razorpay · Online'}</Text>
-                  <Text style={[styles.tableCellText, fStyle, { flex: 1.5, textAlign: 'right', fontWeight: '700' }]} numberOfLines={1}>₹{Number(donation.amount || 0).toLocaleString('en-IN')}</Text>
-                </View>
-                {!!donation.paymentId && (
-                  <View style={[styles.tableRow, { borderBottomWidth: 0, paddingTop: 10, paddingBottom: 4 }]}>
-                    <Text style={[styles.receiptMetaText, fStyle, { color: '#475569' }]} numberOfLines={1}>
-                      Transaction ID: <Text style={[styles.boldText, fStyle]}>{donation.paymentId}</Text>
-                    </Text>
+              <View>
+                {/* Header */}
+                <View style={styles.receiptHeader}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={[styles.churchName, fStyle]} numberOfLines={1} adjustsFontSizeToFit>{churchName}</Text>
+                    <Text style={[styles.churchEmail, fStyle]} numberOfLines={1} adjustsFontSizeToFit>{churchEmail}</Text>
                   </View>
-                )}
+                  <View style={styles.receiptBadgeWrapper}>
+                     <View style={[styles.receiptBadge, isPaid && { backgroundColor: '#065f46' }]}>
+                       <Text style={[styles.receiptBadgeText, fStyle]}>{isPaid ? 'VERIFIED RECEIPT' : 'RECEIPT'}</Text>
+                     </View>
+                     <Text style={[styles.receiptMetaText, fStyle]}>Receipt No: <Text style={[styles.boldText, fStyle]}>{receiptNo}</Text></Text>
+                     <Text style={[styles.receiptMetaText, fStyle]}>Date: <Text style={[styles.boldText, fStyle]}>{dateStr}</Text></Text>
+                  </View>
+                </View>
+
+                {/* Acknowledgment */}
+                <View style={styles.ackBox}>
+                  <Text style={[styles.ackText, fStyle]} numberOfLines={2} adjustsFontSizeToFit>
+                    We gratefully acknowledge the receipt of <Text style={[styles.ackAmount, fStyle]}>₹{Number(donation.amount || 0).toLocaleString('en-IN')}</Text> from <Text style={[styles.ackName, fStyle]}>{donation.userName || 'Anonymous'}</Text>{'\n'}as a generous contribution towards <Text style={[styles.ackCategory, fStyle]}>{donation.category}</Text>.
+                  </Text>
+                </View>
+
+                {/* Table */}
+                <View style={styles.table}>
+                  <View style={styles.tableHeader}>
+                    <Text style={[styles.tableHeaderText, fStyle, { flex: 2 }]} numberOfLines={1}>DONATION TYPE</Text>
+                    <Text style={[styles.tableHeaderText, fStyle, { flex: 2 }]} numberOfLines={1}>PAYMENT METHOD</Text>
+                    <Text style={[styles.tableHeaderText, fStyle, { flex: 1.5, textAlign: 'right' }]} numberOfLines={1}>AMOUNT</Text>
+                  </View>
+                  <View style={styles.tableRow}>
+                    <Text style={[styles.tableCellText, fStyle, { flex: 2, fontWeight: '700' }]} numberOfLines={1}>{donation.category}</Text>
+                    <Text style={[styles.tableCellText, fStyle, { flex: 2, color: '#64748b' }]} numberOfLines={1}>{donation.paymentMethod || 'Razorpay · Online'}</Text>
+                    <Text style={[styles.tableCellText, fStyle, { flex: 1.5, textAlign: 'right', fontWeight: '700' }]} numberOfLines={1}>₹{Number(donation.amount || 0).toLocaleString('en-IN')}</Text>
+                  </View>
+                  {!!donation.paymentId && (
+                    <View style={[styles.tableRow, { borderBottomWidth: 0, paddingTop: 10, paddingBottom: 4 }]}>
+                      <Text style={[styles.receiptMetaText, fStyle, { color: '#475569' }]} numberOfLines={1}>
+                        Transaction ID: <Text style={[styles.boldText, fStyle]}>{donation.paymentId}</Text>
+                      </Text>
+                    </View>
+                  )}
+                </View>
               </View>
 
-              {/* Signature */}
-              <View style={styles.signatureSection}>
-                 <Text style={styles.signatureName} numberOfLines={1}>{donation.userName || 'Member'}</Text>
-                 <View style={styles.signatureLine} />
-                 <Text style={[styles.signatureRole, fStyle]}>Signature</Text>
-              </View>
+              <View>
+                {/* Signature */}
+                <View style={styles.signatureSection}>
+                   <Text style={styles.signatureName} numberOfLines={1}>{donation.userName || 'Member'}</Text>
+                   <View style={styles.signatureLine} />
+                   <Text style={[styles.signatureRole, fStyle]}>Signature</Text>
+                </View>
 
-              {/* Thank you note */}
-              <View style={styles.thankYouBox}>
-                 <Text style={[styles.thankYouText, fStyle]}>
-                   {donation.category === 'Building' 
-                     ? `Thank you for your generous donation to ${churchName}.` 
-                     : `Thank you for your faithful giving to ${churchName}.`}
-                 </Text>
-                 <Text style={[styles.thankYouText, fStyle]}>Your support helps us continue our mission and serve the community. ♥</Text>
+                {/* Thank you note */}
+                <View style={styles.thankYouBox}>
+                   <Text style={[styles.thankYouText, fStyle]}>
+                     {donation.category === 'Building' 
+                       ? `Thank you for your generous donation to ${churchName}.` 
+                       : `Thank you for your faithful giving to ${churchName}.`}
+                   </Text>
+                   <Text style={[styles.thankYouText, fStyle]}>Your support helps us continue our mission and serve the community. ♥</Text>
+                </View>
               </View>
 
             </View>
           </ViewShot>
+        </ScrollView>
 
-        </View>
-
-        {/* Action Button */}
-        <View style={[styles.actionFooter, { backgroundColor: screenBg }]}>
-           <TouchableOpacity style={[styles.closeBtnFooter, { backgroundColor: buttonBg }]} onPress={onClose}>
-              <Text style={[styles.closeBtnFooterText, fStyle, { fontSize: scaleFont(16) }]}>Close</Text>
+        {/* Fixed Action Footer */}
+        <View
+          style={[
+            styles.actionFooter,
+            {
+              backgroundColor: screenBg,
+              borderTopColor: headerBorder,
+              paddingBottom: Math.max(insets.bottom, 16) + 8,
+            },
+          ]}
+        >
+           <TouchableOpacity
+             style={[
+               styles.closeBtnFooter,
+               {
+                 backgroundColor: isDark ? '#18181B' : '#F8FAFC',
+                 borderColor: headerBorder,
+                 borderWidth: 1.2,
+               },
+             ]}
+             onPress={onClose}
+             activeOpacity={0.8}
+           >
+              <Text style={[styles.closeBtnFooterText, fStyle, { color: primaryText, fontSize: scaleFont(15) }]}>Close</Text>
            </TouchableOpacity>
            
-           <TouchableOpacity style={[styles.downloadBtn, { backgroundColor: buttonBg }]} onPress={handleDownload}>
-              <Download size={20} color="#fff" />
-              <Text style={[styles.downloadBtnText, fStyle, { fontSize: scaleFont(16) }]}>Download</Text>
+           <TouchableOpacity style={[styles.downloadBtn, { backgroundColor: btnBg }]} onPress={handleDownload} activeOpacity={0.85}>
+              <Download size={18} color={btnText} />
+              <Text style={[styles.downloadBtnText, fStyle, { color: btnText, fontSize: scaleFont(15) }]}>Download</Text>
            </TouchableOpacity>
         </View>
 
@@ -192,42 +245,73 @@ const styles = StyleSheet.create({
     backgroundColor: '#f5efe6',
   },
   topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    borderBottomWidth: 1.2,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingTop: Platform.OS === 'ios' ? 60 : 30,
-    paddingBottom: 10,
-    backgroundColor: '#f5efe6',
   },
   topHeaderTitle: {
+    flex: 1,
+    textAlign: 'center',
     color: '#1a1a1a',
-    fontSize: 22,
+    fontSize: 19,
     fontWeight: '800',
   },
-  content: {
+  contentScroll: {
     flex: 1,
-    justifyContent: 'center',
-    padding: 16,
-    backgroundColor: '#f5efe6',
-    paddingBottom: 80,
+    backgroundColor: '#FFFFFF',
+  },
+  contentScrollInner: {
+    flexGrow: 1,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
   },
   receiptContainerWrapper: {
     backgroundColor: '#ffffff',
-    borderRadius: 16,
+    width: '100%',
+    flexGrow: 1,
+    borderRadius: 0,
     overflow: 'hidden',
   },
   receiptCard: {
-    padding: 24,
-    paddingTop: 32,
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 24,
     backgroundColor: '#ffffff',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  watermarkContainer: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 0,
+  },
+  watermarkText: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: 'rgba(15, 23, 42, 0.06)',
+    letterSpacing: 2,
+    textAlign: 'center',
+    transform: [{ rotate: '-30deg' }],
+    width: '130%',
   },
   receiptHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: 20,
-    borderBottomWidth: 1.5,
-    borderBottomColor: '#d4af37', 
+    borderBottomWidth: 1,
+    borderBottomColor: '#CBD5E1',
     paddingBottom: 16,
   },
   churchName: {
@@ -354,36 +438,33 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   actionFooter: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#f5efe6',
-    padding: 20,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    borderTopWidth: 1,
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 20,
+    justifyContent: 'space-between',
+    gap: 12,
   },
   closeBtnFooter: {
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 30,
-    backgroundColor: '#1e1e2e', // Matched download button color
+    flex: 1,
+    paddingVertical: 13,
+    paddingHorizontal: 20,
+    borderRadius: 14,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   closeBtnFooterText: {
-    color: '#fff',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
   },
   downloadBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1e1e2e',
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 30,
+    justifyContent: 'center',
+    paddingVertical: 13,
+    paddingHorizontal: 20,
+    borderRadius: 14,
     gap: 8,
   },
   downloadBtnText: {
