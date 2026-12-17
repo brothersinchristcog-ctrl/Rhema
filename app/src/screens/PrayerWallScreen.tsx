@@ -18,7 +18,7 @@ import {
   Keyboard,
   BackHandler,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -41,7 +41,9 @@ import { useChurch } from '../context/ChurchContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import FirestoreService, { AppMember } from '../services/FirestoreService';
+import TestimonyService from '../services/TestimonyService';
 import { BibleService } from '../services/BibleService';
+import { CachedImage } from '../components/CachedImage';
 import { PrayerRequest } from '../types/schema';
 import { getInstantMemory, loadWithInstantCache, makeScopedCacheKey } from '../utils/instantCache';
 import {
@@ -97,62 +99,110 @@ const PrayerForm = ({
   const { t } = useLanguage();
   const { isDark, colors } = useTheme();
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
-  const borderTone = isDark ? 'rgba(212, 181, 158, 0.55)' : '#7C5C48';
-  const sideFadeMid = isDark ? 'rgba(212, 181, 158, 0.2)' : 'rgba(124, 92, 72, 0.35)';
+  const [cardWidth, setCardWidth] = useState(340);
+  const [labelWidth, setLabelWidth] = useState(172);
   const selectedCatObj =
     categories.find((c) => c.label === category) || categories[0];
 
+  const accentColor = isDark ? '#FFFFFF' : '#0F172A';
+  const borderTone = isDark ? 'rgba(255, 255, 255, 0.42)' : 'rgba(15, 23, 42, 0.48)';
+  const softInputBg = isDark ? '#18181B' : '#FFFFFF';
+  const softInputBorder = isDark ? 'rgba(255, 255, 255, 0.22)' : '#CBD5E1';
+
+  const totalW = Math.max(220, cardWidth);
+  const sideW = Math.max(36, (totalW - labelWidth) / 2);
+  const xLeftEnd = sideW;
+  const xRightStart = totalW - sideW;
+  const span = Math.max(24, xLeftEnd - 0.6);
+  const lx = 0.6 + 0.30 * span;
+  const ly = 26.5;
+
+  // Left rising 3-scallop curve with curly loop between arch 1 & arch 2, matching reference image
+  const leftWavePath = `M 0.6 46.0 L 0.6 34.0 C 0.6 25.5, ${(0.6 + 0.14 * span).toFixed(1)} 22.5, ${lx.toFixed(1)} ${ly.toFixed(1)} C ${(lx + 5.5).toFixed(1)} ${(ly + 2.0).toFixed(1)}, ${(lx + 3.5).toFixed(1)} ${(ly + 7.0).toFixed(1)}, ${(lx - 1.2).toFixed(1)} ${(ly + 6.5).toFixed(1)} C ${(lx - 5.2).toFixed(1)} ${(ly + 6.0).toFixed(1)}, ${(lx - 4.0).toFixed(1)} ${(ly - 0.5).toFixed(1)}, ${(lx + 2.0).toFixed(1)} ${(ly - 1.8).toFixed(1)} C ${(lx + 0.12 * span).toFixed(1)} 19.0, ${(0.6 + 0.50 * span).toFixed(1)} 17.5, ${(0.6 + 0.64 * span).toFixed(1)} 20.5 C ${(0.6 + 0.74 * span).toFixed(1)} 14.5, ${(0.6 + 0.88 * span).toFixed(1)} 12.5, ${xLeftEnd.toFixed(1)} 14.0`;
+
+  // Exact mirror on the right side
+  const rx = totalW - lx;
+  const ry = ly;
+  const rightWavePath = `M ${xRightStart.toFixed(1)} 14.0 C ${(totalW - 0.6 - 0.88 * span).toFixed(1)} 12.5, ${(totalW - 0.6 - 0.74 * span).toFixed(1)} 14.5, ${(totalW - 0.6 - 0.64 * span).toFixed(1)} 20.5 C ${(totalW - 0.6 - 0.50 * span).toFixed(1)} 17.5, ${(rx - 0.12 * span).toFixed(1)} 19.0, ${(rx - 2.0).toFixed(1)} ${(ry - 1.8).toFixed(1)} C ${(rx + 4.0).toFixed(1)} ${(ry - 0.5).toFixed(1)}, ${(rx + 5.2).toFixed(1)} ${(ry + 6.0).toFixed(1)}, ${(rx + 1.2).toFixed(1)} ${(ry + 6.5).toFixed(1)} C ${(rx - 3.5).toFixed(1)} ${(ry + 7.0).toFixed(1)}, ${(rx - 5.5).toFixed(1)} ${(ry + 2.0).toFixed(1)}, ${rx.toFixed(1)} ${ry.toFixed(1)} C ${(totalW - 0.6 - 0.14 * span).toFixed(1)} 22.5, ${(totalW - 0.6).toFixed(1)} 25.5, ${(totalW - 0.6).toFixed(1)} 34.0 L ${(totalW - 0.6).toFixed(1)} 46.0`;
+
   return (
-    <LinearGradient
-      colors={
-        isDark
-          ? ['rgba(212, 181, 158, 0.14)', 'rgba(212, 181, 158, 0.04)', 'rgba(0, 0, 0, 0)']
-          : ['rgba(124, 92, 72, 0.10)', 'rgba(124, 92, 72, 0.03)', 'rgba(255, 255, 255, 0)']
-      }
-      start={{ x: 0.5, y: 0 }}
-      end={{ x: 0.5, y: 1 }}
-      style={[
-        styles.composeCard,
-        {
-          borderTopColor: borderTone,
-        },
-      ]}
+    <View
+      style={styles.composeCardOuter}
+      onLayout={(e) => {
+        const measured = Math.round(e.nativeEvent.layout.width);
+        if (measured > 0 && Math.abs(measured - cardWidth) > 1) {
+          setCardWidth(measured);
+        }
+      }}
     >
-      {/* Left 1px Border Line: Visible upper half, fading smoothly to transparent */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={[borderTone, sideFadeMid, 'rgba(255, 255, 255, 0)']}
-        locations={[0, 0.4, 0.65]}
-        start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 1 }}
-        style={styles.composeSideBorderLeft}
-      />
-      {/* Right 1px Border Line: Visible upper half, fading smoothly to transparent */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={[borderTone, sideFadeMid, 'rgba(255, 255, 255, 0)']}
-        locations={[0, 0.4, 0.65]}
-        start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 1 }}
-        style={styles.composeSideBorderRight}
-      />
+      {/* Top Ornamental Scalloped Curly Loop Lines */}
+      <View pointerEvents="none" style={styles.composeTopSvgWrap}>
+        <Svg width={totalW} height={46}>
+          <Path
+            d={leftWavePath}
+            stroke={borderTone}
+            strokeWidth={1.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <Path
+            d={rightWavePath}
+            stroke={borderTone}
+            strokeWidth={1.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </Svg>
+      </View>
+
+      {/* Centered Cursive "Your prayer request" (no white mini card) */}
+      <View pointerEvents="none" style={styles.composeTopLegendRow}>
+        <Text
+          onLayout={(e) => {
+            const measured = Math.round(e.nativeEvent.layout.width);
+            if (measured > 0 && Math.abs(measured - labelWidth) > 1) {
+              setLabelWidth(measured);
+            }
+          }}
+          style={[
+            styles.composeLegendText,
+            { color: isDark ? '#FFFFFF' : '#0F172A' },
+          ]}
+          numberOfLines={1}
+        >
+          Your prayer request
+        </Text>
+      </View>
+
+      {/* U-Shape 1.2px Left, Right & Bottom Border (Sharp 90° bottom corners, lightish black) */}
       <View
-        style={[
-          styles.composeHeader,
-          {
-            borderBottomWidth: StyleSheet.hairlineWidth,
-            borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
-          },
-        ]}
-      >
-        <Text style={[styles.dropdownFieldLabel, { color: colors.textSecondary }]}>
+        pointerEvents="none"
+        style={[styles.composeUBottomBox, { borderColor: borderTone }]}
+      />
+
+      {/* Subtitle Below "Your prayer request" */}
+      <View style={styles.composeSubWrap}>
+        <Text
+          style={[
+            styles.composeSubText,
+            { color: isDark ? '#D4D4D8' : '#475569' },
+          ]}
+        >
+          Bring your needs before God. We will pray with you.
+        </Text>
+      </View>
+
+      <View style={styles.composeHeader}>
+        <Text style={[styles.dropdownFieldLabel, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
           {t('prayer.selectCategory')}
         </Text>
         <TouchableOpacity
           style={[
             styles.categoryDropdownTrigger,
             {
-              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F8FAFC',
+              backgroundColor: isDark ? '#18181B' : '#F8FAFC',
               borderColor: isDark ? 'rgba(255, 255, 255, 0.18)' : '#CBD5E1',
             },
           ]}
@@ -167,9 +217,9 @@ const PrayerForm = ({
             {getPrayerCategoryLabel(category, t)}
           </Text>
           {categoryDropdownOpen ? (
-            <ChevronUp size={16} color={colors.textSecondary} />
+            <ChevronUp size={16} color={isDark ? '#A1A1AA' : '#475569'} />
           ) : (
-            <ChevronDown size={16} color={colors.textSecondary} />
+            <ChevronDown size={16} color={isDark ? '#A1A1AA' : '#475569'} />
           )}
         </TouchableOpacity>
       </View>
@@ -222,7 +272,7 @@ const PrayerForm = ({
                   {getPrayerCategoryLabel(cat.label, t)}
                 </Text>
                 {isSelected && (
-                  <Check size={16} color={isDark ? '#FFFFFF' : '#000000'} />
+                  <Check size={16} color={accentColor} strokeWidth={2.5} />
                 )}
               </TouchableOpacity>
             );
@@ -231,15 +281,15 @@ const PrayerForm = ({
       )}
 
       <View style={styles.composeBody}>
-        <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+        <Text style={[styles.inputLabel, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
           {t('prayer.detailedRequest')}
         </Text>
         <TextInput
           style={[
             styles.composeInput,
             {
-              backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-              borderColor: isDark ? 'rgba(212, 181, 158, 0.35)' : '#94A3B8',
+              backgroundColor: softInputBg,
+              borderColor: softInputBorder,
               color: colors.text,
             },
           ]}
@@ -264,10 +314,10 @@ const PrayerForm = ({
               styles.checkboxBox,
               {
                 borderColor: isPublic
-                  ? isDark ? '#FFFFFF' : '#0F172A'
+                  ? accentColor
                   : isDark ? 'rgba(255, 255, 255, 0.4)' : '#94A3B8',
                 backgroundColor: isPublic
-                  ? isDark ? '#FFFFFF' : '#0F172A'
+                  ? accentColor
                   : 'transparent',
               },
             ]}
@@ -276,15 +326,21 @@ const PrayerForm = ({
               <Check size={13} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={3} />
             )}
           </View>
-          <Text
-            style={[styles.publicCheckboxLabel, { color: colors.textSecondary }]}
-            numberOfLines={1}
-          >
-            Share publicly on the church prayer wall
-          </Text>
+          <View style={styles.publicCheckboxTextWrap}>
+            <Text
+              style={[styles.publicCheckboxLabel, { color: isDark ? '#FFFFFF' : '#0F172A' }]}
+            >
+              Share on the church prayer wall
+            </Text>
+            <Text
+              style={[styles.publicCheckboxSub, { color: isDark ? '#A1A1AA' : '#64748B' }]}
+            >
+              Members can pray with you
+            </Text>
+          </View>
         </TouchableOpacity>
 
-        {/* Full-width circle-pill Post to the Wall button */}
+        {/* Full-width pill Post to the Wall button (white/dark theme) */}
         <TouchableOpacity
           style={[
             styles.postWallBtn,
@@ -293,7 +349,7 @@ const PrayerForm = ({
           ]}
           onPress={handleSubmit}
           disabled={isSubmitting}
-          activeOpacity={0.85}
+          activeOpacity={0.86}
         >
           {isSubmitting ? (
             <ActivityIndicator size="small" color={isDark ? '#000000' : '#FFFFFF'} />
@@ -304,7 +360,7 @@ const PrayerForm = ({
           )}
         </TouchableOpacity>
       </View>
-    </LinearGradient>
+    </View>
   );
 };
 
@@ -341,11 +397,39 @@ export default function PrayerWallScreen({ navigation, route }: any) {
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
   const [menuVisible, setMenuVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [memberProfilesMap, setMemberProfilesMap] = useState<
+    Record<string, { photoURL: string; name: string }>
+  >({});
   const flatListRef = React.useRef<FlatList<PrayerRequest>>(null);
 
   useEffect(() => {
     loadStartupFonts().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!prayers || prayers.length === 0 || !churchId) return;
+    const mIds = Array.from(
+      new Set(
+        prayers
+          .flatMap((p) => [p.contactId, p.authorId, p.uid])
+          .filter((id): id is string => Boolean(id && String(id).trim()))
+      )
+    );
+    const phs = Array.from(
+      new Set(
+        prayers
+          .map((p) => p.phone)
+          .filter((ph): ph is string => Boolean(ph && String(ph).trim()))
+      )
+    );
+    TestimonyService.getChurchMemberPhotos(churchId, mIds, phs)
+      .then((map) => {
+        if (map && Object.keys(map).length > 0) {
+          setMemberProfilesMap((prev) => ({ ...prev, ...map }));
+        }
+      })
+      .catch(() => {});
+  }, [prayers, churchId]);
 
   const handleBackPress = React.useCallback(() => {
     if (activeTab === 'public_requests') {
@@ -399,18 +483,26 @@ export default function PrayerWallScreen({ navigation, route }: any) {
   const syncPrayedSetFromList = (list: PrayerRequest[]) => {
     const uid = user?.uid;
     const phone = user?.phoneNumber;
-    if (!uid && !phone) return;
+    const memberId = member?.id;
+    if (!uid && !phone && !memberId) return;
     const alreadyPrayed = new Set<string>();
     list.forEach((p: any) => {
       if (
         (uid && p.prayedBy?.includes(uid)) ||
-        (phone && p.prayedBy?.includes(phone))
+        (phone && p.prayedBy?.includes(phone)) ||
+        (memberId && p.prayedBy?.includes(memberId))
       ) {
         alreadyPrayed.add(p.id);
       }
     });
     setPrayedSet(alreadyPrayed);
   };
+
+  const hasItemBeenPrayed = (p: PrayerRequest) =>
+    prayedSet.has(p.id) ||
+    Boolean(user?.uid && p.prayedBy?.includes(user.uid)) ||
+    Boolean(user?.phoneNumber && p.prayedBy?.includes(user.phoneNumber)) ||
+    Boolean(member?.id && p.prayedBy?.includes(member.id));
 
   const fetchPrayers = async (contactId?: string, isRefreshing = false) => {
     const fetchKey = `prayers_${prayerCacheKey}_${contactId || 'public'}`;
@@ -494,6 +586,16 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     const submitterName = (member?.name || authMember?.name || user?.displayName || '').trim() || 'Church Member';
     const submitterPhone = user?.phoneNumber || member?.phone || authMember?.phone || '';
     const submitterId = member?.id || authMember?.id || user?.uid || null;
+    const submitterPhoto =
+      (member as any)?.profilePhoto ||
+      (member as any)?.photoURL ||
+      (member as any)?.photoUrl ||
+      (member as any)?.profileImageUrl ||
+      (authMember as any)?.profilePhoto ||
+      (authMember as any)?.photoURL ||
+      (authMember as any)?.photoUrl ||
+      user?.photoURL ||
+      undefined;
 
     setIsSubmitting(true);
     try {
@@ -501,6 +603,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
         name: submitterName,
         memberName: submitterName,
         authorName: submitterName,
+        ...(submitterPhoto ? { memberPhotoUrl: submitterPhoto } : {}),
         phone: submitterPhone,
         contactId: submitterId,
         request: prayerInput,
@@ -588,13 +691,18 @@ export default function PrayerWallScreen({ navigation, route }: any) {
 
   const handlePray = async (id: string) => {
     if (prayedSet.has(id)) return;
-    const uid = user?.uid || user?.phoneNumber || 'anon';
+    const uid = user?.uid || user?.phoneNumber || member?.id || 'anon';
     const memberName = member?.name || user?.displayName || 'A Member';
     // Optimistic update
     setPrayedSet(prev => new Set([...prev, id]));
     setPrayers(prev => prev.map(p =>
       p.id === id
-        ? { ...p, prayCount: (p.prayCount || 0) + 1, prayedByNames: [...(p.prayedByNames || []), memberName] }
+        ? {
+            ...p,
+            prayCount: (p.prayCount || 0) + 1,
+            prayedBy: [...(p.prayedBy || []), uid],
+            prayedByNames: [...(p.prayedByNames || []), memberName],
+          }
         : p
     ));
     try {
@@ -604,7 +712,12 @@ export default function PrayerWallScreen({ navigation, route }: any) {
       setPrayedSet(prev => { const s = new Set(prev); s.delete(id); return s; });
       setPrayers(prev => prev.map(p =>
         p.id === id
-          ? { ...p, prayCount: Math.max(0, (p.prayCount || 0) - 1), prayedByNames: (p.prayedByNames || []).filter(n => n !== memberName) }
+          ? {
+              ...p,
+              prayCount: Math.max(0, (p.prayCount || 0) - 1),
+              prayedBy: (p.prayedBy || []).filter(u => u !== uid),
+              prayedByNames: (p.prayedByNames || []).filter(n => n !== memberName),
+            }
           : p
       ));
       Alert.alert('Error', 'Could not record your prayer. Try again.');
@@ -616,17 +729,37 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     const initial = item.name.charAt(0).toUpperCase();
     const isOwner = !!(user?.phoneNumber && item.phone && user.phoneNumber === item.phone)
       || !!(member?.id && (item.contactId === member.id || item.authorId === member.id));
-    const hasPrayed = prayedSet.has(item.id) || !!(user?.uid && item.prayedBy?.includes(user.uid))
-      || !!(user?.phoneNumber && item.prayedBy?.includes(user.phoneNumber));
+    const hasPrayed = hasItemBeenPrayed(item);
     const isPublicTab = activeTab === 'public_requests';
     const isExpanded = expandedItems.has(item.id);
     const prayedNames: string[] = Array.isArray(item.prayedByNames) ? item.prayedByNames : [];
     const prayCount = item.prayCount || 0;
-    const versePosterName =
-      (item as any).lastAdminName ||
-      item.replies?.find((r: any) => r.senderRole === 'admin' || r.isAdmin)?.author ||
-      item.replies?.[0]?.author ||
-      'Pastor';
+
+    const cleanItemPhone = (item.phone || '').replace(/\D/g, '').slice(-10);
+    const matchedProfile =
+      (item.contactId && memberProfilesMap[item.contactId]) ||
+      (item.authorId && memberProfilesMap[item.authorId]) ||
+      (item.uid && memberProfilesMap[item.uid]) ||
+      (cleanItemPhone && memberProfilesMap[cleanItemPhone]) ||
+      (item.phone && memberProfilesMap[item.phone]);
+    const ownFallbackPhoto = isOwner
+      ? (member as any)?.profilePhoto ||
+        (member as any)?.photoURL ||
+        (member as any)?.photoUrl ||
+        (authMember as any)?.profilePhoto ||
+        (authMember as any)?.photoURL ||
+        user?.photoURL ||
+        null
+      : null;
+    const memberPhoto =
+      matchedProfile?.photoURL ||
+      (item as any).memberPhotoUrl ||
+      (item as any).profilePhoto ||
+      (item as any).photoURL ||
+      (item as any).photoUrl ||
+      (item as any).avatar ||
+      ownFallbackPhoto ||
+      null;
 
     const toggleExpand = () => {
       setExpandedItems(prev => {
@@ -643,37 +776,44 @@ export default function PrayerWallScreen({ navigation, route }: any) {
           style={[
             styles.editorialCard,
             {
-              backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : '#B8C0CC',
+              backgroundColor: isDark ? '#141418' : '#FFFFFF',
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : '#E2E8F0',
             },
           ]}
         >
-          {/* Header: Soft Lavender Avatar + Name/Time */}
+          {/* Header: Profile Image (or fallback initial) + Name / Time · Category */}
           <View style={styles.editorialCardHeader}>
             <View
               style={[
                 styles.editorialAvatar,
-                { backgroundColor: isDark ? 'rgba(139, 92, 246, 0.22)' : '#EAE6F3' },
+                { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.10)' : '#F1F5F9' },
               ]}
             >
-              <Text
-                style={[
-                  styles.editorialAvatarText,
-                  { color: isDark ? '#E4E4E7' : '#1E2448' },
-                ]}
-              >
-                {initial}
-              </Text>
+              {memberPhoto ? (
+                <CachedImage source={{ uri: memberPhoto }} style={styles.editorialAvatarImg} />
+              ) : (
+                <Text
+                  style={[
+                    styles.editorialAvatarText,
+                    { color: isDark ? '#FFFFFF' : '#0F172A' },
+                  ]}
+                >
+                  {initial}
+                </Text>
+              )}
             </View>
             <View style={styles.editorialHeaderInfo}>
               <Text
-                style={[styles.editorialName, { color: isDark ? '#FFFFFF' : '#1B2333' }]}
+                style={[styles.editorialName, { color: isDark ? '#FFFFFF' : '#0F172A' }]}
                 numberOfLines={1}
               >
                 {item.name}
               </Text>
-              <Text style={[styles.editorialTime, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+              <Text
+                style={[styles.editorialTime, { color: isDark ? '#A1A1AA' : '#64748B' }]}
+              >
                 {getTimeAgo(item.createdAt)}
+                {item.category ? ` · ${getPrayerCategoryLabel(item.category, t)}` : ''}
               </Text>
             </View>
           </View>
@@ -682,47 +822,43 @@ export default function PrayerWallScreen({ navigation, route }: any) {
           <Text
             style={[
               styles.editorialPrayerText,
-              { color: isDark ? '#F4F4F5' : '#1B2333' },
+              { color: isDark ? '#F4F4F5' : '#0F172A' },
             ]}
           >
             {item.text}
           </Text>
 
-          {/* Attached Bible Verse from Pastor */}
+          {/* Attached Bible Verse */}
           {(item.bibleVerse || item.verseReference) ? (
-            <View style={{
-              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F8FAFC',
-              borderRadius: 12,
-              padding: 12,
-              marginBottom: 14,
-              borderWidth: 1,
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
-            }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
-                  <BookOpen size={14} color={isDark ? '#CBD5E1' : '#334155'} />
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#F1F5F9' : '#1E293B' }} numberOfLines={1}>
-                    {item.bibleVerse || item.verseReference}
-                  </Text>
-                </View>
-                <Text style={{ fontSize: 11.5, fontWeight: '600', color: isDark ? '#94A3B8' : '#64748B', flexShrink: 0 }} numberOfLines={1}>
-                  — {versePosterName}
+            <View
+              style={[
+                styles.verseCalloutBox,
+                {
+                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC',
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <BookOpen size={14} color={isDark ? '#E4E4E7' : '#0F172A'} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#FFFFFF' : '#0F172A', flexShrink: 1 }} numberOfLines={1}>
+                  {item.bibleVerse || item.verseReference}
                 </Text>
               </View>
               {item.verseText ? (
-                <Text style={{ fontSize: 12.5, fontStyle: 'italic', color: isDark ? '#CBD5E1' : '#475569', lineHeight: 18 }}>
+                <Text style={{ fontSize: 12.5, fontStyle: 'italic', color: isDark ? '#D4D4D8' : '#475569', lineHeight: 18 }}>
                   "{BibleService.cleanVerseText(item.verseText)}"
                 </Text>
               ) : null}
               {item.verseTextTe && BibleService.cleanVerseText(item.verseTextTe) !== BibleService.cleanVerseText(item.verseText || '') ? (
-                <Text style={{ fontSize: 11.5, fontStyle: 'italic', color: isDark ? '#94A3B8' : '#64748B', marginTop: 3, lineHeight: 16 }}>
+                <Text style={{ fontSize: 11.5, fontStyle: 'italic', color: isDark ? '#A1A1AA' : '#64748B', marginTop: 3, lineHeight: 16 }}>
                   "{BibleService.cleanVerseText(item.verseTextTe)}"
                 </Text>
               ) : null}
             </View>
           ) : null}
 
-          {/* Footer: People Praying Count (tappable to expand) + Outlined "I prayed" Pill */}
+          {/* Footer: People Praying Count (tappable to expand) + "I prayed" Pill */}
           <View style={styles.editorialFooterRow}>
             <TouchableOpacity
               onPress={toggleExpand}
@@ -738,9 +874,9 @@ export default function PrayerWallScreen({ navigation, route }: any) {
               style={[
                 styles.editorialPrayBtn,
                 {
-                  borderColor: isDark ? '#FFFFFF' : '#1E2448',
+                  borderColor: isDark ? '#FFFFFF' : '#0F172A',
                   backgroundColor: hasPrayed
-                    ? isDark ? '#FFFFFF' : '#1E2448'
+                    ? isDark ? '#FFFFFF' : '#0F172A'
                     : 'transparent',
                 },
               ]}
@@ -754,11 +890,11 @@ export default function PrayerWallScreen({ navigation, route }: any) {
                   {
                     color: hasPrayed
                       ? isDark ? '#000000' : '#FFFFFF'
-                      : isDark ? '#FFFFFF' : '#1E2448',
+                      : isDark ? '#FFFFFF' : '#0F172A',
                   },
                 ]}
               >
-                {hasPrayed ? 'Prayed ✓' : 'I prayed'}
+                {hasPrayed ? 'Prayed ✓' : 'Pray Now'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -769,7 +905,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
               <Text style={[styles.prayingNamesHeader, { color: colors.textSecondary }]}>{t('prayer.membersPraying')}</Text>
               {prayedNames.map((name, idx) => (
                 <View key={idx} style={styles.prayingNameRow}>
-                  <View style={[styles.prayingNameDot, { backgroundColor: colors.accent }]} />
+                  <View style={[styles.prayingNameDot, { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' }]} />
                   <Text style={[styles.prayingNameText, { color: colors.text }]}>{name}</Text>
                 </View>
               ))}
@@ -790,8 +926,8 @@ export default function PrayerWallScreen({ navigation, route }: any) {
         style={[
           styles.editorialCard,
           {
-            backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-            borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : '#B8C0CC',
+            backgroundColor: isDark ? '#141418' : '#FFFFFF',
+            borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : '#E2E8F0',
           },
         ]}
       >
@@ -803,33 +939,50 @@ export default function PrayerWallScreen({ navigation, route }: any) {
               {
                 backgroundColor: item.isAnswered
                   ? isDark ? 'rgba(22, 163, 74, 0.22)' : '#DCFCE7'
-                  : isDark ? 'rgba(139, 92, 246, 0.22)' : '#EAE6F3',
+                  : isDark ? 'rgba(255, 255, 255, 0.10)' : '#F1F5F9',
               },
             ]}
           >
-            <Text
-              style={[
-                styles.editorialAvatarText,
-                {
-                  color: item.isAnswered
-                    ? isDark ? '#4ADE80' : '#15803D'
-                    : isDark ? '#E4E4E7' : '#1E2448',
-                },
-              ]}
-            >
-              {initial}
-            </Text>
+            {memberPhoto ? (
+              <CachedImage source={{ uri: memberPhoto }} style={styles.editorialAvatarImg} />
+            ) : (
+              <Text
+                style={[
+                  styles.editorialAvatarText,
+                  {
+                    color: item.isAnswered
+                      ? isDark ? '#4ADE80' : '#15803D'
+                      : isDark ? '#FFFFFF' : '#0F172A',
+                  },
+                ]}
+              >
+                {initial}
+              </Text>
+            )}
           </View>
           <View style={styles.editorialHeaderInfo}>
             <Text
-              style={[styles.editorialName, { color: isDark ? '#FFFFFF' : '#1B2333' }]}
+              style={[styles.editorialName, { color: isDark ? '#FFFFFF' : '#0F172A' }]}
               numberOfLines={1}
             >
               {item.name}
             </Text>
-            <Text style={[styles.editorialTime, { color: isDark ? '#A1A1AA' : '#64748B' }]}>
+            <Text
+              style={[styles.editorialTime, { color: isDark ? '#A1A1AA' : '#64748B' }]}
+            >
               {getTimeAgo(item.createdAt)}
-              {item.isAnswered ? ` · ${t('prayer.answered')}` : ''}
+              {item.category ? ` · ${getPrayerCategoryLabel(item.category, t)}` : ''}
+              {' · '}
+              <Text
+                style={{
+                  color: item.isAnswered
+                    ? isDark ? '#4ADE80' : '#15803D'
+                    : isDark ? '#A1A1AA' : '#64748B',
+                  fontWeight: '600',
+                }}
+              >
+                {item.isAnswered ? t('prayer.answered') : 'Submitted'}
+              </Text>
             </Text>
           </View>
           {isOwner && (
@@ -843,40 +996,38 @@ export default function PrayerWallScreen({ navigation, route }: any) {
         <Text
           style={[
             styles.editorialPrayerText,
-            { color: isDark ? '#F4F4F5' : '#1B2333' },
+            { color: isDark ? '#F4F4F5' : '#0F172A' },
           ]}
         >
           {item.text}
         </Text>
 
-        {/* Attached Bible Verse from Pastor */}
+        {/* Attached Bible Verse */}
         {(item.bibleVerse || item.verseReference) ? (
-          <View style={{
-            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F8FAFC',
-            borderRadius: 12,
-            padding: 12,
-            marginTop: 4,
-            borderWidth: 1,
-            borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
-          }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
-                <BookOpen size={14} color={isDark ? '#CBD5E1' : '#334155'} />
-                <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#F1F5F9' : '#1E293B' }} numberOfLines={1}>
-                  {item.bibleVerse || item.verseReference}
-                </Text>
-              </View>
-              <Text style={{ fontSize: 11.5, fontWeight: '600', color: isDark ? '#94A3B8' : '#64748B', flexShrink: 0 }} numberOfLines={1}>
-                — {versePosterName}
+          <View
+            style={[
+              styles.verseCalloutBox,
+              {
+                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
+                marginTop: 4,
+                marginBottom: 8,
+              },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <BookOpen size={14} color={isDark ? '#E4E4E7' : '#0F172A'} />
+              <Text style={{ fontSize: 13, fontWeight: '800', color: isDark ? '#FFFFFF' : '#0F172A', flexShrink: 1 }} numberOfLines={1}>
+                {item.bibleVerse || item.verseReference}
               </Text>
             </View>
             {item.verseText ? (
-              <Text style={{ fontSize: 13, fontStyle: 'italic', color: isDark ? '#CBD5E1' : '#475569', lineHeight: 18 }}>
+              <Text style={{ fontSize: 13, fontStyle: 'italic', color: isDark ? '#D4D4D8' : '#475569', lineHeight: 18 }}>
                 "{BibleService.cleanVerseText(item.verseText)}"
               </Text>
             ) : null}
             {item.verseTextTe && BibleService.cleanVerseText(item.verseTextTe) !== BibleService.cleanVerseText(item.verseText || '') ? (
-              <Text style={{ fontSize: 12, fontStyle: 'italic', color: isDark ? '#94A3B8' : '#64748B', marginTop: 4, lineHeight: 17 }}>
+              <Text style={{ fontSize: 12, fontStyle: 'italic', color: isDark ? '#A1A1AA' : '#64748B', marginTop: 4, lineHeight: 17 }}>
                 "{BibleService.cleanVerseText(item.verseTextTe)}"
               </Text>
             ) : null}
@@ -897,10 +1048,6 @@ export default function PrayerWallScreen({ navigation, route }: any) {
               } else if (reply.senderRole === 'member') {
                 isPastorMessage = false;
               } else {
-                // Legacy comments without senderRole:
-                // 1) Matches lastAdminResponse from markAsAnswered
-                // 2) First reply on an answered prayer (member cannot comment until pastor answers)
-                // 3) Author title includes pastor/admin/church/leader
                 const matchesLastAdmin = Boolean(lastAdminRespTrim && replyBodyTrim === lastAdminRespTrim);
                 const hasPastorTitle = /\b(pastor|admin|church|leader|elder|ministry|team)\b/i.test(replyAuthorLower);
                 isPastorMessage = matchesLastAdmin || hasPastorTitle || idx === 0;
@@ -925,18 +1072,18 @@ export default function PrayerWallScreen({ navigation, route }: any) {
                           styles.chatBubbleRight,
                           {
                             backgroundColor: isDark
-                              ? 'rgba(212, 181, 158, 0.16)'
-                              : '#F5EFE6',
+                              ? 'rgba(255, 255, 255, 0.10)'
+                              : '#F1F5F9',
                             borderWidth: 1,
                             borderColor: isDark
-                              ? 'rgba(212, 181, 158, 0.28)'
-                              : '#E6DDD0',
+                              ? 'rgba(255, 255, 255, 0.18)'
+                              : '#CBD5E1',
                           },
                         ]
                       : [
                           styles.chatBubbleLeft,
                           {
-                            backgroundColor: isDark ? '#27272A' : '#F1F5F9',
+                            backgroundColor: isDark ? '#27272A' : '#F8FAFC',
                           },
                         ],
                   ]}
@@ -947,7 +1094,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
                         styles.chatBubbleAuthor,
                         {
                           color: isMyComment
-                            ? isDark ? '#E7D3C2' : '#5C4A3B'
+                            ? isDark ? '#FFFFFF' : '#0F172A'
                             : isDark ? '#D4D4D8' : '#334155',
                         },
                       ]}
@@ -959,9 +1106,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
                         style={[
                           styles.chatBubbleDate,
                           {
-                            color: isMyComment
-                              ? isDark ? '#A1A1AA' : '#8C7B6B'
-                              : isDark ? '#71717A' : '#94A3B8',
+                            color: isDark ? '#71717A' : '#94A3B8',
                           },
                         ]}
                       >
@@ -995,13 +1140,13 @@ export default function PrayerWallScreen({ navigation, route }: any) {
                 style={[
                   styles.replyInput,
                   {
-                    backgroundColor: isDark ? '#27272A' : '#F8FAFC',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#CBD5E1',
+                    backgroundColor: isDark ? '#18181B' : '#F8FAFC',
+                    borderColor: isDark ? 'rgba(255, 255, 255, 0.18)' : '#CBD5E1',
                     color: colors.text,
                   },
                 ]}
                 placeholder={item.isAnswered ? 'Write a thank you or comment...' : 'Awaiting Admin response...'}
-                placeholderTextColor="#94a3b8"
+                placeholderTextColor={isDark ? '#71717A' : '#64748B'}
                 value={replyInputs[item.id] || ''}
                 onChangeText={(text) => setReplyInputs(prev => ({ ...prev, [item.id]: text }))}
                 onFocus={() => {
@@ -1022,7 +1167,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
                   {
                     backgroundColor: canSend
                       ? isDark ? '#FFFFFF' : '#0F172A'
-                      : isDark ? '#3F3F46' : '#CBD5E1',
+                      : isDark ? '#27272A' : '#E2E8F0',
                   },
                 ]}
                 onPress={() => handleReplySubmit(item.id)}
@@ -1037,7 +1182,7 @@ export default function PrayerWallScreen({ navigation, route }: any) {
                     color={
                       canSend
                         ? isDark ? '#000000' : '#FFFFFF'
-                        : isDark ? '#A1A1AA' : '#64748B'
+                        : isDark ? '#71717A' : '#94A3B8'
                     }
                   />
                 )}
@@ -1049,67 +1194,80 @@ export default function PrayerWallScreen({ navigation, route }: any) {
     );
   };
 
-  return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <StatusBar barStyle={colors.barStyle} backgroundColor={colors.background} />
+  const allPrayersBadgeCount = prayers.filter(
+    (p) => p.isPublic && p.isAnswered && !p.isClosed && !hasItemBeenPrayed(p)
+  ).length;
+  const myPrayersList = prayers.filter(
+    (p) => p.contactId === member?.id || p.authorId === member?.id
+  );
+  const publicPrayersList = prayers.filter((p) => {
+    if (!(p.isPublic && p.isAnswered && !p.isClosed)) return false;
+    if (allPrayersCategory === 'All') return true;
+    return (p.category || '').trim().toLowerCase() === allPrayersCategory.trim().toLowerCase();
+  });
+  const screenBg = isDark ? '#000000' : '#FFFFFF';
 
-      {/* ── Screen Header (Clean back button & title) ── */}
+  return (
+    <View style={[styles.container, { backgroundColor: screenBg }]}>
+      <StatusBar
+        barStyle={isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={screenBg}
+      />
+
+      {/* ── Screen Header: Back, Centered Title, 3-Dots Menu ── */}
       <View
         style={[
           styles.headerRow,
           {
-            paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 8,
-            borderBottomWidth: 1.2,
-            borderBottomColor: isDark ? '#2E2E2E' : '#CBD5E1',
-          }
+            paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 44 : 28) + 6,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: isDark ? '#27272A' : '#E2E8F0',
+          },
         ]}
       >
         <TouchableOpacity
-          style={styles.circularBackBtn}
+          style={styles.headerIconBtn}
           onPress={handleBackPress}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           activeOpacity={0.8}
         >
-          <ArrowLeft size={22} color={colors.text} strokeWidth={2.4} />
+          <ArrowLeft size={22} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2.4} />
         </TouchableOpacity>
 
-        <Text style={[styles.headerTitleText, { color: colors.text }]} numberOfLines={1}>
-          {t('prayer.title')}
-        </Text>
+        <View style={styles.headerTitleContainer}>
+          <Text style={[styles.headerTitleText, { color: isDark ? '#FFFFFF' : '#0F172A' }]} numberOfLines={1}>
+            {t('prayer.title')}
+          </Text>
+        </View>
 
-        {(() => {
-          const allPrayersBadgeCount = prayers.filter(
-            (p) => p.isPublic && p.isAnswered && !p.isClosed
-          ).length;
-          return (
-            <TouchableOpacity
-              style={styles.headerMenuBtn}
-              onPress={() => setMenuVisible(true)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              activeOpacity={0.75}
+        <TouchableOpacity
+          style={styles.headerIconBtn}
+          onPress={() => setMenuVisible(true)}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          activeOpacity={0.8}
+        >
+          <MoreVertical size={21} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2.3} />
+          {allPrayersBadgeCount > 0 && (
+            <View
+              style={[
+                styles.threeDotCountBadge,
+                {
+                  backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
+                  borderColor: screenBg,
+                },
+              ]}
             >
-              <MoreVertical size={21} color={colors.text} strokeWidth={2.2} />
-              <View
+              <Text
                 style={[
-                  styles.threeDotCountBadge,
-                  {
-                    backgroundColor: isDark ? '#FFFFFF' : '#000000',
-                    borderColor: colors.background,
-                  },
+                  styles.threeDotCountTxt,
+                  { color: isDark ? '#000000' : '#FFFFFF' },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.threeDotCountTxt,
-                    { color: isDark ? '#000000' : '#FFFFFF' },
-                  ]}
-                >
-                  {allPrayersBadgeCount}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          );
-        })()}
+                {allPrayersBadgeCount}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
       </View>
 
       <KeyboardAvoidingView
@@ -1118,16 +1276,8 @@ export default function PrayerWallScreen({ navigation, route }: any) {
       >
         <FlatList
           ref={flatListRef}
-          style={{ flex: 1, backgroundColor: colors.background }}
-          data={activeTab === 'my_requests'
-            ? prayers.filter(p =>
-              p.contactId === member?.id || p.authorId === member?.id
-            )
-            : prayers.filter(p => {
-              if (!(p.isPublic && p.isAnswered && !p.isClosed)) return false;
-              if (allPrayersCategory === 'All') return true;
-              return (p.category || '').trim().toLowerCase() === allPrayersCategory.trim().toLowerCase();
-            })}
+          style={{ flex: 1, backgroundColor: screenBg }}
+          data={activeTab === 'my_requests' ? myPrayersList : publicPrayersList}
           renderItem={renderPrayerItem}
           keyExtractor={item => item.id}
           contentContainerStyle={[
@@ -1144,120 +1294,124 @@ export default function PrayerWallScreen({ navigation, route }: any) {
               });
             }, 120);
           }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#1a2d5a" />}
-        ListHeaderComponent={
-          <View>
-            {/* All Prayers View Header + Horizontal Category Filter Pills */}
-            {activeTab === 'public_requests' && (
-              <View>
-                <View style={styles.allPrayersHeadingWrap}>
-                  <Text
-                    style={[
-                      styles.shareHeadingSub,
-                      { color: isDark ? '#A1A1AA' : '#5B6476', marginTop: 0 },
-                    ]}
-                  >
-                    Carry one another&apos;s burdens. Pray for a request today.
-                  </Text>
-                </View>
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={isDark ? '#FFFFFF' : '#0F172A'}
+            />
+          }
+          ListHeaderComponent={
+            <View>
+              {/* All Prayers View Header + Horizontal Category Filter Pills */}
+              {activeTab === 'public_requests' && (
+                <View>
+                  <View style={styles.allPrayersHeadingWrap}>
+                    <Text
+                      style={[
+                        styles.shareHeadingSub,
+                        { color: isDark ? '#A1A1AA' : '#64748B', marginTop: 0 },
+                      ]}
+                    >
+                      Carry one another&apos;s burdens. Pray for a request today.
+                    </Text>
+                  </View>
 
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.allPrayersCatScroll}
-                >
-                  {['All', ...categories.map((c) => c.label)].map((catKey) => {
-                    const isSelected = allPrayersCategory === catKey;
-                    const displayLabel =
-                      catKey === 'All' ? 'All' : getPrayerCategoryLabel(catKey, t);
-                    return (
-                      <TouchableOpacity
-                        key={catKey}
-                        onPress={() => setAllPrayersCategory(catKey)}
-                        activeOpacity={0.8}
-                        style={[
-                          styles.allPrayersCatPill,
-                          {
-                            backgroundColor: isSelected
-                              ? isDark ? '#FFFFFF' : '#1E2448'
-                              : isDark ? '#18181B' : 'transparent',
-                            borderColor: isSelected
-                              ? isDark ? '#FFFFFF' : '#1E2448'
-                              : isDark ? '#3F3F46' : '#D6CFC2',
-                          },
-                        ]}
-                      >
-                        <Text
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.allPrayersCatScroll}
+                  >
+                    {['All', ...categories.map((c) => c.label)].map((catKey) => {
+                      const isSelected = allPrayersCategory === catKey;
+                      const displayLabel =
+                        catKey === 'All' ? 'All' : getPrayerCategoryLabel(catKey, t);
+                      return (
+                        <TouchableOpacity
+                          key={catKey}
+                          onPress={() => setAllPrayersCategory(catKey)}
+                          activeOpacity={0.8}
                           style={[
-                            styles.allPrayersCatPillTxt,
+                            styles.allPrayersCatPill,
                             {
-                              color: isSelected
-                                ? isDark ? '#000000' : '#FFFFFF'
-                                : isDark ? '#E4E4E7' : '#1E2448',
-                              fontWeight: isSelected ? '700' : '600',
+                              backgroundColor: isSelected
+                                ? isDark ? '#FFFFFF' : '#0F172A'
+                                : isDark ? '#18181B' : '#FFFFFF',
+                              borderColor: isSelected
+                                ? isDark ? '#FFFFFF' : '#0F172A'
+                                : isDark ? '#27272A' : '#CBD5E1',
                             },
                           ]}
                         >
-                          {displayLabel}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            )}
-
-            {/* Creative Cursive Prompt & Category Dropdown Prayer Typing Card */}
-            {activeTab === 'my_requests' && (
-              <>
-                <View style={styles.shareHeadingWrap}>
-                  <Text
-                    style={[
-                      styles.shareHeadingTitle,
-                      { color: isDark ? '#FFFFFF' : '#1B2333' },
-                    ]}
-                  >
-                    Share a prayer request
-                  </Text>
-                  <Text
-                    style={[
-                      styles.shareHeadingSub,
-                      { color: isDark ? '#A1A1AA' : '#5B6476' },
-                    ]}
-                  >
-                    Our members will pray with you. Share as much or as little as you like.
-                  </Text>
+                          <Text
+                            style={[
+                              styles.allPrayersCatPillTxt,
+                              {
+                                color: isSelected
+                                  ? isDark ? '#000000' : '#FFFFFF'
+                                  : isDark ? '#E4E4E7' : '#0F172A',
+                                fontWeight: isSelected ? '700' : '600',
+                              },
+                            ]}
+                          >
+                            {displayLabel}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
                 </View>
+              )}
 
-                {/* Prayer Typing Card: Categories Dropdown + Top, Half Left & Right borders */}
-                <PrayerForm
-                  prayerInput={prayerInput}
-                  setPrayerInput={setPrayerInput}
-                  category={category}
-                  setCategory={setCategory}
-                  categories={categories}
-                  isSubmitting={isSubmitting}
-                  handleSubmit={handleSubmit}
-                  isPublic={isPublic}
-                  setIsPublic={setIsPublic}
-                />
-              </>
-            )}
-          </View>
-        }
-        ListEmptyComponent={
-          shouldShowTabSpinner({ loading, hasData: prayers.length > 0, refreshing }) ? (
-            <View style={styles.emptyState}>
-              <ActivityIndicator size="large" color={colors.accent || colors.primary} />
-              <Text style={[styles.loadingText, { color: colors.text }]}>{t('prayer.connecting')}</Text>
+              {/* Curved U-Border Compose Form */}
+              {activeTab === 'my_requests' && (
+                <>
+                  <PrayerForm
+                    prayerInput={prayerInput}
+                    setPrayerInput={setPrayerInput}
+                    category={category}
+                    setCategory={setCategory}
+                    categories={categories}
+                    isSubmitting={isSubmitting}
+                    handleSubmit={handleSubmit}
+                    isPublic={isPublic}
+                    setIsPublic={setIsPublic}
+                  />
+
+                  {myPrayersList.length > 0 && (
+                    <View style={styles.mySectionHeaderRow}>
+                      <Text style={[styles.mySectionHeaderTxt, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
+                        Your Prayer Requests
+                      </Text>
+                      <View
+                        style={[
+                          styles.mySectionCountPill,
+                          { backgroundColor: isDark ? '#27272A' : '#F1F5F9' },
+                        ]}
+                      >
+                        <Text style={[styles.mySectionCountTxt, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
+                          {myPrayersList.length}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+                </>
+              )}
             </View>
-          ) : (
-            <View style={styles.emptyState}>
-              <MessageCircle size={50} color={colors.textSecondary} />
-              <Text style={[styles.emptyTitle, { color: colors.text }]}>{t('prayer.noPrayers')}</Text>
-            </View>
-          )
-        }
+          }
+          ListEmptyComponent={
+            shouldShowTabSpinner({ loading, hasData: prayers.length > 0, refreshing }) ? (
+              <View style={styles.emptyState}>
+                <ActivityIndicator size="large" color={isDark ? '#FFFFFF' : '#0F172A'} />
+                <Text style={[styles.loadingText, { color: isDark ? '#E4E4E7' : '#334155' }]}>{t('prayer.connecting')}</Text>
+              </View>
+            ) : (
+              <View style={styles.emptyState}>
+                <MessageCircle size={46} color={isDark ? '#71717A' : '#94A3B8'} />
+                <Text style={[styles.emptyTitle, { color: isDark ? '#E4E4E7' : '#0F172A' }]}>{t('prayer.noPrayers')}</Text>
+              </View>
+            )
+          }
         />
       </KeyboardAvoidingView>
 
@@ -1282,99 +1436,46 @@ export default function PrayerWallScreen({ navigation, route }: any) {
               },
             ]}
           >
-            {(() => {
-              const allCount = prayers.filter(
-                (p) => p.isPublic && p.isAnswered && !p.isClosed
-              ).length;
-              const myCount = prayers.filter(
-                (p) => p.contactId === member?.id || p.authorId === member?.id
-              ).length;
-
-              return (
-                <>
-                  <TouchableOpacity
+            <TouchableOpacity
+              style={styles.dropdownMenuItem}
+              onPress={() => {
+                setMenuVisible(false);
+                setActiveTab('public_requests');
+              }}
+              activeOpacity={0.75}
+            >
+              <Heart
+                size={16}
+                color={colors.text}
+              />
+              <Text
+                style={[
+                  styles.dropdownMenuItemTxt,
+                  { color: colors.text },
+                ]}
+              >
+                Church Prayer Wall
+              </Text>
+              {allPrayersBadgeCount > 0 && (
+                <View
+                  style={[
+                    styles.dropdownCountPill,
+                    {
+                      backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
+                    },
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.dropdownMenuItem,
-                      {
-                        borderBottomColor: colors.border,
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                      },
+                      styles.dropdownCountTxt,
+                      { color: isDark ? '#000000' : '#FFFFFF' },
                     ]}
-                    onPress={() => {
-                      setMenuVisible(false);
-                      setActiveTab('public_requests');
-                    }}
-                    activeOpacity={0.75}
                   >
-                    <Heart
-                      size={16}
-                      color={colors.text}
-                    />
-                    <Text
-                      style={[
-                        styles.dropdownMenuItemTxt,
-                        { color: colors.text },
-                      ]}
-                    >
-                      {t('prayer.allPrayers')}
-                    </Text>
-                    <View
-                      style={[
-                        styles.dropdownCountPill,
-                        {
-                          backgroundColor: isDark ? '#FFFFFF' : '#000000',
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.dropdownCountTxt,
-                          { color: isDark ? '#000000' : '#FFFFFF' },
-                        ]}
-                      >
-                        {allCount}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.dropdownMenuItem}
-                    onPress={() => {
-                      setMenuVisible(false);
-                      setActiveTab('my_requests');
-                    }}
-                    activeOpacity={0.75}
-                  >
-                    <MessageCircle size={16} color={colors.text} />
-                    <Text
-                      style={[
-                        styles.dropdownMenuItemTxt,
-                        { color: colors.text },
-                      ]}
-                    >
-                      {t('prayer.myPrayers')}
-                    </Text>
-                    <View
-                      style={[
-                        styles.dropdownCountPill,
-                        {
-                          backgroundColor: isDark ? '#27272A' : '#E2E8F0',
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.dropdownCountTxt,
-                          { color: colors.text },
-                        ]}
-                      >
-                        {myCount}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                </>
-              );
-            })()}
+                    {allPrayersBadgeCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
           </View>
         </Pressable>
       </Modal>
@@ -1401,9 +1502,9 @@ export default function PrayerWallScreen({ navigation, route }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FAF7F2' },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FAF7F2' },
-  loadingText: { color: '#1a2d5a', marginTop: 15, fontWeight: '600' },
+  container: { flex: 1 },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  loadingText: { color: '#3B3E5B', marginTop: 15, fontWeight: '600' },
 
   // Header
   headerRow: {
@@ -1411,26 +1512,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingBottom: 14,
+    paddingBottom: 10,
+    zIndex: 10,
   },
-  circularBackBtn: {
+  headerIconBtn: {
     width: 44,
     height: 44,
     justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
+  },
+  headerTitleContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
   },
   headerTitleText: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '800',
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
     textAlign: 'center',
   },
-  headerMenuBtn: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
+  headerSubtitleText: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    marginTop: 2,
+    textAlign: 'center',
   },
   threeDotCountBadge: {
     position: 'absolute',
@@ -1526,20 +1634,45 @@ const styles = StyleSheet.create({
   },
   shareHeadingWrap: {
     paddingHorizontal: 18,
-    paddingTop: 18,
+    paddingTop: 10,
     paddingBottom: 14,
   },
   shareHeadingTitle: {
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    fontSize: 27,
-    lineHeight: 34,
+    fontSize: 26,
+    lineHeight: 33,
     fontWeight: '800',
     letterSpacing: -0.3,
   },
   shareHeadingSub: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13.5,
+    lineHeight: 19,
     marginTop: 4,
+  },
+  mySectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  mySectionHeaderTxt: {
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: -0.1,
+  },
+  mySectionCountPill: {
+    minWidth: 26,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mySectionCountTxt: {
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   cursiveHeadingWrap: {
     alignItems: 'center',
@@ -1652,35 +1785,73 @@ const styles = StyleSheet.create({
   themeToggleText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   listContainer: { paddingBottom: 150 },
 
-  // Compose Card (Top line full, Left & Right half-visible fading down, Bottom hidden)
-  composeCard: {
+  // Compose Card (Top scalloped curly loop lines connecting to cursive "Your prayer request", sharp 90° U-shape bottom)
+  composeCardOuter: {
     position: 'relative',
     marginHorizontal: 16,
-    marginTop: 4,
-    marginBottom: 16,
-    borderRadius: 0,
-    borderTopWidth: 1,
-    borderLeftWidth: 0,
-    borderRightWidth: 0,
-    borderBottomWidth: 0,
+    marginTop: 14,
+    marginBottom: 18,
+    paddingTop: 32,
+    paddingBottom: 4,
   },
-  composeSideBorderLeft: {
+  composeTopSvgWrap: {
     position: 'absolute',
     top: 0,
-    bottom: 0,
     left: 0,
-    width: 1,
+    right: 0,
+    height: 46,
+    zIndex: 1,
   },
-  composeSideBorderRight: {
+  composeTopLegendRow: {
     position: 'absolute',
     top: 0,
-    bottom: 0,
+    left: 0,
     right: 0,
-    width: 1,
+    height: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  composeLegendText: {
+    fontFamily: 'DancingScript_700Bold',
+    fontStyle: 'normal',
+    fontWeight: 'normal',
+    fontSize: 22,
+    lineHeight: 28,
+    paddingHorizontal: 10,
+    backgroundColor: 'transparent',
+  },
+  composeUBottomBox: {
+    position: 'absolute',
+    top: 46,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderLeftWidth: 1.2,
+    borderRightWidth: 1.2,
+    borderBottomWidth: 1.2,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  composeSubWrap: {
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 20,
+  },
+  composeSubText: {
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    fontStyle: 'italic',
+    fontSize: 12.5,
+    lineHeight: 18,
+    textAlign: 'center',
   },
   composeHeader: {
     backgroundColor: 'transparent',
-    paddingVertical: 12,
+    paddingTop: 8,
+    paddingBottom: 8,
     paddingHorizontal: 16,
     gap: 6,
   },
@@ -1767,7 +1938,7 @@ const styles = StyleSheet.create({
   },
 
   postWallBtn: {
-    marginTop: 14,
+    marginTop: 4,
     paddingVertical: 14,
     borderRadius: 999,
     alignItems: 'center',
@@ -1780,9 +1951,10 @@ const styles = StyleSheet.create({
   },
   publicCheckboxRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 12,
+    alignItems: 'flex-start',
+    gap: 12,
+    marginTop: 18,
+    marginBottom: 18,
   },
   checkboxBox: {
     width: 20,
@@ -1792,11 +1964,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+    marginTop: 2,
+  },
+  publicCheckboxTextWrap: {
+    flex: 1,
   },
   publicCheckboxLabel: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
+  publicCheckboxSub: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
+    marginTop: 2,
   },
   composeFooter: {
     flexDirection: 'row',
@@ -1840,25 +2022,27 @@ const styles = StyleSheet.create({
   tabsContainer: {
     flexDirection: 'row',
     marginHorizontal: 16,
-    marginTop: 16,
-    marginBottom: 12,
+    marginTop: 10,
+    marginBottom: 10,
     borderRadius: 999,
     padding: 4,
+    borderWidth: 1,
   },
   tabBtn: {
     flex: 1,
     flexDirection: 'row',
     gap: 7,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 999,
   },
   tabBtnActive: {
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    shadowColor: '#4C1D95',
+    shadowOpacity: 0.10,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
   tabBtnText: { fontSize: 13.5, fontWeight: '700' },
@@ -1904,11 +2088,11 @@ const styles = StyleSheet.create({
   },
   submitBtnText: { color: '#fff', fontSize: 13, fontWeight: '800', textAlign: 'center' },
 
-  // Editorial Prayer Card (matches Prayer Wall reference)
+  // Editorial Prayer Card
   allPrayersHeadingWrap: {
     paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
   },
   allPrayersTitleRow: {
     flexDirection: 'row',
@@ -1922,28 +2106,31 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   allPrayersCatPill: {
-    paddingHorizontal: 18,
-    paddingVertical: 9,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
   },
   allPrayersCatPillTxt: {
-    fontSize: 13.5,
+    fontSize: 13,
   },
   editorialCard: {
     borderRadius: 20,
     padding: 18,
     marginHorizontal: 16,
     marginBottom: 14,
-    borderTopWidth: 1.2,
-    borderRightWidth: 1.2,
-    borderBottomWidth: 1.2,
-    borderLeftWidth: 0,
+    borderWidth: 1,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
     shadowRadius: 8,
     elevation: 2,
+  },
+  verseCalloutBox: {
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
+    borderWidth: 1,
   },
   editorialCardHeader: {
     flexDirection: 'row',
@@ -1956,7 +2143,13 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
     flexShrink: 0,
+  },
+  editorialAvatarImg: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   editorialAvatarText: {
     fontSize: 15,
@@ -1973,17 +2166,6 @@ const styles = StyleSheet.create({
   editorialTime: {
     fontSize: 12.5,
     marginTop: 1,
-  },
-  editorialCategoryPill: {
-    paddingHorizontal: 11,
-    paddingVertical: 4,
-    borderRadius: 999,
-    maxWidth: 150,
-    flexShrink: 0,
-  },
-  editorialCategoryText: {
-    fontSize: 11.5,
-    fontWeight: '700',
   },
   editorialPrayerText: {
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',

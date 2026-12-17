@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import {
+  ArrowLeft,
   X,
   Plus,
   UserCheck,
@@ -60,14 +61,14 @@ export default function AdminTeachersModal({
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
 
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
+  const activePillBg = isDark ? '#FFFFFF' : '#0F172A';
+  const activePillText = isDark ? '#000000' : '#FFFFFF';
   const placeholderColor = isDark ? '#64748B' : '#94A3B8';
-  const blueAccent = isDark ? '#60A5FA' : '#2563EB';
   const emeraldAccent = isDark ? '#34D399' : '#059669';
-  const violetAccent = isDark ? '#A78BFA' : '#7C3AED';
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<'all' | 'teachers' | 'volunteers'>('all');
@@ -210,45 +211,27 @@ export default function AdminTeachersModal({
         <SafeAreaView style={[styles.safeRoot, { backgroundColor: screenBg }]} edges={['top', 'bottom']}>
           <StatusBar barStyle={barStyle} backgroundColor={screenBg} />
 
-          {/* Clean Header */}
+          {/* Clean Header with Bare Back Arrow */}
           <View style={[styles.header, { borderBottomColor: borderColor }]}>
-            <View style={{ flex: 1, marginRight: 10 }}>
-              <View style={styles.badgeRow}>
-                <View style={[styles.primaryBadge, { backgroundColor: isDark ? '#1E3A8A' : '#DBEAFE' }]}>
-                  <Text style={[styles.primaryBadgeText, { color: blueAccent }]}>
-                    SUNDAY SCHOOL ROSTER
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.countBadge,
-                    {
-                      backgroundColor: isDark ? 'rgba(52, 211, 153, 0.14)' : '#DCFCE7',
-                      borderColor: isDark ? 'rgba(52, 211, 153, 0.3)' : '#BBF7D0',
-                    },
-                  ]}
-                >
-                  <Text style={[styles.countBadgeText, { color: emeraldAccent }]}>
-                    {teachers.length} Active
-                  </Text>
-                </View>
-              </View>
-              <Text style={[styles.headerTitle, { color: primaryText }]}>Faculty & Helpers</Text>
-              <Text style={[styles.headerSubtitle, { color: secondaryText }]}>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.backBtnBare}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <ArrowLeft size={22} color={primaryText} strokeWidth={2.4} />
+            </TouchableOpacity>
+
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.headerTitle, { color: primaryText }]} numberOfLines={1}>
+                Faculty & Helpers
+              </Text>
+              <Text style={[styles.headerSubtitle, { color: secondaryText }]} numberOfLines={2}>
                 Manage Sunday School teachers, volunteers, and classroom assignments.
               </Text>
             </View>
-
-            <TouchableOpacity
-              onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: secondarySurface, borderColor }]}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <X size={19} color={primaryText} />
-            </TouchableOpacity>
           </View>
 
-          {/* Segmented Filter Tabs + Clean Action Button Bar */}
+          {/* Segmented Filter Tabs + Black & White Theme Action Button */}
           <View style={[styles.controlsBar, { borderBottomColor: borderColor }]}>
             <View style={[styles.segmentedRow, { backgroundColor: secondarySurface, borderColor }]}>
               {(
@@ -264,7 +247,7 @@ export default function AdminTeachersModal({
                     key={tab.id}
                     style={[
                       styles.segmentTab,
-                      active && { backgroundColor: blueAccent },
+                      active && { backgroundColor: activePillBg },
                     ]}
                     onPress={() => setActiveSubTab(tab.id)}
                     activeOpacity={0.85}
@@ -272,7 +255,7 @@ export default function AdminTeachersModal({
                     <Text
                       style={[
                         styles.segmentTabText,
-                        { color: active ? '#FFFFFF' : secondaryText },
+                        { color: active ? activePillText : secondaryText },
                         active && { fontWeight: '800' },
                       ]}
                       numberOfLines={1}
@@ -286,12 +269,14 @@ export default function AdminTeachersModal({
 
             {!showAddForm && (
               <TouchableOpacity
-                style={[styles.addFacultyBannerBtn, { backgroundColor: violetAccent }]}
+                style={[styles.addFacultyBannerBtn, { backgroundColor: activePillBg }]}
                 onPress={() => setShowAddForm(true)}
                 activeOpacity={0.88}
               >
-                <Plus size={16} color="#FFFFFF" strokeWidth={2.8} />
-                <Text style={styles.addFacultyBannerText}>Register New Teacher / Helper</Text>
+                <Plus size={16} color={activePillText} strokeWidth={2.8} />
+                <Text style={[styles.addFacultyBannerText, { color: activePillText }]}>
+                  Register New Teacher / Helper
+                </Text>
               </TouchableOpacity>
             )}
           </View>
@@ -310,8 +295,8 @@ export default function AdminTeachersModal({
               {showAddForm && (
                 <View style={[styles.formContainer, { backgroundColor: cardSurface, borderColor }]}>
                   <View style={[styles.formHeader, { borderBottomColor: borderColor }]}>
-                    <View style={styles.formIconBox}>
-                      <UserCheck size={18} color="#D97706" />
+                    <View style={[styles.formIconBox, { backgroundColor: secondarySurface, borderColor }]}>
+                      <UserCheck size={18} color={primaryText} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.formTitle, { color: primaryText }]}>
@@ -323,7 +308,7 @@ export default function AdminTeachersModal({
                     </View>
                     <TouchableOpacity
                       onPress={() => setShowAddForm(false)}
-                      style={[styles.closeFormBtn, { backgroundColor: secondarySurface }]}
+                      style={[styles.closeFormBtn, { backgroundColor: secondarySurface, borderColor }]}
                     >
                       <X size={17} color={secondaryText} />
                     </TouchableOpacity>
@@ -331,7 +316,7 @@ export default function AdminTeachersModal({
 
                   {/* Section 1: Member Identity */}
                   <View style={styles.formSection}>
-                    <Text style={[styles.sectionLabel, { color: blueAccent }]}>
+                    <Text style={[styles.sectionLabel, { color: secondaryText }]}>
                       1. MEMBER LOOKUP & CONTACT
                     </Text>
 
@@ -422,10 +407,10 @@ export default function AdminTeachersModal({
                                   <View
                                     style={[
                                       styles.selectPill,
-                                      { backgroundColor: isDark ? '#1E3A8A' : '#DBEAFE' },
+                                      { backgroundColor: activePillBg },
                                     ]}
                                   >
-                                    <Text style={[styles.selectPillText, { color: blueAccent }]}>
+                                    <Text style={[styles.selectPillText, { color: activePillText }]}>
                                       Select
                                     </Text>
                                   </View>
@@ -475,7 +460,7 @@ export default function AdminTeachersModal({
 
                   {/* Section 2: Role & Class Assignment */}
                   <View style={styles.formSection}>
-                    <Text style={[styles.sectionLabel, { color: blueAccent }]}>
+                    <Text style={[styles.sectionLabel, { color: secondaryText }]}>
                       2. MINISTRY ROLE & CLASSROOM
                     </Text>
 
@@ -492,14 +477,14 @@ export default function AdminTeachersModal({
                             style={[
                               styles.roleChip,
                               { backgroundColor: secondarySurface, borderColor },
-                              active && { backgroundColor: blueAccent, borderColor: blueAccent },
+                              active && { backgroundColor: activePillBg, borderColor: activePillBg },
                             ]}
                             onPress={() => setNewRole(r.key as KidsTeacherRole)}
                           >
                             <Text
                               style={[
                                 styles.roleChipText,
-                                { color: active ? '#FFFFFF' : secondaryText },
+                                { color: active ? activePillText : secondaryText },
                                 active && { fontWeight: '800' },
                               ]}
                             >
@@ -529,8 +514,8 @@ export default function AdminTeachersModal({
                               styles.tierCard,
                               { backgroundColor: secondarySurface, borderColor },
                               active && {
-                                backgroundColor: isDark ? '#1E3A8A' : '#DBEAFE',
-                                borderColor: blueAccent,
+                                backgroundColor: activePillBg,
+                                borderColor: activePillBg,
                               },
                             ]}
                             onPress={() => setNewTier(t)}
@@ -538,7 +523,7 @@ export default function AdminTeachersModal({
                             <Text
                               style={[
                                 styles.tierCardTitle,
-                                { color: active ? blueAccent : primaryText },
+                                { color: active ? activePillText : primaryText },
                               ]}
                             >
                               {tierNames[t].split(' ')[0]}
@@ -546,7 +531,7 @@ export default function AdminTeachersModal({
                             <Text
                               style={[
                                 styles.tierCardSub,
-                                { color: active ? blueAccent : secondaryText },
+                                { color: active ? activePillText : secondaryText, opacity: active ? 0.85 : 1 },
                               ]}
                             >
                               {tierNames[t].split('(')[1]?.replace(')', '') || t}
@@ -568,14 +553,14 @@ export default function AdminTeachersModal({
                       <Text style={[styles.cancelBtnText, { color: primaryText }]}>Cancel</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.submitBtn, { backgroundColor: violetAccent }, submitting && { opacity: 0.7 }]}
+                      style={[styles.submitBtn, { backgroundColor: activePillBg }, submitting && { opacity: 0.7 }]}
                       onPress={handleAddTeacher}
                       disabled={submitting}
                     >
                       {submitting ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <ActivityIndicator size="small" color={activePillText} />
                       ) : (
-                        <Text style={styles.submitBtnText}>Save Member</Text>
+                        <Text style={[styles.submitBtnText, { color: activePillText }]}>Save Member</Text>
                       )}
                     </TouchableOpacity>
                   </View>
@@ -635,7 +620,6 @@ export default function AdminTeachersModal({
                         style={[
                           styles.teacherCard,
                           { backgroundColor: cardSurface, borderColor },
-                          !isDark && styles.cardShadowLight,
                         ]}
                       >
                         <View style={styles.teacherCardTop}>
@@ -645,7 +629,7 @@ export default function AdminTeachersModal({
                             </Text>
                           </View>
 
-                          <View style={{ flex: 1, gap: 5 }}>
+                          <View style={{ flex: 1, gap: 6 }}>
                             <View style={styles.nameHeaderRow}>
                               <Text style={[styles.teacherName, { color: primaryText }]} numberOfLines={1}>
                                 {teacher.name}
@@ -654,22 +638,19 @@ export default function AdminTeachersModal({
                                 style={[
                                   styles.statusPill,
                                   {
-                                    backgroundColor: isPresent
-                                      ? isDark
-                                        ? 'rgba(16, 185, 129, 0.16)'
-                                        : '#DCFCE7'
-                                      : secondarySurface,
+                                    backgroundColor: secondarySurface,
+                                    borderColor,
                                   },
                                 ]}
                               >
                                 <ShieldCheck
                                   size={11}
-                                  color={isPresent ? emeraldAccent : secondaryText}
+                                  color={isPresent ? emeraldAccent : primaryText}
                                 />
                                 <Text
                                   style={[
                                     styles.statusPillText,
-                                    { color: isPresent ? emeraldAccent : secondaryText },
+                                    { color: isPresent ? emeraldAccent : primaryText },
                                   ]}
                                 >
                                   {isPresent ? 'On Duty' : 'Approved'}
@@ -678,8 +659,8 @@ export default function AdminTeachersModal({
                             </View>
 
                             <View style={styles.roleTagsWrap}>
-                              <View style={[styles.roleTag, { backgroundColor: rolePillBg }]}>
-                                <Text style={[styles.roleTagText, { color: rolePillText }]}>
+                              <View style={[styles.roleTag, { backgroundColor: secondarySurface, borderColor }]}>
+                                <Text style={[styles.roleTagText, { color: primaryText }]}>
                                   {isLead
                                     ? 'Lead Teacher'
                                     : isVolunteer
@@ -709,23 +690,22 @@ export default function AdminTeachersModal({
                                 style={[
                                   styles.callActionPill,
                                   {
-                                    backgroundColor: isDark
-                                      ? 'rgba(16, 185, 129, 0.14)'
-                                      : '#ECFDF5',
-                                    borderColor: isDark ? '#065F46' : '#A7F3D0',
+                                    backgroundColor: activePillBg,
+                                    borderColor: activePillBg,
                                   },
                                 ]}
                                 onPress={() => Linking.openURL(`tel:${teacher.phone}`)}
+                                activeOpacity={0.85}
                               >
-                                <Phone size={12.5} color={emeraldAccent} />
-                                <Text style={[styles.callActionText, { color: emeraldAccent }]}>
+                                <Phone size={12.5} color={activePillText} />
+                                <Text style={[styles.callActionText, { color: activePillText }]}>
                                   {teacher.phone}
                                 </Text>
                               </TouchableOpacity>
                             ) : null}
 
                             {teacher.email ? (
-                              <View style={styles.emailRow}>
+                              <View style={[styles.emailRow, { backgroundColor: secondarySurface, borderColor }]}>
                                 <Mail size={12} color={secondaryText} />
                                 <Text
                                   style={[styles.emailText, { color: secondaryText }]}
@@ -741,15 +721,15 @@ export default function AdminTeachersModal({
                             style={[
                               styles.deleteTeacherBtn,
                               {
-                                backgroundColor: isDark
-                                  ? 'rgba(239, 68, 68, 0.14)'
-                                  : '#FEF2F2',
+                                backgroundColor: secondarySurface,
+                                borderColor,
                               },
                             ]}
                             onPress={() => handleDelete(teacher)}
                             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            activeOpacity={0.8}
                           >
-                            <Trash2 size={15} color="#EF4444" />
+                            <Trash2 size={15} color={primaryText} />
                           </TouchableOpacity>
                         </View>
                       </View>
@@ -771,56 +751,27 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 14,
+    paddingTop: 8,
+    paddingBottom: 12,
     borderBottomWidth: 1,
   },
-  badgeRow: {
-    flexDirection: 'row',
+  backBtnBare: {
+    padding: 6,
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  primaryBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  primaryBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  countBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  countBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
+    justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 20,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    fontSize: 18,
     fontWeight: '800',
+    letterSpacing: -0.3,
   },
   headerSubtitle: {
     fontSize: 12,
     marginTop: 2,
-    lineHeight: 17,
-  },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    lineHeight: 16,
   },
   controlsBar: {
     paddingHorizontal: 16,
@@ -830,15 +781,15 @@ const styles = StyleSheet.create({
   },
   segmentedRow: {
     flexDirection: 'row',
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
-    padding: 3,
+    padding: 4,
     gap: 4,
   },
   segmentTab: {
     flex: 1,
     paddingVertical: 8,
-    borderRadius: 9,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -851,11 +802,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    paddingVertical: 11,
-    borderRadius: 12,
+    paddingVertical: 12,
+    borderRadius: 999,
   },
   addFacultyBannerText: {
-    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
   },
@@ -868,7 +818,7 @@ const styles = StyleSheet.create({
   formContainer: {
     borderRadius: 20,
     padding: 16,
-    borderWidth: 1,
+    borderWidth: 1.2,
     gap: 14,
   },
   formHeader: {
@@ -882,7 +832,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(251, 191, 36, 0.16)',
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -895,9 +845,10 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   closeFormBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1025,7 +976,7 @@ const styles = StyleSheet.create({
   roleChip: {
     flex: 1,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1085,7 +1036,7 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: 1.2,
     padding: 32,
     alignItems: 'center',
     gap: 8,
@@ -1112,20 +1063,13 @@ const styles = StyleSheet.create({
   },
   teacherCard: {
     borderRadius: 18,
-    borderWidth: 1,
-    padding: 14,
+    borderWidth: 1.2,
+    padding: 15,
     gap: 12,
-  },
-  cardShadowLight: {
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
   },
   teacherCardTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 12,
   },
   avatarBox: {
@@ -1156,13 +1100,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
+    borderWidth: 1,
   },
   statusPillText: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   roleTagsWrap: {
     flexDirection: 'row',
@@ -1171,20 +1116,21 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   roleTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
+    borderWidth: 1,
   },
   roleTagText: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   classChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
     borderWidth: 1,
     maxWidth: '100%',
@@ -1197,7 +1143,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 10,
+    paddingTop: 11,
     borderTopWidth: 1,
     gap: 10,
   },
@@ -1212,8 +1158,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
   },
@@ -1224,17 +1170,22 @@ const styles = StyleSheet.create({
   emailRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
     flexShrink: 1,
   },
   emailText: {
     fontSize: 11.5,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   deleteTeacherBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,

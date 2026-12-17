@@ -1,12 +1,16 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, FlatList, TextInput, ActivityIndicator, Alert, Dimensions, Platform, Modal } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, FlatList, TextInput, ActivityIndicator, Alert, Dimensions, Platform, Modal, Image } from 'react-native';
 import { ChevronLeft, Search, CheckCircle2, SlidersHorizontal, Gift, Send, Info, CheckCircle, X } from 'lucide-react-native';
 import FirestoreService from '../../services/FirestoreService';
 import { useChurch } from '../../context/ChurchContext';
 import Theme from '../../theme/Theme';
 import CachedImage from '../../components/CachedImage';
-import { getInstantMemory, loadWithInstantCache, makeScopedCacheKey } from '../../utils/instantCache';
+import { getInstantMemory, readInstantCache, loadWithInstantCache, makeScopedCacheKey } from '../../utils/instantCache';
 import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHelper';
+import { RHEMA_CHURCH_ID } from '../../constants/ChurchConfig';
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const CELEBRATIONS_EMPTY_IMAGE = require('../../../assets/celebrations_empty.png');
 
 const { width } = Dimensions.get('window');
 
@@ -77,6 +81,75 @@ const getAvatarColor = (name: string) => {
   return colors[Math.abs(hash) % colors.length];
 };
 
+const buildCelebrationRecords = (data: any[]): any[] => {
+  const getValidPhotoUrl = (obj: any) => {
+    const fields = ['ProfilePhoto', 'profilePhoto', 'Photo', 'photoUrl', 'photoURL', 'PhotoUrl', 'photo', 'profileImageUrl'];
+    for (const f of fields) {
+      if (obj[f] && typeof obj[f] === 'string' && obj[f].trim() !== '' && obj[f] !== 'null' && obj[f] !== 'undefined') return obj[f].trim();
+    }
+    return null;
+  };
+
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const todayUtc = Date.UTC(currentYear, now.getMonth(), now.getDate());
+  const processed: any[] = [];
+
+  const processEvent = (d: any, rawDateVal: any, type: string) => {
+    const parsed = parseCelebrationDateParts(rawDateVal);
+    if (!parsed) return null;
+    const { year, month, day } = parsed;
+    const age = year > 1900 ? currentYear - year : 0;
+
+    const dateStr = `${SHORT_MONTHS[month - 1] || 'Jan'} ${day}`;
+
+    const displayName = (d.Name || d.name || `${d.firstName || ''} ${d.lastName || ''}`.trim() || 'Unknown').trim();
+    const nameParts = displayName.split(/\s+/);
+    const initials = nameParts.length > 1
+      ? (nameParts[0][0] || '') + (nameParts[nameParts.length - 1][0] || '')
+      : (nameParts[0][0] || '').substring(0, 2);
+
+    const thisYearUtc = Date.UTC(currentYear, month - 1, day);
+    let sortDiff = thisYearUtc - todayUtc;
+    if (sortDiff < 0) sortDiff += 366 * 86400000;
+
+    return {
+      ...d,
+      id: `${d.Id || d.id}_${type}`,
+      originalId: d.Id || d.id,
+      name: displayName,
+      initials: initials.toUpperCase(),
+      photoUrl: getValidPhotoUrl(d),
+      dateStr,
+      age,
+      phone: d.MobilePhone || d.directPhone || d.Phone || d.phone || '',
+      referencePhone: d.referencePhone || '',
+      isReferencePhone: d.isReferencePhone || false,
+      rawMonth: month,
+      rawDay: day,
+      sortDiff,
+      celebrationType: type,
+    };
+  };
+
+  (data || []).forEach((d: any) => {
+    const bDate = d.Birthdate || d.dob || d.birthdate || d.dateOfBirth || d.birthday;
+    const aDate = d.Anniversary_Date__c || d.anniversaryDate || d.marriageDate || d.anniversary;
+    const baptDate = d.Baptism_Date__c || d.baptismDate || d.baptism;
+
+    const bday = processEvent(d, bDate, 'Birthday');
+    const wedding = processEvent(d, aDate, 'Wedding Anniversary');
+    const baptism = processEvent(d, baptDate, 'Baptism Anniversary');
+
+    if (bday) processed.push(bday);
+    if (wedding) processed.push(wedding);
+    if (baptism) processed.push(baptism);
+  });
+
+  processed.sort((a, b) => a.sortDiff - b.sortDiff);
+  return processed;
+};
+
 export default function AdminCelebrationsList({
   category,
   activeTab,
@@ -92,14 +165,23 @@ export default function AdminCelebrationsList({
 }) {
   const { isDark, secondaryText } = useAdminTheme();
   const { activeChurch } = useChurch();
+  const resolvedChurchId = activeChurch?.id || RHEMA_CHURCH_ID;
   const celebrationsListCacheKey = useMemo(
-    () => makeScopedCacheKey('admin_celebrations_all_list_v1', activeChurch?.id || 'default', 'admin'),
-    [activeChurch?.id]
+    () => makeScopedCacheKey('admin_celebrations_all_list_v1', resolvedChurchId, 'admin'),
+    [resolvedChurchId]
   );
-  const initialCachedAll = useMemo(
-    () => getInstantMemory<any[]>(celebrationsListCacheKey),
-    [celebrationsListCacheKey]
+  const membersCacheKey = useMemo(
+    () => makeScopedCacheKey('admin_members_v1', resolvedChurchId, 'admin'),
+    [resolvedChurchId]
   );
+  const initialCachedAll = useMemo(() => {
+    const mem = getInstantMemory<any[]>(celebrationsListCacheKey);
+    if (mem) return mem;
+    const syncRaw = FirestoreService.getCachedCelebrationsSync(resolvedChurchId);
+    if (syncRaw) return buildCelebrationRecords(syncRaw);
+    const memMembers = getInstantMemory<any[]>(membersCacheKey);
+    return memMembers?.length ? buildCelebrationRecords(memMembers) : null;
+  }, [celebrationsListCacheKey, membersCacheKey, resolvedChurchId]);
   const mountedRef = useRef(true);
 
   const [loading, setLoading] = useState(!initialCachedAll);
@@ -112,10 +194,37 @@ export default function AdminCelebrationsList({
 
   useEffect(() => {
     mountedRef.current = true;
+    let hasPaintedLocal = Boolean(initialCachedAll);
     const mem = getInstantMemory<any[]>(celebrationsListCacheKey);
     if (mem) {
+      hasPaintedLocal = true;
       setAllRecords(mem);
       setLoading(false);
+    } else if (initialCachedAll) {
+      hasPaintedLocal = true;
+      setAllRecords(initialCachedAll);
+      setLoading(false);
+    } else {
+      // Fast non-blocking fallbacks: check warm members AsyncStorage cache and local Firestore SQLite cache in parallel
+      readInstantCache<any[]>(membersCacheKey)
+        .then((cachedMembers) => {
+          if (mountedRef.current && !hasPaintedLocal && cachedMembers?.data?.length) {
+            hasPaintedLocal = true;
+            setAllRecords(buildCelebrationRecords(cachedMembers.data));
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+
+      FirestoreService.getAllCelebrations(resolvedChurchId, { source: 'cache' })
+        .then((localDocs) => {
+          if (mountedRef.current && !hasPaintedLocal && localDocs.length > 0) {
+            hasPaintedLocal = true;
+            setAllRecords(buildCelebrationRecords(localDocs));
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
     }
 
     const loadData = async () => {
@@ -123,81 +232,16 @@ export default function AdminCelebrationsList({
         await loadWithInstantCache<any[]>(
           celebrationsListCacheKey,
           async () => {
-            const data = await FirestoreService.getAllCelebrations();
-            const getValidPhotoUrl = (obj: any) => {
-              const fields = ['ProfilePhoto', 'profilePhoto', 'Photo', 'photoUrl', 'photoURL', 'PhotoUrl', 'photo', 'profileImageUrl'];
-              for (const f of fields) {
-                if (obj[f] && typeof obj[f] === 'string' && obj[f].trim() !== '' && obj[f] !== 'null' && obj[f] !== 'undefined') return obj[f].trim();
-              }
-              return null;
-            };
-
-            const now = new Date();
-            const currentYear = now.getFullYear();
-            const todayUtc = Date.UTC(currentYear, now.getMonth(), now.getDate());
-            const processed: any[] = [];
-
-            const processEvent = (d: any, rawDateVal: any, type: string) => {
-              const parsed = parseCelebrationDateParts(rawDateVal);
-              if (!parsed) return null;
-              const { year, month, day } = parsed;
-              const age = year > 1900 ? currentYear - year : 0;
-
-              const dateObj = new Date(currentYear, month - 1, day);
-              const dateStr = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-
-              const displayName = (d.Name || d.name || `${d.firstName || ''} ${d.lastName || ''}`.trim() || 'Unknown').trim();
-              const nameParts = displayName.split(/\s+/);
-              const initials = nameParts.length > 1
-                ? (nameParts[0][0] || '') + (nameParts[nameParts.length - 1][0] || '')
-                : (nameParts[0][0] || '').substring(0, 2);
-
-              const thisYearUtc = Date.UTC(currentYear, month - 1, day);
-              let sortDiff = thisYearUtc - todayUtc;
-              if (sortDiff < 0) sortDiff += 366 * 86400000;
-
-              return {
-                ...d,
-                id: `${d.Id || d.id}_${type}`,
-                originalId: d.Id || d.id,
-                name: displayName,
-                initials: initials.toUpperCase(),
-                photoUrl: getValidPhotoUrl(d),
-                dateStr,
-                age,
-                phone: d.MobilePhone || d.directPhone || d.Phone || d.phone || '',
-                referencePhone: d.referencePhone || '',
-                isReferencePhone: d.isReferencePhone || false,
-                rawMonth: month,
-                rawDay: day,
-                sortDiff,
-                celebrationType: type,
-              };
-            };
-
-            data.forEach((d: any) => {
-              const bDate = d.Birthdate || d.dob || d.birthdate || d.dateOfBirth || d.birthday;
-              const aDate = d.Anniversary_Date__c || d.anniversaryDate || d.marriageDate || d.anniversary;
-              const baptDate = d.Baptism_Date__c || d.baptismDate || d.baptism;
-
-              const bday = processEvent(d, bDate, 'Birthday');
-              const wedding = processEvent(d, aDate, 'Wedding Anniversary');
-              const baptism = processEvent(d, baptDate, 'Baptism Anniversary');
-
-              if (bday) processed.push(bday);
-              if (wedding) processed.push(wedding);
-              if (baptism) processed.push(baptism);
-            });
-
-            processed.sort((a, b) => a.sortDiff - b.sortDiff);
-            return processed;
+            const data = await FirestoreService.getAllCelebrations(resolvedChurchId);
+            return buildCelebrationRecords(data);
           },
           (processed) => {
             if (!mountedRef.current) return;
+            hasPaintedLocal = true;
             setAllRecords(processed);
             setLoading(false);
           },
-          { ttlMs: 5 * 60 * 1000, freshSkipMs: 0 }
+          { ttlMs: 10 * 60 * 1000, freshSkipMs: 2 * 60 * 1000 }
         );
       } catch (err) {
         console.error('Error loading celebrations list:', err);
@@ -210,7 +254,7 @@ export default function AdminCelebrationsList({
     return () => {
       mountedRef.current = false;
     };
-  }, [celebrationsListCacheKey]);
+  }, [celebrationsListCacheKey, membersCacheKey, resolvedChurchId]);
 
   const filteredMembers = useMemo(() => {
     const queryLower = searchQuery.trim().toLowerCase();
@@ -358,7 +402,7 @@ export default function AdminCelebrationsList({
   return (
     <View style={styles.container}>
       <FlatList
-        data={loading ? [] : filteredMembers}
+        data={filteredMembers}
         keyExtractor={(item, idx) => String(item.id || idx)}
         renderItem={renderMemberCard}
         ListHeaderComponent={searchAndHeaderNode}
@@ -371,12 +415,17 @@ export default function AdminCelebrationsList({
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android'}
         ListEmptyComponent={
-          loading ? (
+          loading && allRecords.length === 0 ? (
             <View style={{ paddingVertical: 40, alignItems: 'center' }}>
               <ActivityIndicator size="large" color="#BE9A3A" />
             </View>
           ) : (
-            <View style={{ paddingVertical: 36, paddingHorizontal: 24, alignItems: 'center' }}>
+            <View style={{ paddingTop: 10, paddingBottom: 32, paddingHorizontal: 24, alignItems: 'center' }}>
+              <Image
+                source={CELEBRATIONS_EMPTY_IMAGE}
+                style={{ width: 240, height: 160, marginBottom: 10 }}
+                resizeMode="contain"
+              />
               <Text style={{ fontSize: 14, fontWeight: '600', color: secondaryText, textAlign: 'center' }}>
                 No celebrations match the selected filter.
               </Text>

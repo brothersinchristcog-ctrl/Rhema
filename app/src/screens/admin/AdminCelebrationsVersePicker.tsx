@@ -228,18 +228,12 @@ export default function AdminCelebrationsVersePicker({ category, selectedVerseRe
         }
       ]}>
         <TouchableOpacity 
-          style={[
-            styles.backButton,
-            {
-              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#FFFFFF',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.3)' : '#CBD5E1',
-              borderWidth: 1.5,
-            }
-          ]} 
+          style={styles.backButton} 
           onPress={onBack}
           activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <ArrowLeft color={isDark ? '#FFFFFF' : '#000000'} width={20} height={20} strokeWidth={2.2} />
+          <ArrowLeft color={isDark ? '#FFFFFF' : '#000000'} width={22} height={22} strokeWidth={2.2} />
         </TouchableOpacity>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={[styles.headerSubtitle, { color: isDark ? '#A1A1AA' : '#BE9A3A', textAlign: 'center' }]}>Prepare Wish</Text>
@@ -304,17 +298,8 @@ const styles = createAdminThemedStyles(StyleSheet.create({
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1E2A63',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 4,
   },
   headerTitles: {
     alignItems: 'center',

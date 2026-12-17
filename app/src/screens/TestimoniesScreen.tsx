@@ -181,34 +181,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
   const [memberProfilesMap, setMemberProfilesMap] = useState<
     Record<string, { photoURL: string; name: string }>
   >({});
-  const [viewableFeedIds, setViewableFeedIds] = useState<Set<string>>(() => new Set());
-  const [viewableMineIds, setViewableMineIds] = useState<Set<string>>(() => new Set());
   const resolvedVideoUrlsRef = useRef<Record<string, string>>({});
-
-  const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 15,
-    minimumViewTime: 60,
-  }).current;
-
-  const onFeedViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: Array<{ item?: Testimony }> }) => {
-    const next = new Set<string>();
-    for (const entry of viewableItems) {
-      if (entry?.item?.testimonyId) {
-        next.add(entry.item.testimonyId);
-      }
-    }
-    setViewableFeedIds(next);
-  }, []);
-
-  const onMineViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: Array<{ item?: Testimony }> }) => {
-    const next = new Set<string>();
-    for (const entry of viewableItems) {
-      if (entry?.item?.testimonyId) {
-        next.add(entry.item.testimonyId);
-      }
-    }
-    setViewableMineIds(next);
-  }, []);
 
   useEffect(() => {
     let isActive = true;
@@ -966,7 +939,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
   };
 
   // --- Render Public Feed Card ---
-  const renderFeedCard = ({ item, index }: { item: Testimony; index: number }) => {
+  const renderFeedCard = ({ item }: { item: Testimony }) => {
     const hasVideo = Boolean(item.videoStoragePath);
     const { photoURL: memberPhoto, name: memberName } = getMemberDisplay(item);
     const rawDesc = (item.description || '').trim();
@@ -974,9 +947,7 @@ export default function TestimoniesScreen({ route, navigation }: any) {
     const trimmedWritten = (item.writtenContent || '').trim();
     const showDescription = Boolean(trimmedDesc);
     const showWrittenSnippet = Boolean(trimmedWritten && trimmedWritten !== trimmedDesc);
-    const isVideoViewable =
-      activeTab === 'feed' &&
-      (viewableFeedIds.size > 0 ? viewableFeedIds.has(item.testimonyId) : index < 4);
+    const isVideoViewable = activeTab === 'feed';
 
     if (hasVideo) {
       return (
@@ -1167,16 +1138,14 @@ export default function TestimoniesScreen({ route, navigation }: any) {
   };
 
   // --- Render My Testimony Card ---
-  const renderMyTestimonyCard = ({ item, index }: { item: Testimony; index: number }) => {
+  const renderMyTestimonyCard = ({ item }: { item: Testimony }) => {
     const statusBadge = getStatusStyle(item.status);
     const StatusIcon = statusBadge.icon;
     const hasVideo = Boolean(item.videoStoragePath);
     const rawDesc = (item.description || '').trim();
     const trimmedDesc = /^(video testimony|testimony)$/i.test(rawDesc) ? '' : rawDesc;
     const trimmedWritten = (item.writtenContent || '').trim();
-    const isVideoViewable =
-      activeTab === 'mine' &&
-      (viewableMineIds.size > 0 ? viewableMineIds.has(item.testimonyId) : index < 4);
+    const isVideoViewable = activeTab === 'mine';
 
     return (
       <View
@@ -1509,11 +1478,10 @@ export default function TestimoniesScreen({ route, navigation }: any) {
               renderItem={renderFeedCard}
               contentContainerStyle={styles.listContainer}
               showsVerticalScrollIndicator={false}
-              initialNumToRender={6}
+              removeClippedSubviews={false}
+              initialNumToRender={8}
               maxToRenderPerBatch={4}
-              windowSize={5}
-              viewabilityConfig={viewabilityConfig}
-              onViewableItemsChanged={onFeedViewableItemsChanged}
+              windowSize={11}
             />
           )}
         </View>
@@ -2149,11 +2117,10 @@ export default function TestimoniesScreen({ route, navigation }: any) {
               renderItem={renderMyTestimonyCard}
               contentContainerStyle={styles.listContainer}
               showsVerticalScrollIndicator={false}
-              initialNumToRender={6}
+              removeClippedSubviews={false}
+              initialNumToRender={8}
               maxToRenderPerBatch={4}
-              windowSize={5}
-              viewabilityConfig={viewabilityConfig}
-              onViewableItemsChanged={onMineViewableItemsChanged}
+              windowSize={11}
             />
           )}
         </View>

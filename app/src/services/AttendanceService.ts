@@ -284,9 +284,13 @@ class AttendanceService {
    * Fetches attendees strictly for a specific church and event.
    * Completely isolated: Church A's attendees never mix with Church B's.
    */
-  public async getEventAttendees(churchId: string, eventId: string): Promise<AttendanceRecord[]> {
-    if (!churchId) {
-      console.warn('[AttendanceService] getEventAttendees called without churchId');
+  public async getEventAttendees(
+    churchId: string,
+    eventId: string,
+    options?: { source?: 'default' | 'cache' | 'server' }
+  ): Promise<AttendanceRecord[]> {
+    if (!churchId || !eventId) {
+      console.warn('[AttendanceService] getEventAttendees called without churchId or eventId');
       return [];
     }
 
@@ -298,7 +302,9 @@ class AttendanceService {
         .doc(eventId)
         .collection('attendees');
 
-      const snap = await attendeesRef.orderBy('timestamp', 'desc').limit(300).get();
+      const snap = options?.source === 'cache'
+        ? await attendeesRef.limit(500).get({ source: 'cache' } as any)
+        : await attendeesRef.limit(500).get();
       const records: AttendanceRecord[] = [];
 
       const seenPhones = new Map<string, number>();
@@ -315,7 +321,7 @@ class AttendanceService {
           normalizedPhone10: phone10,
           photoUrl: d.photoUrl || '',
           status: (d.status as 'Present' | 'Absent') || 'Present',
-          timestamp: d.timestamp,
+          timestamp: d.timestamp || d.scannedAt || d.createdAt,
           method: d.method || 'QR_SCAN',
           churchId,
           eventId,
@@ -349,8 +355,17 @@ class AttendanceService {
         records.push(entry);
       });
 
+      const getTimeMs = (ts: any): number => {
+        if (!ts) return 0;
+        if (typeof ts?.toMillis === 'function') return ts.toMillis();
+        if (typeof ts?.seconds === 'number') return ts.seconds * 1000;
+        const parsed = new Date(ts).getTime();
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      records.sort((a, b) => getTimeMs(b.timestamp) - getTimeMs(a.timestamp));
+
       // Backward compatibility fallback: ONLY check attendanceRequests if this is NOT an event document in 'events'
-      if (records.length === 0) {
+      if (records.length === 0 && options?.source !== 'cache') {
         try {
           const evDocSnap = await firestore()
             .collection('Rhema Church')
@@ -452,6 +467,14 @@ class AttendanceService {
     };
 
     try {
+      // 0. Reuse warm in-memory members cache from FirestoreService if already loaded
+      const warmMembers = FirestoreService.getCachedMembersSync(churchId);
+      if (warmMembers && warmMembers.length > 0) {
+        const list = normalizeMemberList(warmMembers);
+        this.churchMembersCache.set(cacheKey, { ts: Date.now(), list });
+        return list;
+      }
+
       // 1. Try church-specific members collection
       const snap = await firestore()
         .collection('Rhema Church')

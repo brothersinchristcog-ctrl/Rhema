@@ -345,11 +345,11 @@ export default function KidsTeacherKiosk({ navigation }: any) {
       {/* ── TOP HEADER ── */}
       <View style={[styles.headerRow, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
         <TouchableOpacity
-          style={[styles.iconBtn, { backgroundColor: iconButtonBg, borderWidth: isDark ? 0 : 1, borderColor }]}
+          style={styles.backBtnBare}
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ArrowLeft size={20} color={primaryText} strokeWidth={2.4} />
+          <ArrowLeft size={22} color={primaryText} strokeWidth={2.4} />
         </TouchableOpacity>
 
         <View style={styles.headerCenter}>
@@ -742,11 +742,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#18181B',
   },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#18181B',
+  backBtnBare: {
+    padding: 6,
+    marginRight: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },

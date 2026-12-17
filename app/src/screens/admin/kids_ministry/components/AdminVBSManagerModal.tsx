@@ -58,9 +58,11 @@ export default function AdminVBSManagerModal({
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
+  const activePillBg = isDark ? '#FFFFFF' : '#0F172A';
+  const activePillText = isDark ? '#000000' : '#FFFFFF';
   const amberAccent = isDark ? '#FBBF24' : '#D97706';
   const [selectedHouse, setSelectedHouse] = useState<KidsVBSHouse | null>(null);
   const [awarding, setAwarding] = useState(false);
@@ -129,8 +131,12 @@ export default function AdminVBSManagerModal({
                 Vacation Bible School
               </Text>
             </View>
-            <TouchableOpacity onPress={handleShareLeaderboard} style={styles.shareBtn}>
-              <Share2 size={16} color="#000000" />
+            <TouchableOpacity
+              onPress={handleShareLeaderboard}
+              style={[styles.shareBtn, { backgroundColor: activePillBg }]}
+              activeOpacity={0.85}
+            >
+              <Share2 size={16} color={activePillText} />
             </TouchableOpacity>
           </View>
 
@@ -223,12 +229,12 @@ export default function AdminVBSManagerModal({
                           {POINT_ACTIONS.map((act, actIdx) => (
                             <TouchableOpacity
                               key={actIdx}
-                              style={styles.actionPill}
+                              style={[styles.actionPill, { backgroundColor: activePillBg }]}
                               onPress={() => handleAwardPoints(house, act.points, act.label)}
                               disabled={awarding}
                             >
-                              <Plus size={12} color="#000000" />
-                              <Text style={styles.actionPillText}>{act.label}</Text>
+                              <Plus size={12} color={activePillText} />
+                              <Text style={[styles.actionPillText, { color: activePillText }]}>{act.label}</Text>
                             </TouchableOpacity>
                           ))}
                         </View>
@@ -242,19 +248,19 @@ export default function AdminVBSManagerModal({
             {/* Certificate Generator Quick Link */}
             {onOpenCertificateGenerator && (
               <TouchableOpacity
-                style={styles.certBanner}
+                style={[styles.certBanner, { backgroundColor: activePillBg }]}
                 onPress={onOpenCertificateGenerator}
                 activeOpacity={0.88}
               >
-                <Award size={22} color="#000000" />
+                <Award size={22} color={activePillText} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.certBannerTitle}>Official VBS Certificate Generator</Text>
-                  <Text style={styles.certBannerSub}>
+                  <Text style={[styles.certBannerTitle, { color: activePillText }]}>Official VBS Certificate Generator</Text>
+                  <Text style={[styles.certBannerSub, { color: activePillText, opacity: 0.8 }]}>
                     Preview & print bilingual certificates for all graduation campers
                   </Text>
                 </View>
                 <View style={styles.certArrow}>
-                  <Text style={styles.certArrowText}>View &rsaquo;</Text>
+                  <Text style={[styles.certArrowText, { color: activePillText }]}>View &rsaquo;</Text>
                 </View>
               </TouchableOpacity>
             )}
@@ -324,7 +330,6 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#FBBF24',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -504,23 +509,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
   },
   actionPillText: {
     fontSize: 11,
-    fontWeight: 'bold',
-    color: '#000000',
+    fontWeight: '800',
   },
   certBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#FBBF24',
     padding: 16,
-    borderRadius: 14,
+    borderRadius: 16,
     marginTop: 8,
   },
   certBannerTitle: {

@@ -52,8 +52,8 @@ import { formatDateDisplay, toStandardDateString } from '../../utils/DateUtils';
 import TeacherEnrollChildModal from './components/TeacherEnrollChildModal';
 
 const { width } = Dimensions.get('window');
-const OVAL_WIDTH = Math.min(width * 0.56, 215);
-const OVAL_HEIGHT = Math.round(OVAL_WIDTH * 1.28);
+const OVAL_WIDTH = Math.min(width * 0.44, 174);
+const OVAL_HEIGHT = Math.round(OVAL_WIDTH * 1.24);
 const BARCODE_SETTINGS: { barcodeTypes: BarcodeType[] } = { barcodeTypes: ['qr'] };
 
 type KioskMode = 'face_scan' | 'scan_qr' | 'manual';
@@ -84,9 +84,9 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
   const churchId = member?.churchId || 'rhema';
 
   const initialTargetChildId: string | undefined = route?.params?.targetChildId;
@@ -98,6 +98,7 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
   // Camera permissions & config
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraFacing, setCameraFacing] = useState<'front' | 'back'>('front');
+  const [cameraActive, setCameraActive] = useState(false);
 
   // Kiosk Mode
   const [kioskMode, setKioskMode] = useState<KioskMode>('face_scan');
@@ -608,12 +609,37 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
   const getScannerBorderColor = () => {
     if (scanPhase === 'verifying') return '#818CF8';
     if (scanPhase === 'scanning') return '#38BDF8';
-    return '#FBBF24';
+    if (kioskMode === 'scan_qr') return '#10B981';
+    return 'rgba(255, 255, 255, 0.78)';
   };
 
   const activePillBg = isDark ? '#FFFFFF' : '#0F172A';
   const activePillText = isDark ? '#000000' : '#FFFFFF';
   const iconButtonBg = isDark ? '#18181B' : secondarySurface;
+  const accentColor = isDark ? '#60A5FA' : '#2563EB';
+
+  const getStatusIndicatorColor = () => {
+    if (scanPhase === 'verifying') return '#818CF8';
+    if (scanPhase === 'scanning') return '#38BDF8';
+    if (kioskMode === 'scan_qr') return '#10B981';
+    return cameraActive ? '#10B981' : accentColor;
+  };
+
+  const handleOpenCamera = async () => {
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res?.granted) return;
+    }
+    setCameraActive(true);
+  };
+
+  const handlePrimaryScanPress = async () => {
+    if (!cameraActive) {
+      await handleOpenCamera();
+      return;
+    }
+    await triggerFaceRecognition();
+  };
 
   const isOutcomePhase =
     scanPhase === 'success' ||
@@ -628,11 +654,11 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
       {/* ── HEADER ── */}
       <View style={[styles.headerRow, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
         <TouchableOpacity
-          style={[styles.iconBtn, { backgroundColor: iconButtonBg, borderColor, borderWidth: isDark ? 0 : 1 }]}
+          style={styles.backBtnBare}
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ArrowLeft size={20} color={primaryText} strokeWidth={2.4} />
+          <ArrowLeft size={22} color={primaryText} strokeWidth={2.4} />
         </TouchableOpacity>
 
         <View style={styles.headerCenter}>
@@ -646,111 +672,122 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
           </Text>
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={styles.headerActionsGroup}>
           <TouchableOpacity
-            style={styles.headerEnrollBtn}
+            style={[styles.headerEnrollBtn, { backgroundColor: activePillBg }]}
             onPress={() => setShowTeacherEnrollModal(true)}
             activeOpacity={0.85}
           >
-            <UserPlus size={13} color="#000000" strokeWidth={2.5} />
-            <Text style={styles.headerEnrollBtnText}>Enroll</Text>
+            <UserPlus size={13} color={activePillText} strokeWidth={2.5} />
+            <Text style={[styles.headerEnrollBtnText, { color: activePillText }]}>Enroll</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.iconBtn, { backgroundColor: iconButtonBg, borderColor, borderWidth: isDark ? 0 : 1 }]}
+            style={[styles.iconBtn, { backgroundColor: iconButtonBg, borderColor, borderWidth: 1 }]}
             onPress={() => setShowPrivacyModal(true)}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <ShieldCheck size={18} color="#10B981" />
           </TouchableOpacity>
-
-          {kioskMode !== 'manual' && !isOutcomePhase && (
-            <TouchableOpacity
-              style={[styles.iconBtn, { backgroundColor: iconButtonBg, borderColor, borderWidth: isDark ? 0 : 1 }]}
-              onPress={() => switchCameraFacing(cameraFacing === 'front' ? 'back' : 'front')}
-              disabled={isScanningOrVerifying}
-            >
-              <RefreshCw size={16} color={primaryText} />
-            </TouchableOpacity>
-          )}
         </View>
       </View>
 
-      {/* ── CHECK-IN MODE TABS ── */}
-      <View style={[styles.modeTabsRow, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
-        <TouchableOpacity
-          style={[
-            styles.modeTab,
-            { backgroundColor: secondarySurface, borderColor },
-            kioskMode === 'face_scan' && { backgroundColor: activePillBg, borderColor: activePillBg },
-          ]}
-          disabled={isScanningOrVerifying}
-          onPress={() => {
-            setKioskMode('face_scan');
-            switchCameraFacing('front');
-            resetScanStateOnly();
-          }}
-        >
-          <Camera size={14} color={kioskMode === 'face_scan' ? activePillText : secondaryText} />
-          <Text
+      {/* ── CHECK-IN MODE SEGMENTED CONTROL ── */}
+      <View style={[styles.modeTabsWrapper, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
+        <View style={[styles.modeTabsRow, { backgroundColor: secondarySurface, borderColor }]}>
+          <TouchableOpacity
             style={[
-              styles.modeTabText,
-              { color: secondaryText },
-              kioskMode === 'face_scan' && { color: activePillText, fontWeight: '800' },
+              styles.modeTab,
+              kioskMode === 'face_scan' && [
+                styles.modeTabActive,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#0F172A',
+                },
+              ],
             ]}
+            disabled={isScanningOrVerifying}
+            onPress={() => {
+              setKioskMode('face_scan');
+              switchCameraFacing('front');
+              resetScanStateOnly();
+            }}
+            activeOpacity={0.82}
           >
-            Face Scan
-          </Text>
-        </TouchableOpacity>
+            <Camera size={14} color={kioskMode === 'face_scan' ? primaryText : secondaryText} />
+            <Text
+              style={[
+                styles.modeTabText,
+                { color: secondaryText },
+                kioskMode === 'face_scan' && { color: primaryText, fontWeight: '800' },
+              ]}
+            >
+              Face Scan
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[
-            styles.modeTab,
-            { backgroundColor: secondarySurface, borderColor },
-            kioskMode === 'scan_qr' && { backgroundColor: activePillBg, borderColor: activePillBg },
-          ]}
-          disabled={isScanningOrVerifying}
-          onPress={() => {
-            setKioskMode('scan_qr');
-            switchCameraFacing('back');
-            resetScanStateOnly();
-          }}
-        >
-          <QrCode size={14} color={kioskMode === 'scan_qr' ? activePillText : secondaryText} />
-          <Text
+          <TouchableOpacity
             style={[
-              styles.modeTabText,
-              { color: secondaryText },
-              kioskMode === 'scan_qr' && { color: activePillText, fontWeight: '800' },
+              styles.modeTab,
+              kioskMode === 'scan_qr' && [
+                styles.modeTabActive,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#0F172A',
+                },
+              ],
             ]}
+            disabled={isScanningOrVerifying}
+            onPress={() => {
+              setKioskMode('scan_qr');
+              switchCameraFacing('back');
+              resetScanStateOnly();
+            }}
+            activeOpacity={0.82}
           >
-            Parent QR
-          </Text>
-        </TouchableOpacity>
+            <QrCode size={14} color={kioskMode === 'scan_qr' ? primaryText : secondaryText} />
+            <Text
+              style={[
+                styles.modeTabText,
+                { color: secondaryText },
+                kioskMode === 'scan_qr' && { color: primaryText, fontWeight: '800' },
+              ]}
+            >
+              Parent QR
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[
-            styles.modeTab,
-            { backgroundColor: secondarySurface, borderColor },
-            kioskMode === 'manual' && { backgroundColor: activePillBg, borderColor: activePillBg },
-          ]}
-          disabled={isScanningOrVerifying}
-          onPress={() => {
-            setKioskMode('manual');
-            resetScanToReady();
-          }}
-        >
-          <Search size={14} color={kioskMode === 'manual' ? activePillText : secondaryText} />
-          <Text
+          <TouchableOpacity
             style={[
-              styles.modeTabText,
-              { color: secondaryText },
-              kioskMode === 'manual' && { color: activePillText, fontWeight: '800' },
+              styles.modeTab,
+              kioskMode === 'manual' && [
+                styles.modeTabActive,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#0F172A',
+                },
+              ],
             ]}
+            disabled={isScanningOrVerifying}
+            onPress={() => {
+              setKioskMode('manual');
+              setCameraActive(false);
+              resetScanToReady();
+            }}
+            activeOpacity={0.82}
           >
-            Manual List
-          </Text>
-        </TouchableOpacity>
+            <Search size={14} color={kioskMode === 'manual' ? primaryText : secondaryText} />
+            <Text
+              style={[
+                styles.modeTabText,
+                { color: secondaryText },
+                kioskMode === 'manual' && { color: primaryText, fontWeight: '800' },
+              ]}
+            >
+              Manual List
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* ════════════════════════════════════════════════════════════════ */}
@@ -1210,27 +1247,44 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
         </View>
       ) : (
         /* ════════════════════════════════════════════════════════════════ */
-        /* LIVE CAMERA VIEW (READY / SCANNING / VERIFYING)                 */
+        /* STRUCTURED KIOSK WORKSPACE (STANDBY OR LIVE CAMERA)             */
         /* ════════════════════════════════════════════════════════════════ */
-        <View style={{ flex: 1 }}>
-          {/* 1. Target Scope Banner: Clearly Explains WHO Is Being Scanned */}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.kioskScrollContent,
+            { paddingBottom: Math.max(28, insets.bottom + 18) },
+          ]}
+        >
+          {/* 1. Target Scope Card: Clearly Explains WHO Is Being Scanned */}
           {kioskMode === 'face_scan' && (
-            <View style={[styles.targetBannerWrap, { backgroundColor: cardSurface, borderBottomColor: borderColor }]}>
+            <View style={[styles.targetBannerCard, { backgroundColor: cardSurface, borderColor }]}>
               <View style={styles.targetContextCard}>
                 {activeTargetChild ? (
                   activeTargetChild.photoUrl ? (
                     <Image
                       source={{ uri: activeTargetChild.photoUrl }}
-                      style={styles.targetContextPhoto}
+                      style={[styles.targetContextPhoto, { borderColor }]}
                     />
                   ) : (
-                    <View style={[styles.targetContextIconCircle, { backgroundColor: 'rgba(245, 158, 11, 0.18)' }]}>
-                      <Text style={styles.targetContextInitial}>{activeTargetChild.firstName.charAt(0)}</Text>
+                    <View style={[styles.targetContextIconCircle, { backgroundColor: secondarySurface, borderColor, borderWidth: 1 }]}>
+                      <Text style={[styles.targetContextInitial, { color: primaryText }]}>
+                        {activeTargetChild.firstName.charAt(0)}
+                      </Text>
                     </View>
                   )
                 ) : (
-                  <View style={[styles.targetContextIconCircle, { backgroundColor: 'rgba(59, 130, 246, 0.16)' }]}>
-                    <Users size={18} color="#3B82F6" />
+                  <View
+                    style={[
+                      styles.targetContextIconCircle,
+                      {
+                        backgroundColor: isDark ? 'rgba(96, 165, 250, 0.14)' : '#EFF6FF',
+                        borderColor: isDark ? 'rgba(96, 165, 250, 0.28)' : '#DBEAFE',
+                        borderWidth: 1,
+                      },
+                    ]}
+                  >
+                    <Users size={18} color={accentColor} />
                   </View>
                 )}
 
@@ -1240,7 +1294,7 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
                       ? `Scanning for: ${activeTargetChild.fullName}`
                       : `Searching: All Enrolled Children (${childrenWithPhotos.length} photos)`}
                   </Text>
-                  <Text style={[styles.targetContextSub, { color: secondaryText }]} numberOfLines={2}>
+                  <Text style={[styles.targetContextSub, { color: secondaryText }]}>
                     {activeTargetChild
                       ? `1:1 Check · Verifying live face strictly against ${activeTargetChild.firstName}'s registered photo.`
                       : '1:N Search · Scanning across all enrolled children to identify who is checking in.'}
@@ -1250,86 +1304,101 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
 
               {/* Child Selector Chips */}
               {enrolledChildren.length > 0 && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.targetChipsRow}
-                >
-                  <TouchableOpacity
-                    style={[
-                      styles.targetChip,
-                      { backgroundColor: secondarySurface, borderColor },
-                      selectedChildId === null && styles.targetChipActive,
-                    ]}
-                    disabled={isScanningOrVerifying}
-                    onPress={() => {
-                      setSelectedChildId(null);
-                      resetScanToReady();
-                    }}
+                <View style={[styles.targetChipsDivider, { borderTopColor: borderColor }]}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.targetChipsRow}
                   >
-                    <Text
+                    <TouchableOpacity
                       style={[
-                        styles.targetChipText,
-                        { color: primaryText },
-                        selectedChildId === null && styles.targetChipTextActive,
+                        styles.targetChip,
+                        { backgroundColor: secondarySurface, borderColor },
+                        selectedChildId === null && { backgroundColor: activePillBg, borderColor: activePillBg },
                       ]}
+                      disabled={isScanningOrVerifying}
+                      onPress={() => {
+                        setSelectedChildId(null);
+                        resetScanToReady();
+                      }}
                     >
-                      All Children
-                    </Text>
-                  </TouchableOpacity>
-
-                  {enrolledChildren.map(kid => {
-                    const isSelected = selectedChildId === kid.id;
-                    const hasPhoto = Boolean(kid.photoUrl && kid.photoUrl.trim().length > 10);
-                    return (
-                      <TouchableOpacity
-                        key={kid.id}
+                      <Text
                         style={[
-                          styles.targetChip,
-                          { backgroundColor: secondarySurface, borderColor },
-                          isSelected && styles.targetChipActive,
-                          !hasPhoto && styles.targetChipNoPhoto,
+                          styles.targetChipText,
+                          { color: primaryText },
+                          selectedChildId === null && { color: activePillText, fontWeight: '800' },
                         ]}
-                        disabled={isScanningOrVerifying}
-                        onPress={() => {
-                          setSelectedChildId(kid.id);
-                          resetScanToReady();
-                        }}
                       >
-                        {hasPhoto ? (
-                          <Image
-                            source={{ uri: kid.photoUrl }}
-                            style={{ width: 18, height: 18, borderRadius: 9 }}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <Text style={{ fontSize: 12 }}>
-                            {kid.gender === 'female' ? '👧' : '🧒'}
-                          </Text>
-                        )}
-                        <Text
+                        All Children
+                      </Text>
+                    </TouchableOpacity>
+
+                    {enrolledChildren.map(kid => {
+                      const isSelected = selectedChildId === kid.id;
+                      const hasPhoto = Boolean(kid.photoUrl && kid.photoUrl.trim().length > 10);
+                      return (
+                        <TouchableOpacity
+                          key={kid.id}
                           style={[
-                            styles.targetChipText,
-                            { color: primaryText },
-                            isSelected && styles.targetChipTextActive,
+                            styles.targetChip,
+                            { backgroundColor: secondarySurface, borderColor },
+                            isSelected && { backgroundColor: activePillBg, borderColor: activePillBg },
+                            !hasPhoto && styles.targetChipNoPhoto,
                           ]}
+                          disabled={isScanningOrVerifying}
+                          onPress={() => {
+                            setSelectedChildId(kid.id);
+                            resetScanToReady();
+                          }}
                         >
-                          {kid.fullName}
-                        </Text>
-                        {!hasPhoto && <Text style={styles.noPhotoBadge}>No Photo</Text>}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
+                          {hasPhoto ? (
+                            <Image
+                              source={{ uri: kid.photoUrl }}
+                              style={{ width: 18, height: 18, borderRadius: 9 }}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <Text style={{ fontSize: 12 }}>
+                              {kid.gender === 'female' ? '👧' : '🧒'}
+                            </Text>
+                          )}
+                          <Text
+                            style={[
+                              styles.targetChipText,
+                              { color: primaryText },
+                              isSelected && { color: activePillText, fontWeight: '800' },
+                            ]}
+                          >
+                            {kid.fullName}
+                          </Text>
+                          {!hasPhoto && (
+                            <Text style={[styles.noPhotoBadge, isSelected && { color: '#FCA5A5' }]}>
+                              No Photo
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
               )}
             </View>
           )}
 
-          {/* 1b. Parent QR Mode Clear Explanation Banner */}
+          {/* 1b. Parent QR Mode Clear Explanation Card */}
           {kioskMode === 'scan_qr' && (
-            <View style={[styles.targetBannerWrap, { backgroundColor: cardSurface, borderBottomColor: borderColor }]}>
+            <View style={[styles.targetBannerCard, { backgroundColor: cardSurface, borderColor }]}>
               <View style={styles.targetContextCard}>
-                <View style={[styles.targetContextIconCircle, { backgroundColor: 'rgba(16, 185, 129, 0.16)' }]}>
+                <View
+                  style={[
+                    styles.targetContextIconCircle,
+                    {
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
+                      borderColor: isDark ? 'rgba(16, 185, 129, 0.32)' : '#A7F3D0',
+                      borderWidth: 1,
+                    },
+                  ]}
+                >
                   <QrCode size={18} color="#10B981" />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -1344,142 +1413,195 @@ export default function KidsFaceScanKiosk({ route, navigation }: any) {
             </View>
           )}
 
-          {/* 2. Camera Viewport */}
-          <View style={[styles.cameraContainer, { backgroundColor: screenBg }]}>
-            {!permission?.granted ? (
-              <View style={[styles.permissionBox, { backgroundColor: screenBg }]}>
-                <Camera size={38} color="#D97706" />
-                <Text style={[styles.permissionTitle, { color: primaryText }]}>
-                  Camera Permission Required
-                </Text>
-                <Text style={[styles.permissionSub, { color: secondaryText }]}>
-                  Allow camera access to scan registered child faces or parent QR passes.
-                </Text>
-                <TouchableOpacity
-                  style={[styles.permissionBtn, { backgroundColor: activePillBg }]}
-                  onPress={requestPermission}
-                >
-                  <Text style={[styles.permissionBtnText, { color: activePillText }]}>
-                    Grant Camera Access
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.viewfinder}>
-                <CameraView
-                  ref={cameraRef}
-                  style={StyleSheet.absoluteFillObject}
-                  facing={cameraFacing}
-                  barcodeScannerSettings={BARCODE_SETTINGS}
-                  onBarcodeScanned={kioskMode === 'scan_qr' ? handleQrDetected : undefined}
-                />
-
-                {/* Quick Camera Flip Button (e.g. in QR mode or Face Scan) */}
-                {!isScanningOrVerifying && (
-                  <TouchableOpacity
-                    style={[
-                      styles.viewfinderFlipBtn,
-                      kioskMode === 'face_scan' && { top: 16, right: 16, bottom: undefined },
-                    ]}
-                    onPress={() => switchCameraFacing(cameraFacing === 'front' ? 'back' : 'front')}
-                    activeOpacity={0.85}
-                  >
-                    <RefreshCw size={17} color="#FFFFFF" strokeWidth={2.2} />
-                  </TouchableOpacity>
+          {/* 2. Framed Biometric / QR Scanner Console Card */}
+          <View style={[styles.scannerConsoleCard, { backgroundColor: cardSurface, borderColor }]}>
+            {/* Top Status & Camera Controls Bar */}
+            <View style={styles.scannerConsoleHeader}>
+              <View style={[styles.statusBadgeChip, { backgroundColor: secondarySurface, borderColor }]}>
+                {isScanningOrVerifying ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={scanPhase === 'verifying' ? '#818CF8' : '#38BDF8'}
+                  />
+                ) : (
+                  <View style={[styles.statusBadgeDot, { backgroundColor: getStatusIndicatorColor() }]} />
                 )}
+                <Text style={[styles.statusBadgeText, { color: primaryText }]} numberOfLines={1}>
+                  {kioskMode === 'scan_qr' ? 'Align Parent Check-In QR Code' : statusMessage}
+                </Text>
+              </View>
 
-                {/* Top Floating Status Pill */}
-                <View style={styles.topStatusWrapper} pointerEvents="none">
-                  <View
-                    style={[
-                      styles.statusPill,
-                      scanPhase === 'scanning' && { borderColor: '#38BDF8' },
-                      scanPhase === 'verifying' && { borderColor: '#818CF8' },
-                    ]}
+              {cameraActive && permission?.granted && (
+                <View style={styles.consoleToolsRow}>
+                  <TouchableOpacity
+                    style={[styles.consoleToolBtn, { backgroundColor: secondarySurface, borderColor }]}
+                    onPress={() => switchCameraFacing(cameraFacing === 'front' ? 'back' : 'front')}
+                    disabled={isScanningOrVerifying}
+                    activeOpacity={0.8}
                   >
-                    {isScanningOrVerifying ? (
-                      <ActivityIndicator
-                        size="small"
-                        color={scanPhase === 'verifying' ? '#818CF8' : '#38BDF8'}
-                        style={{ marginRight: 7 }}
-                      />
-                    ) : (
-                      <Shield size={14} color="#FBBF24" style={{ marginRight: 7 }} />
-                    )}
-                    <Text style={styles.statusPillText}>
-                      {kioskMode === 'scan_qr'
-                        ? 'Align Parent Check-In QR Code'
-                        : statusMessage}
-                    </Text>
-                  </View>
+                    <RefreshCw size={14} color={primaryText} strokeWidth={2.2} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.consoleToolBtn, { backgroundColor: secondarySurface, borderColor }]}
+                    onPress={() => setCameraActive(false)}
+                    disabled={isScanningOrVerifying}
+                    activeOpacity={0.8}
+                  >
+                    <X size={15} color={secondaryText} strokeWidth={2.2} />
+                  </TouchableOpacity>
                 </View>
+              )}
+            </View>
 
-                {/* Clean Centered Frame */}
-                <View style={styles.circularScannerContainer} pointerEvents="none">
+            {/* Studio Viewport Frame */}
+            <View style={[styles.cameraFrameBox, { borderColor }]}>
+              {!permission?.granted ? (
+                <View style={[styles.permissionBox, { backgroundColor: secondarySurface }]}>
                   <View
                     style={[
-                      kioskMode === 'scan_qr' ? styles.qrFrame : styles.eggFrame,
-                      { borderColor: getScannerBorderColor() },
+                      styles.standbyIconBadge,
+                      {
+                        backgroundColor: isDark ? 'rgba(245, 158, 11, 0.14)' : '#FEF3C7',
+                        borderColor: isDark ? 'rgba(251, 191, 36, 0.3)' : '#FDE68A',
+                      },
                     ]}
                   >
-                    {kioskMode === 'face_scan' && isScanningOrVerifying && (
-                      <Animated.View
-                        style={[
-                          styles.circularLaserLine,
-                          {
-                            backgroundColor: getScannerBorderColor(),
-                            shadowColor: getScannerBorderColor(),
-                            transform: [{ translateY: sweepTranslate }],
-                          },
-                        ]}
-                      />
-                    )}
+                    <Camera size={26} color="#D97706" />
                   </View>
-
-                  <Text style={styles.instructionFloatText}>
-                    {kioskMode === 'scan_qr'
-                      ? 'Hold QR code steady inside the square frame'
-                      : statusSubMessage}
+                  <Text style={[styles.permissionTitle, { color: primaryText }]}>
+                    Camera Permission Required
                   </Text>
+                  <Text style={[styles.permissionSub, { color: secondaryText }]}>
+                    Allow camera access to scan registered child faces or parent QR passes.
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.permissionBtn, { backgroundColor: activePillBg }]}
+                    onPress={async () => {
+                      const res = await requestPermission();
+                      if (res?.granted) setCameraActive(true);
+                    }}
+                    activeOpacity={0.86}
+                  >
+                    <Text style={[styles.permissionBtnText, { color: activePillText }]}>
+                      Grant Camera Access
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-
-                {/* Bottom Action Trigger Bar (Face Scan mode only) */}
-                {kioskMode === 'face_scan' && (
-                  <View style={[styles.triggerBar, { bottom: Math.max(18, insets.bottom + 12) }]}>
-                    <TouchableOpacity
+              ) : !cameraActive ? (
+                /* Standby Console: Camera stays private/closed until staff activates preview */
+                <View style={[styles.standbyStage, { backgroundColor: isDark ? '#0B0F17' : '#F8FAFC' }]}>
+                  <View
+                    style={[
+                      kioskMode === 'scan_qr' ? styles.qrStandbyGuide : styles.eggStandbyGuide,
+                      { borderColor: isDark ? 'rgba(148, 163, 184, 0.35)' : '#CBD5E1' },
+                    ]}
+                  >
+                    <View
                       style={[
-                        styles.scanTriggerBtn,
-                        { backgroundColor: activePillBg },
-                        isScanningOrVerifying && { opacity: 0.85 },
+                        styles.standbyIconCircle,
+                        {
+                          backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#FFFFFF',
+                          borderColor,
+                        },
                       ]}
-                      onPress={triggerFaceRecognition}
-                      disabled={isScanningOrVerifying}
-                      activeOpacity={0.88}
                     >
-                      {isScanningOrVerifying ? (
-                        <>
-                          <ActivityIndicator size="small" color={activePillText} />
-                          <Text style={[styles.scanTriggerText, { color: activePillText }]}>
-                            {statusMessage}
-                          </Text>
-                        </>
+                      {kioskMode === 'scan_qr' ? (
+                        <QrCode size={28} color="#10B981" strokeWidth={2} />
                       ) : (
-                        <>
-                          <Camera size={18} color={activePillText} />
-                          <Text style={[styles.scanTriggerText, { color: activePillText }]}>
-                            {activeTargetChild
-                              ? `Scan & Verify ${activeTargetChild.firstName}`
-                              : 'Start Face Scan'}
-                          </Text>
-                        </>
+                        <Shield size={28} color={accentColor} strokeWidth={2} />
                       )}
+                    </View>
+
+                    <TouchableOpacity
+                      style={[styles.openCameraPill, { backgroundColor: cardSurface, borderColor }]}
+                      onPress={handleOpenCamera}
+                      activeOpacity={0.84}
+                    >
+                      <Camera size={14} color={primaryText} strokeWidth={2.2} />
+                      <Text style={[styles.openCameraPillText, { color: primaryText }]}>
+                        {kioskMode === 'scan_qr' ? 'Open QR Camera' : 'Open Camera'}
+                      </Text>
                     </TouchableOpacity>
                   </View>
+                </View>
+              ) : (
+                <View style={styles.viewfinder}>
+                  <CameraView
+                    ref={cameraRef}
+                    style={StyleSheet.absoluteFillObject}
+                    facing={cameraFacing}
+                    barcodeScannerSettings={BARCODE_SETTINGS}
+                    onBarcodeScanned={kioskMode === 'scan_qr' ? handleQrDetected : undefined}
+                  />
+
+                  {/* Subtle Precision Reticle Overlay */}
+                  <View style={styles.circularScannerContainer} pointerEvents="none">
+                    <View
+                      style={[
+                        kioskMode === 'scan_qr' ? styles.qrFrame : styles.eggFrame,
+                        { borderColor: getScannerBorderColor() },
+                      ]}
+                    >
+                      {kioskMode === 'face_scan' && isScanningOrVerifying && (
+                        <Animated.View
+                          style={[
+                            styles.circularLaserLine,
+                            {
+                              backgroundColor: getScannerBorderColor(),
+                              shadowColor: getScannerBorderColor(),
+                              transform: [{ translateY: sweepTranslate }],
+                            },
+                          ]}
+                        />
+                      )}
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {/* Clean Guidance Line Outside Camera Viewport */}
+            <View style={[styles.instructionFooterBox, { backgroundColor: secondarySurface, borderColor }]}>
+              <Text style={[styles.instructionFooterText, { color: secondaryText }]}>
+                {kioskMode === 'scan_qr'
+                  ? 'Hold QR code steady inside the square frame'
+                  : statusSubMessage}
+              </Text>
+            </View>
+
+            {/* Primary Trigger Button (Face Scan Mode) */}
+            {kioskMode === 'face_scan' && permission?.granted && (
+              <TouchableOpacity
+                style={[
+                  styles.scanTriggerBtn,
+                  { backgroundColor: activePillBg },
+                  isScanningOrVerifying && { opacity: 0.85 },
+                ]}
+                onPress={handlePrimaryScanPress}
+                disabled={isScanningOrVerifying}
+                activeOpacity={0.88}
+              >
+                {isScanningOrVerifying ? (
+                  <>
+                    <ActivityIndicator size="small" color={activePillText} />
+                    <Text style={[styles.scanTriggerText, { color: activePillText }]}>
+                      {statusMessage}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Camera size={18} color={activePillText} />
+                    <Text style={[styles.scanTriggerText, { color: activePillText }]}>
+                      {activeTargetChild
+                        ? `Scan & Verify ${activeTargetChild.firstName}`
+                        : 'Start Face Scan'}
+                    </Text>
+                  </>
                 )}
-              </View>
+              </TouchableOpacity>
             )}
           </View>
-        </View>
+        </ScrollView>
       )}
 
       {/* ── PARENTAL CONSENT & BIOMETRIC DATA PRIVACY MODAL ── */}
@@ -1592,9 +1714,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 10,
     borderBottomWidth: 1,
+  },
+  backBtnBare: {
+    padding: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   iconBtn: {
     width: 36,
@@ -1603,156 +1731,273 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  headerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   headerEnrollBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 999,
   },
   headerEnrollBtnText: {
-    color: '#000000',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   headerCenter: {
     flex: 1,
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
   },
   headerTitleSerif: {
-    fontSize: 16,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    fontSize: 17,
     fontWeight: '800',
+    letterSpacing: -0.3,
   },
   headerSubtitle: {
-    fontSize: 10.5,
+    fontSize: 11.5,
+    fontWeight: '500',
     marginTop: 1,
+  },
+  modeTabsWrapper: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
   },
   modeTabsRow: {
     flexDirection: 'row',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    gap: 8,
-    borderBottomWidth: 1,
+    padding: 4,
+    gap: 4,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   modeTab: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  modeTabActive: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
   },
   modeTabText: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '700',
   },
-  targetBannerWrap: {
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    gap: 9,
+  kioskScrollContent: {
+    padding: 16,
+    gap: 14,
+  },
+  targetBannerCard: {
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1.2,
+    gap: 12,
   },
   targetContextCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
+    gap: 12,
   },
   targetContextPhoto: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: '#FBBF24',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
   },
   targetContextIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
   targetContextInitial: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#D97706',
   },
   targetContextTitle: {
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '800',
+    letterSpacing: -0.2,
   },
   targetContextSub: {
-    fontSize: 11.5,
-    lineHeight: 16,
-    marginTop: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  targetChipsDivider: {
+    borderTopWidth: 1,
+    paddingTop: 10,
   },
   targetChipsRow: {
-    gap: 7,
+    gap: 8,
     paddingRight: 8,
   },
   targetChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
   },
-  targetChipActive: {
-    backgroundColor: '#FBBF24',
-    borderColor: '#FBBF24',
-  },
   targetChipNoPhoto: {
-    opacity: 0.72,
+    opacity: 0.78,
   },
   targetChipText: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '700',
   },
-  targetChipTextActive: {
-    color: '#000000',
-    fontWeight: '800',
-  },
   noPhotoBadge: {
-    fontSize: 9.5,
+    fontSize: 10,
     color: '#EF4444',
     fontWeight: '800',
   },
-  cameraContainer: {
+  scannerConsoleCard: {
+    borderRadius: 22,
+    borderWidth: 1.2,
+    padding: 14,
+    gap: 12,
+  },
+  scannerConsoleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  statusBadgeChip: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  statusBadgeDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  statusBadgeText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  consoleToolsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  consoleToolBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cameraFrameBox: {
+    height: 300,
+    borderRadius: 18,
+    borderWidth: 1,
     overflow: 'hidden',
+  },
+  standbyStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  eggStandbyGuide: {
+    width: OVAL_WIDTH,
+    height: OVAL_HEIGHT,
+    borderRadius: OVAL_WIDTH / 2,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  qrStandbyGuide: {
+    width: OVAL_WIDTH,
+    height: OVAL_WIDTH,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  standbyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  standbyIconBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  openCameraPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  openCameraPillText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   permissionBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 28,
+    padding: 24,
     gap: 10,
   },
   permissionTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '800',
     textAlign: 'center',
   },
   permissionSub: {
-    fontSize: 13,
+    fontSize: 12.5,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 18,
   },
   permissionBtn: {
-    paddingHorizontal: 22,
-    paddingVertical: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
     borderRadius: 999,
-    marginTop: 6,
+    marginTop: 4,
   },
   permissionBtnText: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '800',
   },
   viewfinder: {
@@ -1760,115 +2005,63 @@ const styles = StyleSheet.create({
     position: 'relative',
     backgroundColor: '#000000',
   },
-  viewfinderFlipBtn: {
-    position: 'absolute',
-    bottom: 24,
-    right: 20,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    zIndex: 10,
-    elevation: 6,
-  },
-  topStatusWrapper: {
-    position: 'absolute',
-    top: 14,
-    left: 16,
-    right: 16,
-    alignItems: 'center',
-    zIndex: 4,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.88)',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#FBBF24',
-  },
-  statusPillText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
   circularScannerContainer: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingBottom: 56,
-    gap: 14,
   },
   eggFrame: {
     width: OVAL_WIDTH,
     height: OVAL_HEIGHT,
     borderRadius: OVAL_WIDTH / 2,
-    borderWidth: 3,
+    borderWidth: 2,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(0,0,0,0.04)',
   },
   qrFrame: {
     width: OVAL_WIDTH,
     height: OVAL_WIDTH,
-    borderRadius: 22,
-    borderWidth: 3,
+    borderRadius: 20,
+    borderWidth: 2,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.06)',
+    backgroundColor: 'rgba(0,0,0,0.04)',
   },
   circularLaserLine: {
     width: '86%',
-    height: 3,
+    height: 2.5,
     borderRadius: 2,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 8,
     elevation: 6,
   },
-  instructionFloatText: {
-    color: '#FFFFFF',
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+  instructionFooterBox: {
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 10,
     borderRadius: 12,
+    borderWidth: 1,
+  },
+  instructionFooterText: {
     fontSize: 12,
     fontWeight: '600',
+    lineHeight: 17,
     textAlign: 'center',
-    maxWidth: '86%',
-    overflow: 'hidden',
-  },
-  triggerBar: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    alignItems: 'center',
   },
   scanTriggerBtn: {
     width: '100%',
-    maxWidth: 340,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 15,
+    paddingVertical: 14,
     borderRadius: 999,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 5,
   },
   scanTriggerText: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '800',
   },
   // Outcome Screen (Dedicated non-scanning view)

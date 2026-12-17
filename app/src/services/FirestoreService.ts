@@ -2513,12 +2513,64 @@ class FirestoreService {
     return Array.from(byKey.values()).map(({ _hasRealName, ...rest }) => rest);
   }
 
+  private mapMemberSnapshotDocs(snapshot: any): any[] {
+    if (!snapshot || !Array.isArray(snapshot.docs)) return [];
+    return snapshot.docs
+      .filter((doc: any) => doc.data().status !== 'Left')
+      .map((doc: any) => {
+        const data = doc.data();
+        const rawName =
+          (data.name && data.name.trim()) ||
+          (data.displayName && data.displayName.trim()) ||
+          (data.fullName && data.fullName.trim()) ||
+          (`${data.firstName || ''} ${data.lastName || ''}`.trim());
+        const fullName = rawName || (data.phone ? `Member (${data.phone})` : 'Unknown');
+        return {
+          ...data,
+          name: fullName,
+          displayName: fullName,
+          email: data.email || '',
+          id: doc.id,
+          _hasRealName: Boolean(rawName),
+        };
+      });
+  }
+
+  getCachedMembersSync(churchId?: string): any[] | null {
+    const targetKey = churchId || this.churchId || RHEMA_CHURCH_ID;
+    const cached = this._allMembersCache.get(targetKey);
+    if (cached && cached.list.length > 0 && Date.now() - cached.ts < 10 * 60_000) {
+      return cached.list;
+    }
+    return null;
+  }
+
+  async getAllMembersLocalCache(): Promise<any[]> {
+    try {
+      const churchKey = (await this.getChurchId()) || RHEMA_CHURCH_ID;
+      const syncCached = this.getCachedMembersSync(churchKey);
+      if (syncCached) return syncCached;
+
+      const col = await this.getCollection('members');
+      const snapshot = await col.get({ source: 'cache' } as any);
+      const mapped = this.mapMemberSnapshotDocs(snapshot);
+      if (mapped.length === 0) return [];
+      const deduped = this.deduplicateMemberDocs(mapped);
+      if (deduped.length > 0 && !this._allMembersCache.has(churchKey)) {
+        this._allMembersCache.set(churchKey, { ts: Date.now(), list: deduped });
+      }
+      return deduped;
+    } catch {
+      return [];
+    }
+  }
+
   async getAllMembers(forceRefresh = false): Promise<any[]> {
     try {
       const churchKey = (await this.getChurchId()) || RHEMA_CHURCH_ID;
       if (!forceRefresh) {
         const cached = this._allMembersCache.get(churchKey);
-        if (cached && Date.now() - cached.ts < 60_000) {
+        if (cached && Date.now() - cached.ts < 2 * 60_000) {
           return cached.list;
         }
         const inFlight = this._allMembersInFlight.get(churchKey);
@@ -2531,25 +2583,7 @@ class FirestoreService {
         try {
           const col = await this.getCollection('members');
           const snapshot = await col.get();
-          const mapped = snapshot.docs
-            .filter((doc: any) => doc.data().status !== 'Left')
-            .map((doc: any) => {
-              const data = doc.data();
-              const rawName =
-                (data.name && data.name.trim()) ||
-                (data.displayName && data.displayName.trim()) ||
-                (data.fullName && data.fullName.trim()) ||
-                (`${data.firstName || ''} ${data.lastName || ''}`.trim());
-              const fullName = rawName || (data.phone ? `Member (${data.phone})` : 'Unknown');
-              return {
-                ...data,
-                name: fullName,
-                displayName: fullName,
-                email: data.email || '',
-                id: doc.id,
-                _hasRealName: Boolean(rawName),
-              };
-            });
+          const mapped = this.mapMemberSnapshotDocs(snapshot);
           const deduped = this.deduplicateMemberDocs(mapped, col);
           this._allMembersCache.set(churchKey, { ts: Date.now(), list: deduped });
           return deduped;
@@ -3341,8 +3375,11 @@ class FirestoreService {
 
       let rawItems: any[] = [];
       if (filters.isAdmin) {
-        // Admin sees bounded latest requests
-        const snapshot = await col.orderBy('createdAt', 'desc').limit(limitCount).get();
+        // Admin sees bounded latest requests (supports local SQLite cache read via source: 'cache')
+        const query = col.orderBy('createdAt', 'desc').limit(limitCount);
+        const snapshot = filters.source === 'cache'
+          ? await query.get({ source: 'cache' } as any)
+          : await query.get();
         rawItems = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
       } else {
         // Members see their own requests AND public approved requests (or ownOnly for Home summary)
@@ -3535,7 +3572,7 @@ class FirestoreService {
     }
   }
 
-  async markAsAnswered(id: string, responseText?: string, adminName?: string, isPublic?: boolean, verseInfo?: { reference?: string; referenceTe?: string; text?: string; textTe?: string }) {
+  async markAsAnswered(id: string, responseText?: string, adminName?: string, isPublic?: boolean, verseInfo?: { reference?: string; referenceTe?: string; text?: string; textTe?: string }, approvedByUid?: string) {
     try {
       const col = await this.getCollection('prayerRequests');
       const docRef = col.doc(id);
@@ -3546,16 +3583,27 @@ class FirestoreService {
         if (snap.exists) existing = snap.data() || {};
       } catch (_) {}
 
+      const resolvedAdminName = (adminName || '').trim();
+      const resolvedAdminUid = (approvedByUid || '').trim();
       const updateData: any = {
         isAnswered: true,
         updatedAt: FieldValue.serverTimestamp()
       };
+      if (resolvedAdminName) {
+        updateData.lastAdminName = resolvedAdminName;
+        updateData.approvedByName = resolvedAdminName;
+      }
+      if (resolvedAdminUid) {
+        updateData.approvedByUid = resolvedAdminUid;
+      }
       if (typeof isPublic === 'boolean') {
         updateData.isPublic = isPublic;
       }
       if (responseText && responseText.trim()) {
         updateData.lastAdminResponse = responseText.trim();
-        updateData.lastAdminName = adminName || 'Pastor';
+        if (!updateData.lastAdminName) {
+          updateData.lastAdminName = 'Pastor';
+        }
       }
       if (verseInfo && verseInfo.reference && verseInfo.reference.trim()) {
         updateData.bibleVerse = verseInfo.reference.trim();
@@ -4576,7 +4624,7 @@ class FirestoreService {
 
   // --- 🎉 Celebrations ---
 
-  async getAllCelebrations(churchIdOverride?: string): Promise<any[]> {
+  private mapCelebrationsList(rawItems: any[]): any[] {
     const { parseCelebrationMonthDay } = require('../utils/celebrationDateHelper');
     const normalizeDate = (rawVal: any) => {
       const parsed = parseCelebrationMonthDay(rawVal);
@@ -4585,10 +4633,79 @@ class FirestoreService {
       return `${y}-${String(parsed.month).padStart(2, '0')}-${String(parsed.day).padStart(2, '0')}`;
     };
 
+    return (rawItems || []).map((item: any) => {
+      const data = typeof item?.data === 'function' ? item.data() : item;
+      const docId = item?.id || item?.Id || data?.id || data?.Id;
+      const directPhone = data.phone || data.mobile || '';
+      const refPhone = data.referencePhone || data.referenceNumber || '';
+      // For kids without a personal phone, use the parent reference phone as the effective contact
+      const effectivePhone = directPhone || refPhone;
+      return {
+        ...data,
+        Id: docId,
+        Name: data.name || (data.firstName ? data.firstName + ' ' + (data.lastName || '') : 'Unknown'),
+        Phone: effectivePhone,
+        directPhone,
+        referencePhone: refPhone,
+        isReferencePhone: !directPhone && !!refPhone,
+        Birthdate: normalizeDate(data.Birthdate || data.dob || data.birthdate || data.dateOfBirth || data.birthday),
+        allBirthdates: [normalizeDate(data.Birthdate), normalizeDate(data.dob), normalizeDate(data.birthdate), normalizeDate(data.dateOfBirth), normalizeDate(data.birthday)].filter(Boolean),
+        Anniversary_Date__c: normalizeDate(data.Anniversary_Date__c || data.anniversaryDate || data.marriageDate || data.weddingAnniversary || data.anniversary),
+        Baptism_Date__c: normalizeDate(data.Baptism_Date__c || data.baptismDate || data.baptism),
+        Gender__c: data.gender || data.Gender__c,
+        AccountId: data.accountId || data.familyId || docId,
+        ProfilePhoto: data.profilePhoto || data.photoURL || data.photoUrl || data.profileImageUrl || null,
+      };
+    });
+  }
+
+  getCachedCelebrationsSync(churchId?: string): any[] | null {
+    const targetKey = churchId || this.churchId || RHEMA_CHURCH_ID;
+    const cached = this._celebrationsCache.get(targetKey);
+    if (cached && cached.list.length > 0 && Date.now() - cached.ts < 5 * 60_000) {
+      return cached.list;
+    }
+    const membersSync = this.getCachedMembersSync(targetKey);
+    if (membersSync && membersSync.length > 0) {
+      const mapped = this.mapCelebrationsList(membersSync);
+      this._celebrationsCache.set(targetKey, { ts: Date.now(), list: mapped });
+      return mapped;
+    }
+    return null;
+  }
+
+  async getAllCelebrations(
+    churchIdOverride?: string,
+    options?: { source?: 'default' | 'cache' | 'server' }
+  ): Promise<any[]> {
     const churchKey = churchIdOverride || (await this.getChurchId()) || RHEMA_CHURCH_ID;
     const cached = this._celebrationsCache.get(churchKey);
-    if (cached && Date.now() - cached.ts < 5 * 60_000) {
+    if (options?.source !== 'server' && cached && Date.now() - cached.ts < 5 * 60_000) {
       return cached.list;
+    }
+
+    // Fast path: reuse freshly pre-warmed member cache or in-flight member fetch
+    const membersCached = this._allMembersCache.get(churchKey);
+    if (options?.source !== 'server' && membersCached && membersCached.list.length > 0 && Date.now() - membersCached.ts < 5 * 60_000) {
+      const mapped = this.mapCelebrationsList(membersCached.list);
+      this._celebrationsCache.set(churchKey, { ts: Date.now(), list: mapped });
+      return mapped;
+    }
+
+    const col = firestore().collection(RHEMA_ROOT_COLLECTION).doc(churchKey).collection('members');
+
+    if (options?.source === 'cache') {
+      try {
+        const snap = await col.get({ source: 'cache' } as any);
+        if (!snap.docs.length) return [];
+        const mapped = this.mapCelebrationsList(snap.docs);
+        if (mapped.length > 0) {
+          this._celebrationsCache.set(churchKey, { ts: Date.now(), list: mapped });
+        }
+        return mapped;
+      } catch {
+        return [];
+      }
     }
 
     const existingPromise = this._celebrationsInFlight.get(churchKey);
@@ -4596,34 +4713,31 @@ class FirestoreService {
       return existingPromise;
     }
 
+    const inFlightMembers = this._allMembersInFlight.get(churchKey);
+    if (inFlightMembers) {
+      const joinedPromise = inFlightMembers
+        .then((memberList) => {
+          const mapped = this.mapCelebrationsList(memberList);
+          this._celebrationsCache.set(churchKey, { ts: Date.now(), list: mapped });
+          return mapped;
+        })
+        .catch(async () => {
+          const snapshot = await col.get();
+          const mapped = this.mapCelebrationsList(snapshot.docs);
+          this._celebrationsCache.set(churchKey, { ts: Date.now(), list: mapped });
+          return mapped;
+        })
+        .finally(() => {
+          this._celebrationsInFlight.delete(churchKey);
+        });
+      this._celebrationsInFlight.set(churchKey, joinedPromise);
+      return joinedPromise;
+    }
+
     const fetchPromise = (async () => {
       try {
-        const col = firestore().collection(RHEMA_ROOT_COLLECTION).doc(churchKey).collection('members');
         const snapshot = await col.get();
-        const mapped = snapshot.docs.map(doc => {
-          const data = doc.data();
-          const directPhone = data.phone || data.mobile || '';
-          const refPhone = data.referencePhone || data.referenceNumber || '';
-          // For kids without a personal phone, use the parent reference phone as the effective contact
-          const effectivePhone = directPhone || refPhone;
-          return {
-            ...data,
-            Id: doc.id,
-            Name: data.name || (data.firstName ? data.firstName + ' ' + (data.lastName || '') : 'Unknown'),
-            Phone: effectivePhone,
-            // Preserve the raw phone fields for display/logic purposes
-            directPhone: directPhone,
-            referencePhone: refPhone,
-            isReferencePhone: !directPhone && !!refPhone, // true if phone is a parent reference
-            Birthdate: normalizeDate(data.Birthdate || data.dob || data.birthdate || data.dateOfBirth || data.birthday), // always YYYY-MM-DD
-            allBirthdates: [normalizeDate(data.Birthdate), normalizeDate(data.dob), normalizeDate(data.birthdate), normalizeDate(data.dateOfBirth), normalizeDate(data.birthday)].filter(Boolean),
-            Anniversary_Date__c: normalizeDate(data.Anniversary_Date__c || data.anniversaryDate || data.marriageDate || data.weddingAnniversary || data.anniversary), // always YYYY-MM-DD
-            Baptism_Date__c: normalizeDate(data.Baptism_Date__c || data.baptismDate || data.baptism), // always YYYY-MM-DD
-            Gender__c: data.gender || data.Gender__c,
-            AccountId: data.accountId || data.familyId || doc.id,
-            ProfilePhoto: data.profilePhoto || data.photoURL || data.photoUrl || data.profileImageUrl || null
-          };
-        });
+        const mapped = this.mapCelebrationsList(snapshot.docs);
         this._celebrationsCache.set(churchKey, { ts: Date.now(), list: mapped });
         return mapped;
       } catch (e) {
@@ -4712,15 +4826,19 @@ class FirestoreService {
   }
 
 
-  async getPastorEvents(): Promise<any[]> {
+  async getPastorEvents(options?: { source?: 'default' | 'cache' | 'server' }): Promise<any[]> {
     try {
       const col = await this.getCollection('pastorEvents');
-      const snapshot = await col.get();
+      const getOpts = options?.source && options.source !== 'default'
+        ? ({ source: options.source } as any)
+        : undefined;
+      const snapshot = getOpts ? await col.get(getOpts) : await col.get();
       return snapshot.docs.map((doc: any) => ({
         id: doc.id,
         ...doc.data()
       }));
     } catch (e) {
+      if (options?.source === 'cache') return [];
       console.error('Error fetching pastor events:', e);
       return [];
     }

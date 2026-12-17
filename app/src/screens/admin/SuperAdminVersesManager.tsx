@@ -38,7 +38,6 @@ import {
   Bell,
   Search,
   Calendar,
-  Sparkles,
   ChevronDown,
   ChevronUp,
   CheckCircle2,
@@ -781,7 +780,6 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
   // Render a Single Verse Card
   const renderVerseItem = useCallback(({ item }: { item: any }) => {
     const schedule = getFastSchedule(item.index);
-    const periodColor = PERIOD_COLORS[schedule.periodIndex] || (isDark ? '#FFFFFF' : '#0F172A');
     const bgUrl = getVerseBackgroundUrl(item, schedule.period, item.index);
 
     return (
@@ -791,7 +789,6 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
           {
             backgroundColor: '#141414',
             borderColor: adminBorderColor,
-            borderLeftColor: periodColor,
             overflow: 'hidden',
           },
         ]}
@@ -826,6 +823,8 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
                 schedule.isToday && { color: '#FBBF24' },
                 schedule.isTomorrow && { color: '#38BDF8' },
               ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
             >
               {schedule.isToday ? '🌟 ' : '📅 '}{schedule.label}
             </Text>
@@ -888,7 +887,7 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
       <View style={[styles.statsCard, { backgroundColor: cardSurface, borderColor: adminBorderColor }]}>
         <View style={styles.statsTopRow}>
           <View style={[styles.statsIconWrap, { backgroundColor: secondarySurface }]}>
-            <Sparkles size={20} color={primaryText} />
+            <BookOpen size={20} color={primaryText} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.statsHeading, { color: primaryText }]}>Daily Verses Master Schedule</Text>
@@ -965,13 +964,18 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
         )}
       </View>
 
-      {/* ── 4. Timeline Tab Toggle (Upcoming vs All) ── */}
+      {/* ── 4. Timeline Tab Toggle (Long Pill Badge with Outlined Inner Buttons) ── */}
       <View style={[styles.tabToggleRow, { backgroundColor: cardSurface, borderColor: adminBorderColor }]}>
         <TouchableOpacity
           style={[
             styles.tabToggleBtn,
-            timelineTab === 'upcoming' && {
-              backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
+            {
+              backgroundColor: 'transparent',
+              borderColor:
+                timelineTab === 'upcoming'
+                  ? isDark ? '#FFFFFF' : '#0F172A'
+                  : 'transparent',
+              borderWidth: timelineTab === 'upcoming' ? 1.4 : 1,
             },
           ]}
           onPress={() => handleTabSwitch('upcoming')}
@@ -980,12 +984,14 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
           <Text
             style={[
               styles.tabToggleTxt,
-              { color: secondaryText },
-              timelineTab === 'upcoming' && {
-                color: isDark ? '#000000' : '#FFFFFF',
-                fontWeight: '800',
+              {
+                color: timelineTab === 'upcoming' ? primaryText : secondaryText,
+                fontWeight: timelineTab === 'upcoming' ? '700' : '500',
               },
             ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
           >
             🌟 Today & Upcoming (30 Days)
           </Text>
@@ -993,8 +999,13 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
         <TouchableOpacity
           style={[
             styles.tabToggleBtn,
-            timelineTab === 'all' && {
-              backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
+            {
+              backgroundColor: 'transparent',
+              borderColor:
+                timelineTab === 'all'
+                  ? isDark ? '#FFFFFF' : '#0F172A'
+                  : 'transparent',
+              borderWidth: timelineTab === 'all' ? 1.4 : 1,
             },
           ]}
           onPress={() => handleTabSwitch('all')}
@@ -1003,12 +1014,14 @@ export default function SuperAdminVersesManager({ searchQuery: externalQuery = '
           <Text
             style={[
               styles.tabToggleTxt,
-              { color: secondaryText },
-              timelineTab === 'all' && {
-                color: isDark ? '#000000' : '#FFFFFF',
-                fontWeight: '800',
+              {
+                color: timelineTab === 'all' ? primaryText : secondaryText,
+                fontWeight: timelineTab === 'all' ? '700' : '500',
               },
             ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
           >
             📚 All Verses ({totalVerses || 5863})
           </Text>
@@ -1483,11 +1496,11 @@ const styles = createAdminThemedStyles(StyleSheet.create({
     padding: 0,
   },
 
-  // 4. Tab Toggle Row
+  // 4. Tab Toggle Row (Long Capsule Badge Container)
   tabToggleRow: {
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 999,
     padding: 4,
     marginBottom: 12,
     gap: 6,
@@ -1496,21 +1509,17 @@ const styles = createAdminThemedStyles(StyleSheet.create({
   },
   tabToggleBtn: {
     flex: 1,
-    paddingVertical: 9,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     alignItems: 'center',
-    borderRadius: 9,
-  },
-  tabToggleBtnActive: {
-    backgroundColor: '#0F172A',
+    justifyContent: 'center',
+    borderRadius: 999,
+    backgroundColor: 'transparent',
   },
   tabToggleTxt: {
     color: '#64748B',
     fontSize: 12,
-    fontWeight: '600',
-  },
-  tabToggleTxtActive: {
-    color: '#FFFFFF',
-    fontWeight: '800',
+    fontWeight: '500',
   },
 
   // 5. Period Chips
@@ -1654,15 +1663,16 @@ const styles = createAdminThemedStyles(StyleSheet.create({
     marginBottom: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderLeftWidth: 4,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 10,
   },
   schedulePill: {
+    flexShrink: 1,
     backgroundColor: '#F1F5F9',
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -1687,6 +1697,7 @@ const styles = createAdminThemedStyles(StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 0,
   },
   indexPill: {
     backgroundColor: '#F1F5F9',

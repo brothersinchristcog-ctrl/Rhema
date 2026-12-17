@@ -94,10 +94,10 @@ export default function KidsStoryReaderModal({
           <View style={[styles.headerRow, { borderBottomColor: border }]}>
             <TouchableOpacity
               onPress={onClose}
-              style={[styles.backBtn, { backgroundColor: cardBg, borderColor: border }]}
+              style={styles.backBtnBare}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <ArrowLeft size={19} color={textPrimary} />
+              <ArrowLeft size={22} color={textPrimary} strokeWidth={2.4} />
             </TouchableOpacity>
 
             <View style={styles.headerTitles}>
@@ -187,11 +187,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     gap: 10,
   },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    borderWidth: 1,
+  backBtnBare: {
+    padding: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -12,6 +12,12 @@ import {
   ActivityIndicator,
   Image,
 } from 'react-native';
+import { BlurView } from 'expo-blur';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+} from 'react-native-safe-area-context';
 import {
   X,
   Users,
@@ -24,6 +30,7 @@ import {
   UserPlus,
 } from 'lucide-react-native';
 import { useAuth } from '../../../../context/AuthContext';
+import { useAdminTheme } from '../../../../utils/adminThemeHelper';
 import KidsMinistryService from '../../../../services/KidsMinistryService';
 import { ChildRecord, KidsClassRecord, KidsClassTier } from '../../../../types/KidsMinistryTypes';
 import TeacherEnrollChildModal from '../../../kids_ministry/components/TeacherEnrollChildModal';
@@ -47,12 +54,17 @@ export default function ClassRosterModal({
   onClose,
   onRosterUpdated,
 }: ClassRosterModalProps) {
+  const { isDark, cardSurface, secondarySurface, primaryText, secondaryText } = useAdminTheme();
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
   const { member } = useAuth();
   const [transferringChild, setTransferringChild] = useState<ChildRecord | null>(null);
   const [processingTransfer, setProcessingTransfer] = useState(false);
   const [showEnrollModal, setShowEnrollModal] = useState(false);
 
   if (!classData) return null;
+
+  const activePillBg = isDark ? '#FFFFFF' : '#0F172A';
+  const activePillText = isDark ? '#000000' : '#FFFFFF';
 
   const handleCallParent = (phone: string, name: string) => {
     if (!phone) {
@@ -94,152 +106,192 @@ export default function ClassRosterModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.modalCard}>
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={styles.headerTag}>CLASSROOM ROSTER</Text>
-              <Text style={styles.headerTitleSerif}>{classData.name}</Text>
-              <Text style={styles.headerSubtitle}>
-                {classData.roomNumber} · Ages {classData.ageRange.min}–{classData.ageRange.max} · {childrenInClass.length} Enrolled
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <TouchableOpacity
-                style={styles.enrollHeaderBtn}
-                onPress={() => setShowEnrollModal(true)}
-                activeOpacity={0.85}
-              >
-                <UserPlus size={13} color="#000000" strokeWidth={2.5} />
-                <Text style={styles.enrollHeaderBtnText}>Enroll</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                <X size={18} color="#9CA3AF" />
-              </TouchableOpacity>
-            </View>
-          </View>
+    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <View style={styles.overlay}>
+          <BlurView
+            intensity={isDark ? 20 : 25}
+            tint={isDark ? 'dark' : 'light'}
+            experimentalBlurMethod="dimezisBlurView"
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(0, 0, 0, 0.28)'
+                  : 'rgba(15, 23, 42, 0.16)',
+              },
+            ]}
+          />
+          {/* Tap outside popup to close */}
+          <TouchableOpacity style={styles.dismissBackdrop} activeOpacity={1} onPress={onClose} />
 
-          {/* Transfer Sub-Modal / Picker */}
-          {transferringChild ? (
-            <View style={styles.transferBox}>
-              <View style={styles.transferHeader}>
-                <Text style={styles.transferTitle}>
-                  Move {transferringChild.fullName} to:
-                </Text>
-                <TouchableOpacity onPress={() => setTransferringChild(null)}>
-                  <X size={16} color="#9CA3AF" />
+          <SafeAreaView
+            edges={['bottom']}
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: cardSurface,
+                borderColor,
+              },
+            ]}
+          >
+              {/* Header */}
+              <View style={styles.header}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={[styles.headerTag, { color: secondaryText }]}>CLASSROOM ROSTER</Text>
+                  <Text style={[styles.headerTitleSerif, { color: primaryText }]}>{classData.name}</Text>
+                  <Text style={[styles.headerSubtitle, { color: secondaryText }]}>
+                    {classData.roomNumber} · Ages {classData.ageRange.min}–{classData.ageRange.max} · {childrenInClass.length} Enrolled
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TouchableOpacity
+                    style={[styles.enrollHeaderBtn, { backgroundColor: activePillBg }]}
+                    onPress={() => setShowEnrollModal(true)}
+                    activeOpacity={0.85}
+                  >
+                    <UserPlus size={13} color={activePillText} strokeWidth={2.5} />
+                    <Text style={[styles.enrollHeaderBtnText, { color: activePillText }]}>Enroll</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={onClose}
+                    style={[styles.closeBtn, { backgroundColor: secondarySurface, borderColor }]}
+                  >
+                    <X size={18} color={secondaryText} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Transfer Sub-Modal / Picker */}
+              {transferringChild ? (
+                <View style={[styles.transferBox, { backgroundColor: secondarySurface, borderColor }]}>
+                  <View style={styles.transferHeader}>
+                    <Text style={[styles.transferTitle, { color: primaryText }]}>
+                      Move {transferringChild.fullName} to:
+                    </Text>
+                    <TouchableOpacity onPress={() => setTransferringChild(null)}>
+                      <X size={16} color={secondaryText} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <ScrollView style={{ maxHeight: 220 }}>
+                    {allClasses
+                      .filter(c => c.id !== classData.id)
+                      .map(target => (
+                        <TouchableOpacity
+                          key={target.id}
+                          style={[styles.targetClassItem, { borderBottomColor: borderColor }]}
+                          onPress={() => handleTransfer(target)}
+                          disabled={processingTransfer}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.targetClassName, { color: primaryText }]}>{target.name}</Text>
+                            <Text style={[styles.targetClassMeta, { color: secondaryText }]}>
+                              {target.tier === 'mixed'
+                                ? 'Mixed Age Group (All Ages)'
+                                : `Ages ${target.ageRange.min}–${target.ageRange.max}`}{' '}
+                              · {target.roomNumber}
+                            </Text>
+                          </View>
+                          <ArrowRight size={16} color={primaryText} />
+                        </TouchableOpacity>
+                      ))}
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              {/* Children List */}
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContainer}>
+                {childrenInClass.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Users size={32} color={secondaryText} />
+                    <Text style={[styles.emptyTitle, { color: primaryText }]}>No Children Enrolled Yet</Text>
+                    <Text style={[styles.emptySub, { color: secondaryText }]}>
+                      {classData.tier === 'mixed'
+                        ? 'Mixed Age Group classroom — children of all age groups are eligible to join or transfer here.'
+                        : `Children matching ages ${classData.ageRange.min}–${classData.ageRange.max} will be auto-assigned here upon registration.`}
+                    </Text>
+                  </View>
+                ) : (
+                  childrenInClass.map(child => (
+                    <View key={child.id} style={[styles.childCard, { backgroundColor: secondarySurface, borderColor }]}>
+                      <View style={styles.childRow}>
+                        <View style={[styles.avatar, { backgroundColor: cardSurface, borderColor, borderWidth: 1, overflow: 'hidden' }]}>
+                          {child.photoUrl ? (
+                            <Image
+                              source={{ uri: child.photoUrl }}
+                              style={{ width: '100%', height: '100%' }}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <Text style={[styles.avatarText, { color: primaryText }]}>{child.firstName.charAt(0)}</Text>
+                          )}
+                        </View>
+
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.nameRow}>
+                            <Text style={[styles.childName, { color: primaryText }]}>{child.fullName}</Text>
+                            <View style={[styles.agePill, { backgroundColor: cardSurface, borderColor }]}>
+                              <Text style={[styles.agePillText, { color: secondaryText }]}>Age {child.age}</Text>
+                            </View>
+                          </View>
+
+                          <Text style={[styles.parentText, { color: secondaryText }]}>
+                            Parent: {child.parentName}
+                          </Text>
+
+                          {/* Medical Alert */}
+                          {child.medical?.hasAllergies && (
+                            <View style={styles.allergyBadge}>
+                              <AlertTriangle size={10} color="#EF4444" />
+                              <Text style={styles.allergyText}>
+                                {child.medical.allergiesList.join(', ')}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        {/* Actions */}
+                        <View style={styles.actionsCol}>
+                          {child.parentPhone ? (
+                            <TouchableOpacity
+                              style={[styles.actionIconBtn, { backgroundColor: cardSurface, borderColor }]}
+                              onPress={() => handleCallParent(child.parentPhone, child.parentName)}
+                            >
+                              <Phone size={14} color="#10B981" />
+                            </TouchableOpacity>
+                          ) : null}
+
+                          <TouchableOpacity
+                            style={[styles.moveBtn, { backgroundColor: cardSurface, borderColor, borderWidth: 1 }]}
+                            onPress={() => setTransferringChild(child)}
+                          >
+                            <Text style={[styles.moveBtnText, { color: primaryText }]}>Move</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+
+              {/* Footer Close */}
+              <View style={styles.footerWrap}>
+                <TouchableOpacity
+                  style={[styles.closeFooterBtn, { backgroundColor: activePillBg }]}
+                  onPress={onClose}
+                  activeOpacity={0.86}
+                >
+                  <Text style={[styles.closeFooterText, { color: activePillText }]}>Done</Text>
                 </TouchableOpacity>
               </View>
-
-              <ScrollView style={{ maxHeight: 220 }}>
-                {allClasses
-                  .filter(c => c.id !== classData.id)
-                  .map(target => (
-                    <TouchableOpacity
-                      key={target.id}
-                      style={styles.targetClassItem}
-                      onPress={() => handleTransfer(target)}
-                      disabled={processingTransfer}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.targetClassName}>{target.name}</Text>
-                        <Text style={styles.targetClassMeta}>
-                          {target.tier === 'mixed'
-                            ? 'Mixed Age Group (All Ages)'
-                            : `Ages ${target.ageRange.min}–${target.ageRange.max}`}{' '}
-                          · {target.roomNumber}
-                        </Text>
-                      </View>
-                      <ArrowRight size={16} color="#FBBF24" />
-                    </TouchableOpacity>
-                  ))}
-              </ScrollView>
-            </View>
-          ) : null}
-
-          {/* Children List */}
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContainer}>
-            {childrenInClass.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Users size={32} color="#52525B" />
-                <Text style={styles.emptyTitle}>No Children Enrolled Yet</Text>
-                <Text style={styles.emptySub}>
-                  {classData.tier === 'mixed'
-                    ? 'Mixed Age Group classroom — children of all age groups are eligible to join or transfer here.'
-                    : `Children matching ages ${classData.ageRange.min}–${classData.ageRange.max} will be auto-assigned here upon registration.`}
-                </Text>
-              </View>
-            ) : (
-              childrenInClass.map(child => (
-                <View key={child.id} style={styles.childCard}>
-                  <View style={styles.childRow}>
-                    <View style={[styles.avatar, { overflow: 'hidden' }]}>
-                      {child.photoUrl ? (
-                        <Image
-                          source={{ uri: child.photoUrl }}
-                          style={{ width: '100%', height: '100%' }}
-                          resizeMode="cover"
-                        />
-                      ) : (
-                        <Text style={styles.avatarText}>{child.firstName.charAt(0)}</Text>
-                      )}
-                    </View>
-
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.nameRow}>
-                        <Text style={styles.childName}>{child.fullName}</Text>
-                        <View style={styles.agePill}>
-                          <Text style={styles.agePillText}>Age {child.age}</Text>
-                        </View>
-                      </View>
-
-                      <Text style={styles.parentText}>
-                        Parent: {child.parentName}
-                      </Text>
-
-                      {/* Medical Alert */}
-                      {child.medical?.hasAllergies && (
-                        <View style={styles.allergyBadge}>
-                          <AlertTriangle size={10} color="#F87171" />
-                          <Text style={styles.allergyText}>
-                            {child.medical.allergiesList.join(', ')}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-
-                    {/* Actions */}
-                    <View style={styles.actionsCol}>
-                      {child.parentPhone ? (
-                        <TouchableOpacity
-                          style={styles.actionIconBtn}
-                          onPress={() => handleCallParent(child.parentPhone, child.parentName)}
-                        >
-                          <Phone size={14} color="#34D399" />
-                        </TouchableOpacity>
-                      ) : null}
-
-                      <TouchableOpacity
-                        style={styles.moveBtn}
-                        onPress={() => setTransferringChild(child)}
-                      >
-                        <Text style={styles.moveBtnText}>Move</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </View>
-              ))
-            )}
-          </ScrollView>
-
-          {/* Footer Close */}
-          <TouchableOpacity style={styles.closeFooterBtn} onPress={onClose}>
-            <Text style={styles.closeFooterText}>Done</Text>
-          </TouchableOpacity>
+            </SafeAreaView>
         </View>
-      </View>
+      </SafeAreaProvider>
 
       {showEnrollModal && (
         <TeacherEnrollChildModal
@@ -261,17 +313,31 @@ export default function ClassRosterModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
+    backgroundColor: 'transparent',
     justifyContent: 'flex-end',
   },
+  dismissBackdrop: {
+    flex: 1,
+  },
   modalCard: {
-    backgroundColor: '#18181B',
+    width: '100%',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 20,
-    borderTopWidth: 1,
-    borderColor: '#27272A',
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    borderTopWidth: 1.2,
+    borderLeftWidth: 1.2,
+    borderRightWidth: 1.2,
     maxHeight: '85%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 18,
+  },
+  footerWrap: {
+    paddingTop: 8,
+    paddingBottom: Platform.OS === 'android' ? 16 : 10,
   },
   header: {
     flexDirection: 'row',
@@ -282,26 +348,23 @@ const styles = StyleSheet.create({
   headerTag: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#FBBF24',
-    letterSpacing: 1.5,
+    letterSpacing: 1.4,
   },
   headerTitleSerif: {
     fontSize: 18,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     fontWeight: '800',
-    color: '#FFFFFF',
+    letterSpacing: -0.3,
     marginTop: 2,
   },
   headerSubtitle: {
-    fontSize: 11,
-    color: '#9CA3AF',
+    fontSize: 12,
     marginTop: 2,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#27272A',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -309,10 +372,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
   enrollHeaderBtnText: {
     color: '#000000',

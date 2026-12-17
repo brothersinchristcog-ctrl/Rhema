@@ -30,6 +30,10 @@ import {
   Calendar,
   X,
   Minimize2,
+  Maximize2,
+  Play,
+  Pause,
+  RotateCw,
   Share2,
   BookOpen,
   ChevronRight,
@@ -73,6 +77,14 @@ const formatFileSize = (bytes?: number | null): string => {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const formatVideoTime = (ms?: number | null): string => {
+  if (!ms || ms <= 0) return '0:00';
+  const totalSec = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 };
 
 export default function TestimonyDetailScreen({ route, navigation }: any) {
@@ -135,6 +147,16 @@ export default function TestimonyDetailScreen({ route, navigation }: any) {
     Boolean(initialTestimony?.videoStoragePath && !preloadedVideoUrl && !TestimonyService.getCachedSignedMediaUrl(initialTestimony.videoStoragePath))
   );
   const [videoError, setVideoError] = useState<string | null>(null);
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [positionMs, setPositionMs] = useState<number>(0);
+  const [durationMs, setDurationMs] = useState<number>(initialTestimony?.videoDurationMs || 0);
+  const [controlsVisible, setControlsVisible] = useState<boolean>(false);
+  const [seekFeedback, setSeekFeedback] = useState<{ side: 'left' | 'right'; seconds: number } | null>(null);
+  const [progressBarWidth, setProgressBarWidth] = useState<number>(0);
+  const lastTapRef = useRef<{ time: number; side: 'left' | 'right' | 'center' }>({ time: 0, side: 'center' });
+  const singleTapTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideControlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seekFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFocused = useIsFocused();
   const hasVideo = Boolean(testimony?.videoStoragePath);
   const {
@@ -174,6 +196,110 @@ export default function TestimonyDetailScreen({ route, navigation }: any) {
       videoRef.current.pauseAsync().catch(() => {});
     }
   }, [isFocused]);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimeoutRef.current) clearTimeout(singleTapTimeoutRef.current);
+      if (hideControlsTimeoutRef.current) clearTimeout(hideControlsTimeoutRef.current);
+      if (seekFeedbackTimeoutRef.current) clearTimeout(seekFeedbackTimeoutRef.current);
+    };
+  }, []);
+
+  const scheduleHideControls = () => {
+    if (hideControlsTimeoutRef.current) clearTimeout(hideControlsTimeoutRef.current);
+    hideControlsTimeoutRef.current = setTimeout(() => {
+      setControlsVisible(false);
+    }, 3000);
+  };
+
+  const handleTogglePlayPause = async () => {
+    if (!videoRef.current) return;
+    try {
+      const status = await videoRef.current.getStatusAsync();
+      if (!status.isLoaded) return;
+      if (status.isPlaying) {
+        await videoRef.current.pauseAsync();
+        setIsPlaying(false);
+        setControlsVisible(true);
+        if (hideControlsTimeoutRef.current) clearTimeout(hideControlsTimeoutRef.current);
+      } else {
+        if (status.durationMillis && status.positionMillis >= status.durationMillis - 200) {
+          await videoRef.current.setPositionAsync(0);
+        }
+        await videoRef.current.playAsync();
+        setIsPlaying(true);
+        scheduleHideControls();
+      }
+    } catch {}
+  };
+
+  const handleSeekByDelta = async (deltaMs: number, side: 'left' | 'right') => {
+    if (!videoRef.current) return;
+    try {
+      const status = await videoRef.current.getStatusAsync();
+      const cur = status.isLoaded ? status.positionMillis || 0 : positionMs;
+      const dur = status.isLoaded && status.durationMillis ? status.durationMillis : durationMs;
+      const target = Math.max(0, dur > 0 ? Math.min(dur, cur + deltaMs) : cur + deltaMs);
+      await videoRef.current.setPositionAsync(target);
+      setPositionMs(target);
+    } catch {}
+
+    setSeekFeedback((prev) =>
+      prev && prev.side === side
+        ? { side, seconds: prev.seconds + 5 }
+        : { side, seconds: 5 }
+    );
+    if (seekFeedbackTimeoutRef.current) clearTimeout(seekFeedbackTimeoutRef.current);
+    seekFeedbackTimeoutRef.current = setTimeout(() => {
+      setSeekFeedback(null);
+    }, 650);
+  };
+
+  const handleVideoSurfacePress = (e: any) => {
+    const tapX = e?.nativeEvent?.locationX ?? windowWidth / 2;
+    const now = Date.now();
+    const side: 'left' | 'right' | 'center' =
+      tapX < windowWidth * 0.42 ? 'left' : tapX > windowWidth * 0.58 ? 'right' : 'center';
+
+    if (
+      side !== 'center' &&
+      lastTapRef.current.side === side &&
+      now - lastTapRef.current.time < 300
+    ) {
+      if (singleTapTimeoutRef.current) {
+        clearTimeout(singleTapTimeoutRef.current);
+        singleTapTimeoutRef.current = null;
+      }
+      lastTapRef.current = { time: now, side };
+      handleSeekByDelta(side === 'right' ? 5000 : -5000, side);
+      return;
+    }
+
+    lastTapRef.current = { time: now, side };
+    if (singleTapTimeoutRef.current) clearTimeout(singleTapTimeoutRef.current);
+    singleTapTimeoutRef.current = setTimeout(() => {
+      setControlsVisible((prev) => {
+        const next = !prev;
+        if (next && isPlaying) {
+          scheduleHideControls();
+        } else if (hideControlsTimeoutRef.current) {
+          clearTimeout(hideControlsTimeoutRef.current);
+        }
+        return next;
+      });
+    }, 240);
+  };
+
+  const handleProgressBarPress = async (e: any) => {
+    if (!videoRef.current || durationMs <= 0 || progressBarWidth <= 0) return;
+    const tapX = Math.max(0, Math.min(progressBarWidth, e?.nativeEvent?.locationX ?? 0));
+    const targetMs = Math.round((tapX / progressBarWidth) * durationMs);
+    try {
+      await videoRef.current.setPositionAsync(targetMs);
+      setPositionMs(targetMs);
+      if (isPlaying) scheduleHideControls();
+    } catch {}
+  };
 
   useEffect(() => {
     if (!testimonyId) {
@@ -310,6 +436,15 @@ export default function TestimonyDetailScreen({ route, navigation }: any) {
         setVideoError('Playback error occurred while streaming this video.');
       }
       return;
+    }
+    setIsPlaying(status.isPlaying);
+    setPositionMs(status.positionMillis || 0);
+    if (status.durationMillis && status.durationMillis > 0) {
+      setDurationMs(status.durationMillis);
+    }
+    if (status.didJustFinish) {
+      setIsPlaying(false);
+      setControlsVisible(true);
     }
   };
 
@@ -570,19 +705,113 @@ export default function TestimonyDetailScreen({ route, navigation }: any) {
                 </TouchableOpacity>
               </View>
             ) : videoUrl ? (
-              <Video
-                ref={videoRef}
-                source={{ uri: videoUrl }}
-                style={styles.videoPlayer}
-                useNativeControls
-                resizeMode={ResizeMode.CONTAIN}
-                shouldPlay={true}
-                onFullscreenUpdate={handleNativeFullscreenUpdate}
-                onPlaybackStatusUpdate={handlePlaybackStatusUpdate}
-                onError={() =>
-                  setVideoError('Unable to play this video format on your device. Please tap Retry.')
-                }
-              />
+              <>
+                <Video
+                  ref={videoRef}
+                  source={{ uri: videoUrl }}
+                  style={styles.videoPlayer}
+                  useNativeControls={false}
+                  resizeMode={ResizeMode.CONTAIN}
+                  shouldPlay={true}
+                  progressUpdateIntervalMillis={250}
+                  onFullscreenUpdate={handleNativeFullscreenUpdate}
+                  onPlaybackStatusUpdate={handlePlaybackStatusUpdate}
+                  onError={() =>
+                    setVideoError('Unable to play this video format on your device. Please tap Retry.')
+                  }
+                />
+
+                {/* Touch Layer: Single tap toggles controls; Double-tap left (-5s) / right (+5s) */}
+                <Pressable
+                  style={StyleSheet.absoluteFill}
+                  onPress={handleVideoSurfacePress}
+                />
+
+                {/* YouTube-Style Double-Tap Seek Feedback Indicator */}
+                {seekFeedback ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.ytSeekBadge,
+                      seekFeedback.side === 'left'
+                        ? styles.ytSeekBadgeLeft
+                        : styles.ytSeekBadgeRight,
+                    ]}
+                  >
+                    {seekFeedback.side === 'left' ? (
+                      <RotateCcw size={20} color="#FFFFFF" strokeWidth={2.4} />
+                    ) : (
+                      <RotateCw size={20} color="#FFFFFF" strokeWidth={2.4} />
+                    )}
+                    <Text style={styles.ytSeekBadgeTxt}>
+                      {seekFeedback.side === 'left'
+                        ? `-${seekFeedback.seconds}s`
+                        : `+${seekFeedback.seconds}s`}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {/* Clean YouTube-Style Controls Overlay (Only Play/Pause in center — no Prev/Next) */}
+                {(controlsVisible || !isPlaying) ? (
+                  <View pointerEvents="box-none" style={styles.ytControlsOverlay}>
+                    <TouchableOpacity
+                      style={styles.ytCenterPlayBtn}
+                      onPress={handleTogglePlayPause}
+                      activeOpacity={0.82}
+                      hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+                    >
+                      {isPlaying ? (
+                        <Pause size={28} color="#FFFFFF" fill="#FFFFFF" />
+                      ) : (
+                        <Play size={28} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 3 }} />
+                      )}
+                    </TouchableOpacity>
+
+                    {/* Bottom Time + Seek Bar + Fullscreen */}
+                    <LinearGradient
+                      colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)']}
+                      style={styles.ytBottomControlsBar}
+                    >
+                      <View style={styles.ytBottomMetaRow}>
+                        <Text style={styles.ytTimeLabel}>
+                          {formatVideoTime(positionMs)} / {formatVideoTime(durationMs)}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={toggleVideoOrientation}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                          activeOpacity={0.8}
+                        >
+                          {isLandscapeTheater ? (
+                            <Minimize2 size={18} color="#FFFFFF" />
+                          ) : (
+                            <Maximize2 size={18} color="#FFFFFF" />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+
+                      <Pressable
+                        style={styles.ytProgressHitArea}
+                        onLayout={(e) => setProgressBarWidth(e.nativeEvent.layout.width)}
+                        onPress={handleProgressBarPress}
+                      >
+                        <View style={styles.ytProgressTrack}>
+                          <View
+                            style={[
+                              styles.ytProgressFill,
+                              {
+                                width:
+                                  durationMs > 0
+                                    ? `${Math.min(100, Math.max(0, (positionMs / durationMs) * 100))}%`
+                                    : '0%',
+                              },
+                            ]}
+                          />
+                        </View>
+                      </Pressable>
+                    </LinearGradient>
+                  </View>
+                ) : null}
+              </>
             ) : null}
 
             {isLandscapeTheater ? (
@@ -1300,6 +1529,82 @@ const styles = StyleSheet.create({
   videoPlayer: {
     width: '100%',
     height: '100%',
+  },
+  ytControlsOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ytCenterPlayBtn: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'rgba(0, 0, 0, 0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ytSeekBadge: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -36,
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  ytSeekBadgeLeft: {
+    left: 28,
+  },
+  ytSeekBadgeRight: {
+    right: 28,
+  },
+  ytSeekBadgeTxt: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  ytBottomControlsBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 14,
+    paddingTop: 18,
+    paddingBottom: 10,
+  },
+  ytBottomMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  ytTimeLabel: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  ytProgressHitArea: {
+    width: '100%',
+    paddingVertical: 6,
+    justifyContent: 'center',
+  },
+  ytProgressTrack: {
+    width: '100%',
+    height: 3.5,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.32)',
+    overflow: 'hidden',
+  },
+  ytProgressFill: {
+    height: '100%',
+    backgroundColor: '#EF4444',
+    borderRadius: 2,
   },
   videoStateOverlay: {
     padding: 20,

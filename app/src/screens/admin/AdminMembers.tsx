@@ -107,8 +107,10 @@ export default function AdminMembers() {
     [activeChurch?.id, churchId]
   );
   const initialCachedMembers = useMemo(
-    () => getInstantMemory<any[]>(membersCacheKey),
-    [membersCacheKey]
+    () =>
+      getInstantMemory<any[]>(membersCacheKey) ||
+      FirestoreService.getCachedMembersSync(activeChurch?.id || churchId || undefined),
+    [membersCacheKey, activeChurch?.id, churchId]
   );
   const [members, setMembers] = useState<any[]>(() => initialCachedMembers || []);
   const [loading, setLoading] = useState(!initialCachedMembers);
@@ -182,14 +184,27 @@ export default function AdminMembers() {
   const mountedRef = useRef(true);
 
   const fetchMembers = async (isRefresh = false) => {
-    const mem = getInstantMemory<any[]>(membersCacheKey);
+    const targetChurch = activeChurch?.id || churchId || undefined;
+    const mem = getInstantMemory<any[]>(membersCacheKey) || FirestoreService.getCachedMembersSync(targetChurch);
+    let hasPaintedLocal = false;
     if (isRefresh) {
       setRefreshing(true);
-    } else if (mem) {
+    } else if (mem && mem.length > 0) {
       setMembers(mem);
       setLoading(false);
+      hasPaintedLocal = true;
     } else if (members.length === 0) {
       setLoading(true);
+      // Fast local Firestore SQLite cache lookup (~10ms) before network finishes
+      FirestoreService.getAllMembersLocalCache()
+        .then(localList => {
+          if (mountedRef.current && !hasPaintedLocal && localList.length > 0) {
+            hasPaintedLocal = true;
+            setMembers(localList);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
     }
     setError(null);
     try {
@@ -198,11 +213,12 @@ export default function AdminMembers() {
         () => FirestoreService.getAllMembers(isRefresh),
         (data) => {
           if (!mountedRef.current) return;
+          hasPaintedLocal = true;
           setMembers(data);
           setLoading(false);
           setRefreshing(false);
         },
-        { ttlMs: 10 * 60 * 1000, freshSkipMs: 0, force: isRefresh }
+        { ttlMs: 10 * 60 * 1000, freshSkipMs: 2 * 60 * 1000, force: isRefresh }
       );
     } catch (err: any) {
       console.error('Error fetching members:', err);
@@ -867,9 +883,9 @@ May God bless you abundantly! ❤️`;
 
   if (loading && members.length === 0) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1a2d5a" />
-        <Text style={{ marginTop: 10, color: '#1a2d5a', fontWeight: '600' }}>Loading members...</Text>
+      <View style={[styles.loadingContainer, { backgroundColor: screenBg }]}>
+        <ActivityIndicator size="large" color={isDark ? '#FFFFFF' : '#0F172A'} />
+        <Text style={[styles.loadingText, { color: secondaryText }]}>Loading directory...</Text>
       </View>
     );
   }
@@ -947,24 +963,13 @@ May God bless you abundantly! ❤️`;
             <View style={{ minWidth: 40, alignItems: 'center', justifyContent: 'center' }}>
               <TouchableOpacity 
                 onPress={() => setIsEditingMember(prev => !prev)} 
-                style={[
-                  styles.circularBackBtn,
-                  isEditingMember ? {
-                    backgroundColor: isDark ? '#2563EB' : '#1A2D5A',
-                    borderColor: isDark ? '#3B82F6' : '#1A2D5A',
-                    borderWidth: 1.5,
-                  } : {
-                    backgroundColor: isDark ? '#000000' : '#FFFFFF',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#E2E8F0',
-                    borderWidth: 1.5,
-                  }
-                ]}
+                style={styles.circularBackBtn}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 activeOpacity={0.7}
               >
                 <Edit2 
-                  size={18} 
-                  color={isEditingMember ? '#FFFFFF' : (isDark ? '#FFFFFF' : '#0F172A')} 
+                  size={20} 
+                  color={isEditingMember ? (isDark ? '#60A5FA' : '#2563EB') : (isDark ? '#FFFFFF' : '#0F172A')} 
                   strokeWidth={2.2} 
                 />
               </TouchableOpacity>
@@ -1626,14 +1631,7 @@ May God bless you abundantly! ❤️`;
           <View style={{ minWidth: 40, alignItems: 'center', justifyContent: 'center' }}>
             <TouchableOpacity 
               onPress={() => setHeaderMenuVisible(true)} 
-              style={[
-                styles.circularBackBtn,
-                {
-                  backgroundColor: isDark ? '#000000' : '#FFFFFF',
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#E2E8F0',
-                  borderWidth: 1.5,
-                }
-              ]}
+              style={styles.circularBackBtn}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               activeOpacity={0.7}
             >
@@ -2226,7 +2224,8 @@ May God bless you abundantly! ❤️`;
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={() => fetchMembers(true)}
-                colors={['#1a2d5a']}
+                colors={[isDark ? '#FFFFFF' : '#0F172A']}
+                tintColor={isDark ? '#FFFFFF' : '#0F172A'}
               />
             }
           />
@@ -2840,7 +2839,13 @@ const styles = createAdminThemedStyles(StyleSheet.create({
     alignItems: 'center',
   },
   container: { flex: 1, backgroundColor: '#EDE8DC' },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#EDE8DC', padding: 20 },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  loadingText: {
+    marginTop: 12,
+    fontSize: 13.5,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
   errorContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#EDE8DC', padding: 20 },
   errorTxt: { fontSize: 14, color: '#c0392b', textAlign: 'center', marginBottom: 15, fontWeight: '600' },
   retryBtn: { backgroundColor: '#1a2d5a', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
