@@ -103,7 +103,7 @@ const SECTIONS: SectionConfig[] = [
   {
     id: 'system',
     title: 'Church\nManagement',
-    tabNames: ['Church Branches', 'Church Settings', 'Support Team', 'App Admin'],
+    tabNames: ['Church Branches', 'Church Settings', 'App Admin'],
     ...UNIFIED_SECTION_STYLE,
   },
 ];

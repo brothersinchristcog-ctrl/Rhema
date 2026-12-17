@@ -77,9 +77,9 @@ export declare const monitorMeetingLive: import("firebase-functions/v2/scheduler
  * Shared YouTube Live FCM dispatcher:
  * Sends BOTH direct token multicast (to every active member device registered in Firestore)
  * and topic broadcast (`church_{churchId}`).
- * Uses high-priority data payload on Android (so `app/index.js` renders via `expo-notifications`
- * with the "📺 Join Live" action button and dedupe identifier even when killed/backgrounded)
- * and full APNs alert + `youtube_live` category on iOS.
+ * Includes OS-level `notification` + `android.notification` (channelId `church_alerts`, tag `collapseTag`)
+ * so Android displays notifications reliably even when killed/Doze/backgrounded, plus full APNs alert
+ * (`apns-push-type: alert`, `youtube_live` category) for iOS, with collapse/tag OS deduplication.
  */
 export declare function dispatchYouTubeLivePush(db: any, params: {
     churchId: string;

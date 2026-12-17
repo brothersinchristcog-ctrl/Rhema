@@ -26,7 +26,6 @@ export const DELEGABLE_MODULE_KEYS = [
     'bible_quiz',
     'baptism',
     'matrimony',
-    'support_team',
     'church_settings',
 ];
 export const PROTECTED_SUPER_ADMIN_MODULE_KEYS = new Set([
