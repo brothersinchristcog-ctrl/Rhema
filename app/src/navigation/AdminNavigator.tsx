@@ -44,8 +44,7 @@ import {
   Award,
   UserCheck,
   Shield,
-  Video as VideoIcon,
-  Headset
+  Video as VideoIcon
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { useChurch } from '../context/ChurchContext';
@@ -256,7 +255,6 @@ export default function AdminNavigator({ navigation, route }: any) {
       ...(hasWhatsAppTabRole
         ? [{ name: 'WhatsApp', icon: MessageCircle, getComponent: () => require('../screens/admin/AdminWhatsAppInbox').default }]
         : []),
-      { name: 'Support Team', icon: Headset, getComponent: () => require('../screens/admin/AdminSupportTeam').default },
       { name: 'Church Settings', icon: Sliders, getComponent: () => require('../screens/admin/AdminChurchSettings').default },
       ...(isSuperAdminUser
         ? [
@@ -307,10 +305,42 @@ export default function AdminNavigator({ navigation, route }: any) {
     activeTabNameRef.current = tabs[activeTab]?.name || 'Dashboard';
   }, [activeTab, tabs]);
 
+  const lastHandledTargetTabKeyRef = useRef<string | null>(null);
+  const clearDeepLinkParams = useCallback((clearEntityParams = false) => {
+    if (!navigation?.setParams) return;
+    if (clearEntityParams) {
+      navigation.setParams({
+        targetTab: undefined,
+        prayerId: undefined,
+        requestId: undefined,
+        testimonyId: undefined,
+        serviceId: undefined,
+        applicationId: undefined,
+        timestamp: undefined,
+      });
+    } else {
+      navigation.setParams({ targetTab: undefined });
+    }
+  }, [navigation]);
+
   useEffect(() => {
     if (route?.params?.targetTab) {
       const target = String(route.params.targetTab).trim();
       const lower = target.toLowerCase();
+      const deepLinkKey = [
+        lower,
+        route?.params?.timestamp ?? '',
+        route?.params?.requestId ?? '',
+        route?.params?.prayerId ?? '',
+        route?.params?.testimonyId ?? '',
+        route?.params?.serviceId ?? '',
+        route?.params?.applicationId ?? '',
+      ].join('|');
+
+      if (lastHandledTargetTabKeyRef.current === deepLinkKey) {
+        return;
+      }
+
       const idx = tabs.findIndex(t => 
         t.name.toLowerCase() === lower ||
         (lower.includes('prayer') && t.name === 'Prayers') ||
@@ -323,23 +353,31 @@ export default function AdminNavigator({ navigation, route }: any) {
         ((lower.includes('approv') || lower.includes('registrat')) && t.name === 'Approvals') ||
         ((lower.includes('roster') || lower.includes('service')) && t.name === 'Service Roster')
       );
-      if (idx !== -1 && idx !== activeTabRef.current) {
-        setTimeout(() => {
-          const prevTab = activeTabRef.current;
-          setTabHistory(prev => [...prev, prevTab]);
-          setActiveTab(idx);
-        }, 0);
-      } else if (idx === -1 && lower !== 'dashboard') {
+      if (idx !== -1) {
+        lastHandledTargetTabKeyRef.current = deepLinkKey;
+        if (idx !== activeTabRef.current) {
+          setTimeout(() => {
+            const prevTab = activeTabRef.current;
+            setTabHistory(prev => [...prev, prevTab]);
+            setActiveTab(idx);
+          }, 0);
+        }
+        clearDeepLinkParams(false);
+      } else if (lower !== 'dashboard') {
+        lastHandledTargetTabKeyRef.current = deepLinkKey;
         setAlertConfig({
           visible: true,
           title: 'Access Restricted',
           message: `You do not have permission to open "${target}". Contact your Super Admin for access.`,
           type: 'warning',
         });
-        navigation?.setParams?.({ targetTab: undefined });
+        clearDeepLinkParams(true);
+      } else {
+        lastHandledTargetTabKeyRef.current = deepLinkKey;
+        clearDeepLinkParams(true);
       }
     }
-  }, [route?.params?.targetTab, route?.params?.timestamp, route?.params?.requestId, route?.params?.prayerId, route?.params?.testimonyId, route?.params?.serviceId, route?.params?.applicationId, tabs, navigation]);
+  }, [route?.params?.targetTab, route?.params?.timestamp, route?.params?.requestId, route?.params?.prayerId, route?.params?.testimonyId, route?.params?.serviceId, route?.params?.applicationId, tabs, clearDeepLinkParams]);
 
   const handleSetTab = useCallback((index: number) => {
     if (index !== activeTabRef.current) {
@@ -374,6 +412,7 @@ export default function AdminNavigator({ navigation, route }: any) {
 
       // Defer the heavy component unmount/mount to the next tick. 
       // This allows the tap animation to finish instantly, making the UI feel highly responsive.
+      clearDeepLinkParams(true);
       setTimeout(() => {
         const current = activeTabRef.current;
         setTabHistory(prev => [...prev, current]);
@@ -390,7 +429,7 @@ export default function AdminNavigator({ navigation, route }: any) {
         setActiveTab(index);
       }, 0);
     }
-  }, [tabs, activeChurch, navigation]);
+  }, [tabs, activeChurch, navigation, clearDeepLinkParams]);
 
   const setTabByName = useCallback((name: string) => {
     const idx = tabs.findIndex(t => t.name === name);
@@ -398,6 +437,7 @@ export default function AdminNavigator({ navigation, route }: any) {
   }, [tabs, handleSetTab]);
 
   const handleBack = useCallback(() => {
+    clearDeepLinkParams(true);
     if (tabHistoryRef.current.length > 0) {
       const prevTab = tabHistoryRef.current[tabHistoryRef.current.length - 1];
       setTabHistory(prev => prev.slice(0, -1));
@@ -405,7 +445,7 @@ export default function AdminNavigator({ navigation, route }: any) {
     } else if (activeTabRef.current !== 0) {
       setActiveTab(0);
     }
-  }, []);
+  }, [clearDeepLinkParams]);
 
   useEffect(() => {
     const backAction = () => {

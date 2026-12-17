@@ -25,6 +25,23 @@ class NotificationService {
     return messaging();
   }
 
+  private async ensureIOSRemoteRegistration(): Promise<void> {
+    if (Platform.OS !== 'ios') return;
+    try {
+      await messaging().setAutoInitEnabled(true).catch(() => {});
+      if (!messaging().isDeviceRegisteredForRemoteMessages) {
+        await messaging().registerDeviceForRemoteMessages();
+      }
+      // Allow APNs token a brief tick to populate right after initial registration
+      const apnsToken = await messaging().getAPNSToken().catch(() => null);
+      if (!apnsToken) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    } catch (e: any) {
+      console.warn('⚠️ [NotificationService] iOS remote registration notice:', e?.message || e);
+    }
+  }
+
   async requestUserPermission() {
     console.log('🧐 Requesting Notification Permissions...');
     if (Platform.OS === 'android' && Platform.Version >= 33) {
@@ -35,10 +52,18 @@ class NotificationService {
       return granted === PermissionsAndroid.RESULTS.GRANTED;
     }
 
-    const authStatus = await messaging().requestPermission();
+    const authStatus = await messaging().requestPermission({
+      alert: true,
+      badge: true,
+      sound: true,
+    });
     const enabled =
       authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
       authStatus === messaging.AuthorizationStatus.PROVISIONAL;
+
+    if (enabled && Platform.OS === 'ios') {
+      await this.ensureIOSRemoteRegistration();
+    }
 
     console.log('📱 Permission Enabled:', enabled);
     return enabled;
@@ -46,6 +71,10 @@ class NotificationService {
 
   async getFcmToken() {
     try {
+      await messaging().setAutoInitEnabled(true).catch(() => {});
+      if (Platform.OS === 'ios') {
+        await this.ensureIOSRemoteRegistration();
+      }
       const token = await messaging().getToken();
       if (token) {
         console.log('✅ FCM Token Found:', token);
@@ -216,8 +245,9 @@ class NotificationService {
   async displayLiveNotification(data: any, title?: string, body?: string): Promise<boolean> {
     const liveUrl = (data && data.url) || '';
     const videoId = (data && data.videoId) || '';
+    const docId = (data && (data.id || data.docId)) || '';
     const churchId = (data && data.churchId) || 'rhema';
-    const dedupKey = videoId || liveUrl || 'active';
+    const dedupKey = videoId || docId || liveUrl || 'active';
 
     // Guard synchronously before any `await` so concurrent multicast + topic pushes never race
     if (this.pendingLiveDedupKeys.has(dedupKey)) {
@@ -937,6 +967,8 @@ class NotificationService {
             console.log(`⚠️ Cannot subscribe to church_${churchId} yet: Permissions not granted on iOS.`);
             return;
           }
+        } else {
+          await this.ensureIOSRemoteRegistration();
         }
       } else if (Platform.OS === 'android' && Platform.Version >= 33) {
         // On Android 13+, check POST_NOTIFICATIONS and request if needed without blocking topic subscription
@@ -950,6 +982,7 @@ class NotificationService {
       }
 
       const topicName = `church_${churchId}`;
+      await messaging().setAutoInitEnabled(true).catch(() => {});
       // Ensure FCM instance has registered a token before subscribing to topics
       await messaging().getToken().catch(() => null);
       await messaging().subscribeToTopic(topicName);

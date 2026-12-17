@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { InteractionManager } from 'react-native';
+import { InteractionManager, Platform } from 'react-native';
 import auth, { FirebaseAuthTypes } from '@react-native-firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging from '@react-native-firebase/messaging';
@@ -509,10 +509,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setTimeout(async () => {
                 try {
                   const NotificationService = require('../services/NotificationService').default;
-                  const token = await messaging().getToken().catch(() => null);
-                  if (token) {
-                    await NotificationService.saveTokenToFirestore(token);
+                  if (Platform.OS === 'ios') {
+                    const hasPerm = await NotificationService.requestUserPermission();
+                    if (hasPerm) {
+                      await NotificationService.getFcmToken();
+                    }
+                  } else {
+                    const token = await messaging().getToken().catch(() => null);
+                    if (token) {
+                      await NotificationService.saveTokenToFirestore(token);
+                    }
                   }
+                  await NotificationService.subscribeToChurchTopic(targetChurchId);
 
                   messaging().onTokenRefresh(async (newToken) => {
                     await NotificationService.saveTokenToFirestore(newToken);

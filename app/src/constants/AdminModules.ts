@@ -36,7 +36,6 @@ export type DelegableAdminModuleKey =
   | 'bible_quiz'
   | 'baptism'
   | 'matrimony'
-  | 'support_team'
   | 'church_settings';
 
 export type AdminModuleKey =
@@ -276,14 +275,6 @@ export const ADMIN_MODULE_DEFINITIONS: readonly AdminModuleDefinition[] = [
     description: 'Update church profile, branding, branches, About & Contact info',
     category: 'Church Management',
     navigatorTabs: ['Church Settings', 'Church Branches'],
-    stackRoutes: [],
-  },
-  {
-    key: 'support_team',
-    label: 'Support Team',
-    description: 'View and respond to church member support requests',
-    category: 'Church Management',
-    navigatorTabs: ['Support Team'],
     stackRoutes: [],
   },
 

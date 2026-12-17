@@ -407,6 +407,14 @@ export default function SermonVideoScreen({ navigation, route }: any) {
     if (state === 'ended') setPlaying(false);
   }, []);
 
+  const isLandscapeTheater = isLandscape && hasValidVideo;
+
+  useEffect(() => {
+    if (isLandscapeTheater) {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [isLandscapeTheater]);
+
   const handleShare = async () => {
     if (!activeVideo) return;
     try {
@@ -493,14 +501,6 @@ export default function SermonVideoScreen({ navigation, route }: any) {
       return val;
     }
   };
-
-  const isLandscapeTheater = isLandscape && hasValidVideo;
-
-  useEffect(() => {
-    if (isLandscapeTheater) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-    }
-  }, [isLandscapeTheater]);
 
   if (loading && !activeVideo) {
     return (
