@@ -74,6 +74,7 @@ export interface PrayerRequest {
   verseTextTe?: string;
   lastAdminResponse?: string;
   lastAdminName?: string;
+  approvedByName?: string;
   isClosed?: boolean;
   isAnonymous?: boolean;
   testimony?: string;

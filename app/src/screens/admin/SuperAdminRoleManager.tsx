@@ -13,10 +13,8 @@ import {
   Platform,
 } from 'react-native';
 import firestore from '@react-native-firebase/firestore';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   Shield,
-  ShieldCheck,
   UserCheck,
   Users,
   Search,
@@ -24,15 +22,13 @@ import {
   X,
   Crown,
   Phone,
-  ArrowUpRight,
-  UserX,
-  CheckCircle2,
   AlertTriangle,
   Trash2,
   Lock,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useChurch } from '../../context/ChurchContext';
+import { useAdminTheme } from '../../utils/adminThemeHelper';
 import { getInstantMemory, loadWithInstantCache, makeScopedCacheKey, writeInstantCache } from '../../utils/instantCache';
 
 interface SuperAdminItem {
@@ -57,6 +53,10 @@ interface ChurchAdminItem {
 export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' }: { searchQuery?: string }) {
   const { user, member } = useAuth();
   const { activeChurch } = useChurch();
+  const { isDark, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, borderColor } = useAdminTheme();
+  const btnBg = isDark ? '#FFFFFF' : '#000000';
+  const btnText = isDark ? '#000000' : '#FFFFFF';
+  const cardBorder = isDark ? '#27272A' : '#CBD5E1';
   const churchId = activeChurch?.id || 'rhema';
   const superAdminsCacheKey = useMemo(
     () => makeScopedCacheKey('superadmin_platform_admins_v1', churchId, 'admin'),
@@ -337,54 +337,73 @@ export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' 
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#f0b429" />
-        <Text style={styles.loadingTxt}>Loading Super Admins...</Text>
+      <View style={[styles.loadingContainer, { backgroundColor: screenBg }]}>
+        <ActivityIndicator size="large" color={btnBg} />
+        <Text style={[styles.loadingTxt, { color: secondaryText }]}>Loading Super Admins...</Text>
       </View>
     );
   }
 
-  return (
-    <View style={styles.container}>
-      {/* Action Banner */}
-      <View style={styles.bannerCard}>
-        <View style={styles.bannerLeft}>
-          <LinearGradient colors={['#f0b429', '#b8860b']} style={styles.bannerIcon}>
-            <Crown size={20} color="#1a1200" />
-          </LinearGradient>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.bannerTitle}>Super Admin Access</Text>
-            <Text style={styles.bannerSub}>
-              {superAdmins.length} active {superAdmins.length === 1 ? 'Super Admin' : 'Super Admins'} with complete master control
-            </Text>
-          </View>
-        </View>
-
-        <TouchableOpacity
-          style={styles.promoteBtn}
-          onPress={() => {
-            setModalSearch('');
-            loadChurchAdmins();
-            setPromoteModalVisible(true);
-          }}
-          activeOpacity={0.85}
+  const bannerHeaderNode = (
+    <View
+      style={[
+        styles.bannerCard,
+        {
+          backgroundColor: cardSurface,
+          borderColor: cardBorder,
+          shadowColor: isDark ? '#000000' : '#0F172A',
+        },
+      ]}
+    >
+      <View style={styles.bannerTopRow}>
+        <View
+          style={[
+            styles.bannerIcon,
+            {
+              backgroundColor: secondarySurface,
+              borderColor: cardBorder,
+            },
+          ]}
         >
-          <Plus size={16} color="#1a1200" strokeWidth={2.5} style={{ marginRight: 4 }} />
-          <Text style={styles.promoteBtnTxt}>Promote Admin</Text>
-        </TouchableOpacity>
+          <Crown size={20} color={primaryText} strokeWidth={2.1} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.bannerTitle, { color: primaryText }]}>Super Admin Access</Text>
+          <Text style={[styles.bannerSub, { color: secondaryText }]}>
+            {superAdmins.length} active {superAdmins.length === 1 ? 'Super Admin' : 'Super Admins'} with complete master control
+          </Text>
+        </View>
       </View>
 
-      {/* Super Admins List */}
+      <TouchableOpacity
+        style={[styles.promoteBtn, { backgroundColor: btnBg, borderColor: btnBg }]}
+        onPress={() => {
+          setModalSearch('');
+          loadChurchAdmins();
+          setPromoteModalVisible(true);
+        }}
+        activeOpacity={0.85}
+      >
+        <Plus size={16} color={btnText} strokeWidth={2.5} style={{ marginRight: 6 }} />
+        <Text style={[styles.promoteBtnTxt, { color: btnText }]}>Promote Admin</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  return (
+    <View style={[styles.container, { backgroundColor: screenBg }]}>
+      {/* Super Admins List (Header Banner scrolls with cards) */}
       <FlatList
         data={filteredSuperAdmins}
         keyExtractor={(item) => item.id}
+        ListHeaderComponent={bannerHeaderNode}
         contentContainerStyle={{ paddingBottom: 100 }}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Shield size={40} color="#334155" />
-            <Text style={styles.emptyTitle}>No Super Admins Found</Text>
-            <Text style={styles.emptySub}>No super admin matching your search criteria.</Text>
+            <Shield size={40} color={secondaryText} />
+            <Text style={[styles.emptyTitle, { color: primaryText }]}>No Super Admins Found</Text>
+            <Text style={[styles.emptySub, { color: secondaryText }]}>No super admin matching your search criteria.</Text>
           </View>
         }
         renderItem={({ item }) => {
@@ -393,76 +412,134 @@ export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' 
           const canDelete = !isCurrentUser && (isPromotedByMe || !item.grantedBy);
           const isProcessing = processingId === item.id;
 
-          let roleSubtitle = 'Full privileges: Church Settings, App Admin, Care Cells';
-          if (isPromotedByMe) {
-            roleSubtitle = 'Promoted by you • You can delete this Super Admin';
-          } else if (item.grantedByName) {
-            roleSubtitle = `Promoted by ${item.grantedByName}`;
-          }
+          const roleSubtitle = 'Full privileges: Church Settings, App Admin, Care Cells';
+          const promotedByLine = item.grantedByName
+            ? `Promoted by ${item.grantedByName}${isPromotedByMe ? ' (You)' : ''}`
+            : isPromotedByMe
+              ? 'Promoted by you • You can delete this Super Admin'
+              : null;
 
           return (
-            <View style={styles.adminCard}>
+            <View
+              style={[
+                styles.adminCard,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: cardBorder,
+                  shadowColor: isDark ? '#000000' : '#0F172A',
+                },
+              ]}
+            >
               <View style={styles.cardHeader}>
-                <View style={styles.avatarCircle}>
-                  <Crown size={20} color="#f0b429" />
+                <View
+                  style={[
+                    styles.avatarCircle,
+                    {
+                      backgroundColor: secondarySurface,
+                      borderColor: cardBorder,
+                    },
+                  ]}
+                >
+                  <Crown size={20} color={primaryText} strokeWidth={2} />
                 </View>
+
                 <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <Text style={styles.adminName}>{item.name}</Text>
+                  <View style={styles.nameRow}>
+                    <Text style={[styles.adminName, { color: primaryText }]}>
+                      {item.name}
+                    </Text>
                     {isCurrentUser && (
-                      <View style={styles.youBadge}>
-                        <Text style={styles.youBadgeTxt}>YOU</Text>
+                      <View
+                        style={[
+                          styles.youBadge,
+                          {
+                            backgroundColor: btnBg,
+                            borderColor: btnBg,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.youBadgeTxt, { color: btnText }]}>YOU</Text>
                       </View>
                     )}
                   </View>
-                  {item.phone ? (
-                    <View style={styles.phoneRow}>
-                      <Phone size={12} color="#94a3b8" style={{ marginRight: 4 }} />
-                      <Text style={styles.phoneTxt}>{item.phone}</Text>
-                    </View>
-                  ) : null}
-                  {item.grantedByName ? (
-                    <Text style={styles.grantedByTxt}>
-                      Promoted by {item.grantedByName} {isPromotedByMe ? '(You)' : ''}
-                    </Text>
-                  ) : null}
-                </View>
 
-                {/* Role Badge */}
-                <View style={styles.superBadge}>
-                  <ShieldCheck size={13} color="#f0b429" style={{ marginRight: 4 }} />
-                  <Text style={styles.superBadgeTxt}>Super Admin</Text>
+                  <View style={styles.cardMetaRow}>
+                    {item.phone ? (
+                      <>
+                        <View style={styles.phoneRow}>
+                          <Phone size={12} color={secondaryText} style={{ marginRight: 4 }} />
+                          <Text style={[styles.phoneTxt, { color: secondaryText }]} numberOfLines={1}>
+                            {item.phone}
+                          </Text>
+                        </View>
+                        <Text style={[styles.metaDot, { color: secondaryText }]}>•</Text>
+                      </>
+                    ) : null}
+                    <Text style={[styles.superRoleTxt, { color: secondaryText }]} numberOfLines={1}>
+                      Super Admin
+                    </Text>
+                  </View>
                 </View>
               </View>
 
-              {/* Action Buttons Row */}
-              <View style={styles.cardFooter}>
-                <Text style={styles.privilegeTxt}>
+              {/* Footer Details & Actions */}
+              <View
+                style={[
+                  styles.cardFooter,
+                  { borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : borderColor },
+                ]}
+              >
+                {promotedByLine ? (
+                  <Text style={[styles.grantedByTxt, { color: secondaryText }]}>
+                    {promotedByLine}
+                  </Text>
+                ) : null}
+                <Text style={[styles.privilegeTxt, { color: secondaryText }]}>
                   {roleSubtitle}
                 </Text>
-                {canDelete && (
-                  <TouchableOpacity
-                    style={[styles.revokeBtn, isProcessing && { opacity: 0.5 }]}
-                    onPress={() => handleDeleteSuperAdmin(item)}
-                    disabled={isProcessing}
-                    activeOpacity={0.8}
-                  >
-                    {isProcessing ? (
-                      <ActivityIndicator size="small" color="#ef4444" />
-                    ) : (
-                      <>
-                        <Trash2 size={13} color="#ef4444" style={{ marginRight: 4 }} />
-                        <Text style={styles.revokeBtnTxt}>Delete Super Admin</Text>
-                      </>
+
+                {(canDelete || (!canDelete && !isCurrentUser && item.grantedByName)) && (
+                  <View style={styles.cardActionRow}>
+                    {canDelete && (
+                      <TouchableOpacity
+                        style={[
+                          styles.revokeBtn,
+                          {
+                            backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                            borderColor: isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA',
+                          },
+                          isProcessing && { opacity: 0.5 },
+                        ]}
+                        onPress={() => handleDeleteSuperAdmin(item)}
+                        disabled={isProcessing}
+                        activeOpacity={0.8}
+                      >
+                        {isProcessing ? (
+                          <ActivityIndicator size="small" color={isDark ? '#F87171' : '#DC2626'} />
+                        ) : (
+                          <>
+                            <Trash2 size={13} color={isDark ? '#F87171' : '#DC2626'} style={{ marginRight: 5 }} />
+                            <Text style={[styles.revokeBtnTxt, { color: isDark ? '#F87171' : '#DC2626' }]}>Delete Super Admin</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
                     )}
-                  </TouchableOpacity>
-                )}
-                {!canDelete && !isCurrentUser && item.grantedByName && (
-                  <View style={styles.lockedBadge}>
-                    <Lock size={11} color="#64748b" style={{ marginRight: 4 }} />
-                    <Text style={styles.lockedBadgeTxt}>
-                      Only {item.grantedByName} can delete
-                    </Text>
+                    {!canDelete && !isCurrentUser && item.grantedByName && (
+                      <View
+                        style={[
+                          styles.lockedBadge,
+                          {
+                            backgroundColor: secondarySurface,
+                            borderColor: cardBorder,
+                          },
+                        ]}
+                      >
+                        <Lock size={11} color={secondaryText} style={{ marginRight: 5 }} />
+                        <Text style={[styles.lockedBadgeTxt, { color: secondaryText }]}>
+                          Only {item.grantedByName} can delete
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 )}
               </View>
@@ -479,39 +556,64 @@ export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' 
         onRequestClose={() => setPromoteModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: cardSurface,
+                borderColor: cardBorder,
+              },
+            ]}
+          >
             {/* Modal Header */}
             <View style={styles.modalHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <LinearGradient colors={['#f0b429', '#b8860b']} style={styles.modalHeaderIcon}>
-                  <Crown size={18} color="#1a1200" />
-                </LinearGradient>
-                <View>
-                  <Text style={styles.modalTitle}>Promote to Super Admin</Text>
-                  <Text style={styles.modalSub}>Select an existing Church Admin to promote</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <View
+                  style={[
+                    styles.modalHeaderIcon,
+                    {
+                      backgroundColor: secondarySurface,
+                      borderColor: cardBorder,
+                      borderWidth: 1,
+                    },
+                  ]}
+                >
+                  <Crown size={18} color={primaryText} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.modalTitle, { color: primaryText }]}>Promote to Super Admin</Text>
+                  <Text style={[styles.modalSub, { color: secondaryText }]}>Select an existing Church Admin to promote</Text>
                 </View>
               </View>
               <TouchableOpacity
                 onPress={() => setPromoteModalVisible(false)}
-                style={styles.modalCloseBtn}
+                style={[styles.modalCloseBtn, { backgroundColor: secondarySurface }]}
               >
-                <X size={18} color="#94a3b8" />
+                <X size={18} color={primaryText} />
               </TouchableOpacity>
             </View>
 
             {/* Modal Search */}
-            <View style={styles.modalSearchBar}>
-              <Search size={16} color="#64748b" />
+            <View
+              style={[
+                styles.modalSearchBar,
+                {
+                  backgroundColor: secondarySurface,
+                  borderColor: cardBorder,
+                },
+              ]}
+            >
+              <Search size={16} color={secondaryText} />
               <TextInput
-                style={styles.modalSearchInput}
+                style={[styles.modalSearchInput, { color: primaryText }]}
                 placeholder="Search admin name or phone..."
-                placeholderTextColor="#64748b"
+                placeholderTextColor={secondaryText}
                 value={modalSearch}
                 onChangeText={setModalSearch}
               />
               {modalSearch.length > 0 && (
                 <TouchableOpacity onPress={() => setModalSearch('')}>
-                  <X size={14} color="#64748b" />
+                  <X size={14} color={secondaryText} />
                 </TouchableOpacity>
               )}
             </View>
@@ -520,9 +622,9 @@ export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' 
             <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={false}>
               {filteredEligibleAdmins.length === 0 ? (
                 <View style={styles.modalEmptyBox}>
-                  <Users size={36} color="#334155" />
-                  <Text style={styles.modalEmptyTitle}>No Admins Available</Text>
-                  <Text style={styles.modalEmptySub}>
+                  <Users size={36} color={secondaryText} />
+                  <Text style={[styles.modalEmptyTitle, { color: primaryText }]}>No Admins Available</Text>
+                  <Text style={[styles.modalEmptySub, { color: secondaryText }]}>
                     {churchAdmins.length === 0
                       ? 'No other church administrators found in the members directory.'
                       : 'All existing church administrators are already Super Admins.'}
@@ -532,34 +634,61 @@ export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' 
                 filteredEligibleAdmins.map((admin) => {
                   const isProcessing = processingId === admin.id;
                   return (
-                    <View key={admin.id} style={styles.eligibleRow}>
-                      <View style={styles.adminAvatarSmall}>
-                        <UserCheck size={18} color="#38bdf8" />
+                    <View
+                      key={admin.id}
+                      style={[
+                        styles.eligibleRow,
+                        {
+                          backgroundColor: secondarySurface,
+                          borderColor: cardBorder,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.adminAvatarSmall,
+                          {
+                            backgroundColor: cardSurface,
+                            borderColor: cardBorder,
+                            borderWidth: 1,
+                          },
+                        ]}
+                      >
+                        <UserCheck size={18} color={primaryText} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.eligibleName}>{admin.name}</Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <View style={styles.currentAdminBadge}>
-                            <Text style={styles.currentAdminBadgeTxt}>{admin.userType}</Text>
+                        <Text style={[styles.eligibleName, { color: primaryText }]}>{admin.name}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
+                          <View
+                            style={[
+                              styles.currentAdminBadge,
+                              {
+                                backgroundColor: cardSurface,
+                                borderColor: cardBorder,
+                                borderWidth: 1,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.currentAdminBadgeTxt, { color: primaryText }]}>{admin.userType}</Text>
                           </View>
                           {admin.phone ? (
-                            <Text style={styles.eligiblePhone}>{admin.phone}</Text>
+                            <Text style={[styles.eligiblePhone, { color: secondaryText }]}>{admin.phone}</Text>
                           ) : null}
                         </View>
                       </View>
 
                       <TouchableOpacity
-                        style={[styles.grantBtn, isProcessing && { opacity: 0.5 }]}
+                        style={[styles.grantBtn, { backgroundColor: btnBg }, isProcessing && { opacity: 0.5 }]}
                         onPress={() => handlePromoteAdmin(admin)}
                         disabled={isProcessing}
                         activeOpacity={0.8}
                       >
                         {isProcessing ? (
-                          <ActivityIndicator size="small" color="#1a1200" />
+                          <ActivityIndicator size="small" color={btnText} />
                         ) : (
                           <>
-                            <Crown size={13} color="#1a1200" style={{ marginRight: 4 }} />
-                            <Text style={styles.grantBtnTxt}>Make Super Admin</Text>
+                            <Crown size={13} color={btnText} style={{ marginRight: 4 }} />
+                            <Text style={[styles.grantBtnTxt, { color: btnText }]}>Make Super Admin</Text>
                           </>
                         )}
                       </TouchableOpacity>
@@ -570,9 +699,14 @@ export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' 
             </ScrollView>
 
             {/* Note Footer */}
-            <View style={styles.modalFooterNote}>
-              <AlertTriangle size={14} color="#f59e0b" style={{ marginRight: 6 }} />
-              <Text style={styles.modalFooterNoteTxt}>
+            <View
+              style={[
+                styles.modalFooterNote,
+                { borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : borderColor },
+              ]}
+            >
+              <AlertTriangle size={14} color={isDark ? '#FBBF24' : '#B45309'} style={{ marginRight: 6 }} />
+              <Text style={[styles.modalFooterNoteTxt, { color: secondaryText }]}>
                 Super Admins gain immediate access to App Admin, Financials & Settings.
               </Text>
             </View>
@@ -584,165 +718,168 @@ export default function SuperAdminRoleManager({ searchQuery: externalQuery = '' 
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0a0f1e' },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0a0f1e', minHeight: 200 },
-  loadingTxt: { marginTop: 12, color: '#94a3b8', fontSize: 14 },
+  container: { flex: 1 },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', minHeight: 200 },
+  loadingTxt: { marginTop: 12, fontSize: 14 },
 
   bannerCard: {
-    backgroundColor: '#0f172a',
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 16,
+    marginBottom: 14,
+    borderWidth: 1.2,
+    gap: 14,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  bannerTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#1e293b',
+    gap: 12,
   },
-  bannerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, marginRight: 12 },
   bannerIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bannerTitle: { color: '#f8fafc', fontSize: 16, fontWeight: '800' },
-  bannerSub: { color: '#94a3b8', fontSize: 12, marginTop: 2 },
+  bannerTitle: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.2 },
+  bannerSub: { fontSize: 12.5, marginTop: 2, lineHeight: 17 },
   promoteBtn: {
-    backgroundColor: '#f0b429',
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
   },
-  promoteBtnTxt: { color: '#1a1200', fontSize: 13, fontWeight: '800' },
+  promoteBtnTxt: { fontSize: 13.5, fontWeight: '800' },
 
   adminCard: {
-    backgroundColor: '#0f172a',
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 16,
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#1e293b',
+    borderWidth: 1.2,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
   },
-  primaryAdminCard: {
-    borderColor: '#f59e0b50',
-    backgroundColor: '#0f172a',
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  cardMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    gap: 6,
+    marginTop: 4,
+    flexWrap: 'wrap',
+  },
+  metaDot: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  superRoleTxt: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
   avatarCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#f0b42920',
     borderWidth: 1,
-    borderColor: '#f0b42950',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  avatarCirclePrimary: {
-    backgroundColor: '#f59e0b25',
-    borderColor: '#f59e0b80',
-  },
-  adminName: { color: '#f8fafc', fontSize: 16, fontWeight: '700' },
-  phoneRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
-  phoneTxt: { color: '#94a3b8', fontSize: 13 },
-  grantedByTxt: { color: '#64748b', fontSize: 11, marginTop: 2, fontStyle: 'italic' },
-  primaryBadge: {
-    backgroundColor: '#f59e0b25',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#f59e0b70',
-  },
-  primaryBadgeTxt: { color: '#fbbf24', fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
+  adminName: { fontSize: 16, fontWeight: '800', lineHeight: 21 },
+  phoneRow: { flexDirection: 'row', alignItems: 'center' },
+  phoneTxt: { fontSize: 12.5, fontWeight: '500' },
+  grantedByTxt: { fontSize: 12, fontStyle: 'italic' },
   youBadge: {
-    backgroundColor: '#0284c725',
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#0284c760',
   },
-  youBadgeTxt: { color: '#38bdf8', fontSize: 10, fontWeight: '800' },
+  youBadgeTxt: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
 
   superBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f0b42915',
     borderWidth: 1,
-    borderColor: '#f0b42940',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 999,
+    flexShrink: 0,
   },
-  superBadgePrimary: {
-    backgroundColor: '#f59e0b25',
-    borderColor: '#f59e0b60',
-  },
-  superBadgeTxt: { color: '#f0b429', fontSize: 12, fontWeight: '800' },
-  superBadgeTxtPrimary: { color: '#fbbf24', fontSize: 12, fontWeight: '800' },
+  superBadgeTxt: { fontSize: 11.5, fontWeight: '700' },
 
   cardFooter: {
     marginTop: 12,
-    paddingTop: 10,
+    paddingTop: 11,
     borderTopWidth: 1,
-    borderTopColor: '#1e293b',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
-  privilegeTxt: { color: '#64748b', fontSize: 11, flex: 1 },
+  privilegeTxt: { fontSize: 12, lineHeight: 17 },
+  cardActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: 4,
+  },
   revokeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ef444415',
     borderWidth: 1,
-    borderColor: '#ef444440',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
   },
-  revokeBtnTxt: { color: '#ef4444', fontSize: 11, fontWeight: '700' },
+  revokeBtnTxt: { fontSize: 11.5, fontWeight: '700' },
   lockedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1e293b',
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 6,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#334155',
   },
-  lockedBadgeTxt: { color: '#94a3b8', fontSize: 11, fontWeight: '500' },
+  lockedBadgeTxt: { fontSize: 11, fontWeight: '600' },
 
   emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40 },
-  emptyTitle: { color: '#f8fafc', fontSize: 16, fontWeight: '700', marginTop: 12 },
-  emptySub: { color: '#64748b', fontSize: 13, marginTop: 4, textAlign: 'center' },
+  emptyTitle: { fontSize: 16, fontWeight: '700', marginTop: 12 },
+  emptySub: { fontSize: 13, marginTop: 4, textAlign: 'center' },
 
   // Modal styles
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
   },
   modalCard: {
-    backgroundColor: '#0f172a',
     borderRadius: 20,
     width: '100%',
     maxWidth: 520,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#242e50',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.35,
     shadowRadius: 20,
     elevation: 20,
   },
@@ -751,24 +888,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 16,
+    gap: 8,
   },
   modalHeaderIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalTitle: { color: '#f8fafc', fontSize: 17, fontWeight: '800' },
-  modalSub: { color: '#94a3b8', fontSize: 12, marginTop: 1 },
+  modalTitle: { fontSize: 17, fontWeight: '800' },
+  modalSub: { fontSize: 12, marginTop: 1 },
   modalCloseBtn: {
-    padding: 6,
-    borderRadius: 8,
-    backgroundColor: '#1e293b',
+    padding: 7,
+    borderRadius: 10,
   },
 
   modalSearchBar: {
-    backgroundColor: '#1e293b',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -777,53 +913,47 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#334155',
   },
-  modalSearchInput: { flex: 1, color: '#f8fafc', fontSize: 14, paddingVertical: 4 },
+  modalSearchInput: { flex: 1, fontSize: 14, paddingVertical: 4 },
 
   modalEmptyBox: { alignItems: 'center', paddingVertical: 32 },
-  modalEmptyTitle: { color: '#f8fafc', fontSize: 15, fontWeight: '700', marginTop: 10 },
-  modalEmptySub: { color: '#64748b', fontSize: 12, textAlign: 'center', marginTop: 4, paddingHorizontal: 20 },
+  modalEmptyTitle: { fontSize: 15, fontWeight: '700', marginTop: 10 },
+  modalEmptySub: { fontSize: 12, textAlign: 'center', marginTop: 4, paddingHorizontal: 20 },
 
   eligibleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 10,
     paddingHorizontal: 12,
-    backgroundColor: '#162032',
     borderRadius: 12,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: '#1e293b',
     gap: 10,
   },
   adminAvatarSmall: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#0284c720',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  eligibleName: { color: '#f8fafc', fontSize: 14, fontWeight: '700' },
+  eligibleName: { fontSize: 14, fontWeight: '700' },
   currentAdminBadge: {
-    backgroundColor: '#38bdf820',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
   },
-  currentAdminBadgeTxt: { color: '#38bdf8', fontSize: 10, fontWeight: '700' },
-  eligiblePhone: { color: '#94a3b8', fontSize: 12 },
+  currentAdminBadgeTxt: { fontSize: 10, fontWeight: '700' },
+  eligiblePhone: { fontSize: 12 },
 
   grantBtn: {
-    backgroundColor: '#f0b429',
-    borderRadius: 8,
-    paddingHorizontal: 10,
+    borderRadius: 10,
+    paddingHorizontal: 11,
     paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  grantBtnTxt: { color: '#1a1200', fontSize: 12, fontWeight: '800' },
+  grantBtnTxt: { fontSize: 12, fontWeight: '800' },
 
   modalFooterNote: {
     flexDirection: 'row',
@@ -831,8 +961,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: '#1e293b',
   },
-  modalFooterNoteTxt: { color: '#f59e0b', fontSize: 11, flex: 1 },
+  modalFooterNoteTxt: { fontSize: 11.5, flex: 1 },
 });
 

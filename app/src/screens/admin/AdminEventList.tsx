@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useContext, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useContext, useRef, useMemo, useCallback } from 'react';
 import { 
   StyleSheet, 
   View, 
   Text, 
-  ScrollView, 
+  FlatList,
   TouchableOpacity, 
   ActivityIndicator, 
   Dimensions, 
@@ -69,7 +69,7 @@ export default function AdminEventList() {
   );
 
   const [events, setEvents] = useState<any[]>(() => initialCachedEvents || []);
-  const [filterType, setFilterType] = useState<'Upcoming' | 'Past' | 'Published'>('Upcoming');
+  const [filterType, setFilterType] = useState<'Upcoming' | 'Past' | 'Published'>('Published');
   const [loading, setLoading] = useState(!initialCachedEvents);
   const [eventToDelete, setEventToDelete] = useState<any>(null);
   const [showDeleteSuccess, setShowDeleteSuccess] = useState(false);
@@ -313,13 +313,42 @@ export default function AdminEventList() {
     }
   };
 
-  const upcomingCount = events.filter(e => !isEventCompleted(e)).length;
-  const pastCount = events.filter(e => isEventCompleted(e)).length;
-  const publishedCount = events.filter(e => 
-    !e.status || 
-    e.status.toLowerCase().includes('pub') || 
-    e.status.toLowerCase().includes('act')
-  ).length;
+  const isPublishedEvent = (e: any): boolean => {
+    if (!e?.status) return true;
+    const s = String(e.status).toLowerCase();
+    return s.includes('pub') || s.includes('act') || s.includes('comp');
+  };
+
+  const preparedEvents = useMemo(() => {
+    return events.map((e) => ({
+      event: e,
+      completed: isEventCompleted(e),
+      isPublished: isPublishedEvent(e),
+      dateMs: parseEventDateObj(e.date)?.getTime() || 0,
+    }));
+  }, [events]);
+
+  const { upcomingCount, pastCount, publishedCount } = useMemo(() => {
+    let upcoming = 0;
+    let past = 0;
+    let published = 0;
+    for (let i = 0; i < preparedEvents.length; i++) {
+      const item = preparedEvents[i];
+      if (item.completed) past++;
+      else upcoming++;
+      if (item.isPublished) published++;
+    }
+    return { upcomingCount: upcoming, pastCount: past, publishedCount: published };
+  }, [preparedEvents]);
+
+  const filteredSortedEvents = useMemo(() => {
+    const filtered = preparedEvents.filter((item) => {
+      if (filterType === 'Published') return item.isPublished;
+      return filterType === 'Upcoming' ? !item.completed : item.completed;
+    });
+    filtered.sort((a, b) => (filterType === 'Past' ? b.dateMs - a.dateMs : a.dateMs - b.dateMs));
+    return filtered;
+  }, [preparedEvents, filterType]);
 
   const formatDate = (sfDate: string) => {
     if (!sfDate) return '';
@@ -387,6 +416,230 @@ export default function AdminEventList() {
   const handleDelete = (event: any) => {
     setEventToDelete(event);
   };
+
+  const renderEventItem = useCallback(({ item }: { item: { event: any; completed: boolean } }) => {
+    const { event, completed } = item;
+    return (
+      <View
+        style={[
+          styles.eventItem,
+          isDark ? {
+            backgroundColor: '#18181B',
+            borderColor: 'rgba(255, 255, 255, 0.22)',
+            borderWidth: 1.5,
+            shadowColor: '#000000',
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.35,
+            shadowRadius: 8,
+            elevation: 4,
+          } : {
+            backgroundColor: '#FFFFFF',
+            borderColor: '#CBD5E1',
+            borderWidth: 1.5,
+            shadowColor: '#000000',
+            shadowOffset: { width: 0, height: 3 },
+            shadowOpacity: 0.08,
+            shadowRadius: 8,
+            elevation: 3,
+          }
+        ]}
+      >
+        {/* ── Top Event Details Row ── */}
+        <View style={styles.eventCardTop}>
+          <TouchableOpacity
+            style={[
+              styles.eiThumb,
+              {
+                backgroundColor: event.bannerColor || (isDark ? '#27272A' : '#1a2d5a'),
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
+                borderWidth: 1,
+              }
+            ]}
+            onPress={() => handleEdit(event)}
+            activeOpacity={0.8}
+          >
+            {event.bannerUrl ? (
+              <CachedImage uri={event.bannerUrl} style={styles.eiThumbImg} resizeMode="cover" />
+            ) : (
+              <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                <Calendar size={20} color={isDark ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.75)'} />
+                <Text style={[styles.eiThumbTxt, { marginTop: 3 }]}>EVENT</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.eiBody}>
+            <Text style={[styles.eiTitle, { color: isDark ? '#FFFFFF' : '#0F172A', flexShrink: 1 }]} numberOfLines={2}>
+              {event.name || 'No Title'}
+            </Text>
+            {!!event.titleTe && (
+              <Text style={[styles.eiTe, { color: isDark ? '#94A3B8' : '#64748B', flexShrink: 1 }]} numberOfLines={1}>
+                {event.titleTe}
+              </Text>
+            )}
+
+            <View style={styles.eiMetaRow}>
+              <Calendar size={12} color={isDark ? '#F87171' : '#c0392b'} />
+              <Text style={[styles.eiMetaTxt, { color: isDark ? '#FCA5A5' : '#c0392b', fontWeight: '700' }]}>
+                {formatDate(event.date)}
+              </Text>
+            </View>
+
+            <View style={styles.eiMetaRow}>
+              <Clock size={12} color={isDark ? '#A1A1AA' : '#64748B'} />
+              <Text style={[styles.eiMetaTxt, { color: isDark ? '#E4E4E7' : '#334155', flexShrink: 1 }]} numberOfLines={1}>
+                {formatDisplayTime(event.startTime)}
+                {event.endTime ? ` — ${formatDisplayTime(event.endTime)}` : ''}
+              </Text>
+            </View>
+
+            <View style={styles.eiMetaRow}>
+              <MapPin size={12} color={isDark ? '#A1A1AA' : '#64748B'} />
+              <Text style={[styles.eiMetaTxt, { color: isDark ? '#E4E4E7' : '#334155', flexShrink: 1 }]} numberOfLines={1}>
+                {event.venueEn || event.location || 'No Venue'}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* ── Status Row: Displayed under image card with dot separator ── */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10, paddingHorizontal: 2 }}>
+          {completed ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <CheckCircle2 size={13} color={isDark ? '#94A3B8' : '#64748B'} strokeWidth={2.5} />
+              <Text style={{ color: isDark ? '#94A3B8' : '#64748B', fontSize: 12, fontWeight: '700' }}>
+                Completed
+              </Text>
+            </View>
+          ) : event.status?.toLowerCase().includes('dra') ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: isDark ? '#94A3B8' : '#64748B' }} />
+              <Text style={{ color: isDark ? '#94A3B8' : '#64748B', fontSize: 12, fontWeight: '700' }}>
+                Draft
+              </Text>
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <CheckCircle2 size={13} color={isDark ? '#34D399' : '#15803D'} strokeWidth={2.5} />
+              <Text style={{ color: isDark ? '#34D399' : '#15803D', fontSize: 12, fontWeight: '700' }}>
+                Published
+              </Text>
+            </View>
+          )}
+
+          {(event.requireEventQR === true || event.requireEventQr === true) && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Text style={{ color: isDark ? '#71717A' : '#94A3B8', fontSize: 12, marginHorizontal: 6 }}>
+                •
+              </Text>
+              <QrCode size={12} color={isDark ? '#FBBF24' : '#B45309'} />
+              <Text style={{ color: isDark ? '#FBBF24' : '#B45309', fontSize: 12, fontWeight: '700' }}>
+                QR Required
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* ── Modern RSVP Analytics Banner Across Card ── */}
+        {event.rsvpEnabled === true && (
+          <TouchableOpacity
+            style={[
+              styles.rsvpCardBanner,
+              isDark && {
+                backgroundColor: 'rgba(99, 102, 241, 0.15)',
+                borderColor: 'rgba(99, 102, 241, 0.35)',
+              }
+            ]}
+            onPress={() => setSelectedRsvpEvent(event)}
+            activeOpacity={0.8}
+          >
+            <View style={styles.rsvpBannerLeft}>
+              <View style={[styles.rsvpBannerIcon, isDark && { backgroundColor: 'rgba(99, 102, 241, 0.3)' }]}>
+                <Vote size={13} color={isDark ? '#A5B4FC' : '#4338CA'} />
+              </View>
+              <Text style={[styles.rsvpBannerTitle, isDark && { color: '#E0E7FF' }]}>RSVP Poll Active</Text>
+            </View>
+            <View style={styles.rsvpBannerRight}>
+              <Text style={[styles.rsvpBannerStats, isDark && { color: '#C7D2FE' }]}>
+                {rsvpCounts[event.id] ?? event.rsvpStats?.goingCount ?? 0} Going · View Roster
+              </Text>
+              <ChevronRight size={14} color={isDark ? '#A5B4FC' : '#4338CA'} />
+            </View>
+          </TouchableOpacity>
+        )}
+
+        {/* ── Divider Line (Crisp and visible in white theme) ── */}
+        <View style={[styles.cardDivider, { height: 1.5, backgroundColor: isDark ? 'rgba(255, 255, 255, 0.18)' : '#CBD5E1', marginTop: 10, marginBottom: 10 }]} />
+
+        {/* ── Bottom Single Row Action Buttons (Natural Style) ── */}
+        <View style={styles.cardActionsRow}>
+          {/* 1. QR Button */}
+          <TouchableOpacity
+            onPress={() => setSelectedQrEvent(event)}
+            style={[
+              styles.cardActionBtn,
+              {
+                backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
+              }
+            ]}
+            activeOpacity={0.7}
+          >
+            <QrCode size={14} color={isDark ? '#E4E4E7' : '#334155'} />
+            <Text style={[styles.cardActionTxt, { color: isDark ? '#E4E4E7' : '#334155' }]}>QR</Text>
+          </TouchableOpacity>
+
+          {/* 2. Attend Button */}
+          <TouchableOpacity
+            onPress={() => navigation.navigate('EventAttendees', { eventId: event.id, eventName: event.name || event.title })}
+            style={[
+              styles.cardActionBtn,
+              {
+                backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
+              }
+            ]}
+            activeOpacity={0.7}
+          >
+            <Users size={14} color={isDark ? '#E4E4E7' : '#334155'} />
+            <Text style={[styles.cardActionTxt, { color: isDark ? '#E4E4E7' : '#334155' }]}>Attend</Text>
+          </TouchableOpacity>
+
+          {/* 3. Edit Button */}
+          <TouchableOpacity
+            onPress={() => handleEdit(event)}
+            style={[
+              styles.cardActionBtn,
+              {
+                backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
+              }
+            ]}
+            activeOpacity={0.7}
+          >
+            <Edit2 size={13} color={isDark ? '#E4E4E7' : '#334155'} />
+            <Text style={[styles.cardActionTxt, { color: isDark ? '#E4E4E7' : '#334155' }]}>Edit</Text>
+          </TouchableOpacity>
+
+          {/* 4. Delete Button */}
+          <TouchableOpacity
+            onPress={() => handleDelete(event)}
+            style={[
+              styles.cardActionBtn,
+              {
+                backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                borderColor: isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA',
+              }
+            ]}
+            activeOpacity={0.7}
+          >
+            <Trash2 size={13} color={isDark ? '#F87171' : '#DC2626'} />
+            <Text style={[styles.cardActionTxt, { color: isDark ? '#F87171' : '#DC2626' }]}>Del</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }, [isDark, rsvpCounts, navigation]);
 
   if (loading && events.length === 0) {
     return (
@@ -488,368 +741,170 @@ export default function AdminEventList() {
         </View>
       </View>
       
-      <ScrollView 
-        style={{ backgroundColor: isDark ? '#000000' : '#FFFFFF' }} 
-        contentContainerStyle={[styles.scroll, { backgroundColor: isDark ? '#000000' : '#FFFFFF' }]} 
+      <FlatList
+        data={filteredSortedEvents}
+        keyExtractor={(item, idx) => String(item.event.id || `admin-event-${idx}`)}
+        renderItem={renderEventItem}
+        extraData={{ isDark, rsvpCounts, filterType }}
+        style={{ backgroundColor: isDark ? '#000000' : '#FFFFFF' }}
+        contentContainerStyle={[styles.scroll, { backgroundColor: isDark ? '#000000' : '#FFFFFF' }]}
         showsVerticalScrollIndicator={false}
-      >
-
-        {/* ── Stats Row (Matching Members Screen Glassmorphic Stat Cards) ── */}
-        <View style={styles.statsRow}>
-          {/* 1. Published Card */}
-          <TouchableOpacity 
-            style={[
-              styles.statBox, 
-              {
-                backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-                borderColor: isDark ? '#34D399' : '#15803D',
-                borderWidth: filterType === 'Published' ? 2 : 1.5,
-                paddingVertical: 0,
-                overflow: 'hidden',
-              }
-            ]}
-            onPress={() => setFilterType('Published')}
-            activeOpacity={0.75}
-          >
-            <LinearGradient
-              colors={
-                isDark
-                  ? ['rgba(52, 211, 153, 0.14)', 'rgba(39, 39, 42, 0.55)', 'rgba(15, 15, 18, 0.90)']
-                  : ['#FFFFFF', '#F7FCF9', '#ECFDF5']
-              }
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.statGlassInner}
-            >
-              <View style={[styles.statNotch, { backgroundColor: isDark ? '#34D399' : '#15803D' }]} />
-              <Text style={[styles.num, { color: isDark ? '#34D399' : '#15803D' }]}>{publishedCount}</Text>
-              <View style={styles.statLabelRow}>
-                <Text style={[styles.statLabel, { color: isDark ? '#E4E4E7' : '#475569' }, filterType === 'Published' && { color: isDark ? '#34D399' : '#15803D' }]}>Published</Text>
-                {filterType === 'Published' && <View style={[styles.activeIndicatorDot, { backgroundColor: isDark ? '#34D399' : '#15803D' }]} />}
-              </View>
-              <Text style={[styles.statHintTxt, { color: isDark ? '#A1A1AA' : '#64748B' }]}>{filterType === 'Published' ? 'Active ✓' : 'Tap to filter'}</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-
-          {/* 2. Upcoming Card */}
-          <TouchableOpacity 
-            style={[
-              styles.statBox, 
-              {
-                backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-                borderColor: isDark ? '#60A5FA' : '#1A2D5A',
-                borderWidth: filterType === 'Upcoming' ? 2 : 1.5,
-                paddingVertical: 0,
-                overflow: 'hidden',
-              }
-            ]}
-            onPress={() => setFilterType('Upcoming')}
-            activeOpacity={0.75}
-          >
-            <LinearGradient
-              colors={
-                isDark
-                  ? ['rgba(59, 130, 246, 0.14)', 'rgba(39, 39, 42, 0.55)', 'rgba(15, 15, 18, 0.90)']
-                  : ['#FFFFFF', '#F8FAFC', '#EFF6FF']
-              }
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.statGlassInner}
-            >
-              <View style={[styles.statNotch, { backgroundColor: isDark ? '#60A5FA' : '#1A2D5A' }]} />
-              <Text style={[styles.num, { color: isDark ? '#60A5FA' : '#1A2D5A' }]}>{upcomingCount}</Text>
-              <View style={styles.statLabelRow}>
-                <Text style={[styles.statLabel, { color: isDark ? '#E4E4E7' : '#475569' }, filterType === 'Upcoming' && { color: isDark ? '#60A5FA' : '#1A2D5A' }]}>Upcoming</Text>
-                {filterType === 'Upcoming' && <View style={[styles.activeIndicatorDot, { backgroundColor: isDark ? '#60A5FA' : '#1A2D5A' }]} />}
-              </View>
-              <Text style={[styles.statHintTxt, { color: isDark ? '#A1A1AA' : '#64748B' }]}>{filterType === 'Upcoming' ? 'Active ✓' : 'Tap to filter'}</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-
-          {/* 3. Past Card */}
-          <TouchableOpacity 
-            style={[
-              styles.statBox, 
-              {
-                backgroundColor: isDark ? '#18181B' : '#FFFFFF',
-                borderColor: isDark ? '#F87171' : '#DC2626',
-                borderWidth: filterType === 'Past' ? 2 : 1.5,
-                paddingVertical: 0,
-                overflow: 'hidden',
-              }
-            ]}
-            onPress={() => setFilterType('Past')}
-            activeOpacity={0.75}
-          >
-            <LinearGradient
-              colors={
-                isDark
-                  ? ['rgba(248, 113, 113, 0.14)', 'rgba(39, 39, 42, 0.55)', 'rgba(15, 15, 18, 0.90)']
-                  : ['#FFFFFF', '#FFF9F8', '#FEE2E2']
-              }
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.statGlassInner}
-            >
-              <View style={[styles.statNotch, { backgroundColor: isDark ? '#F87171' : '#DC2626' }]} />
-              <Text style={[styles.num, { color: isDark ? '#F87171' : '#DC2626' }]}>{pastCount}</Text>
-              <View style={styles.statLabelRow}>
-                <Text style={[styles.statLabel, { color: isDark ? '#E4E4E7' : '#475569' }, filterType === 'Past' && { color: isDark ? '#F87171' : '#DC2626' }]}>Past</Text>
-                {filterType === 'Past' && <View style={[styles.activeIndicatorDot, { backgroundColor: isDark ? '#F87171' : '#DC2626' }]} />}
-              </View>
-              <Text style={[styles.statHintTxt, { color: isDark ? '#A1A1AA' : '#64748B' }]}>{filterType === 'Past' ? 'Active ✓' : 'Tap to filter'}</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-        </View>
-
-        <Text style={[styles.listLabel, isDark && { color: '#E4E4E7' }]}>
-          {filterType === 'Upcoming' ? 'Upcoming events' : filterType === 'Published' ? 'Published events' : 'Past events'}
-        </Text>
-
-        {events
-          .filter(e => {
-            if (filterType === 'Published') {
-              return (
-                !e.status ||
-                e.status.toLowerCase().includes('pub') ||
-                e.status.toLowerCase().includes('act') ||
-                e.status.toLowerCase().includes('comp')
-              );
-            }
-            return filterType === 'Upcoming' ? !isEventCompleted(e) : isEventCompleted(e);
-          })
-          .sort((a, b) => {
-            const timeA = parseEventDateObj(a.date)?.getTime() || 0;
-            const timeB = parseEventDateObj(b.date)?.getTime() || 0;
-            return filterType === 'Past' ? timeB - timeA : timeA - timeB;
-          })
-          .map((event, idx) => {
-            const completed = isEventCompleted(event);
-            return (
-          <View 
-            key={event.id} 
-            style={[
-              styles.eventItem, 
-              isDark ? { 
-                backgroundColor: '#18181B', 
-                borderColor: 'rgba(255, 255, 255, 0.22)',
-                borderWidth: 1.5,
-                shadowColor: '#000000',
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: 0.35,
-                shadowRadius: 8,
-                elevation: 4,
-              } : {
-                backgroundColor: '#FFFFFF',
-                borderColor: '#CBD5E1',
-                borderWidth: 1.5,
-                shadowColor: '#000000',
-                shadowOffset: { width: 0, height: 3 },
-                shadowOpacity: 0.08,
-                shadowRadius: 8,
-                elevation: 3,
-              }
-            ]}
-          >
-            {/* ── Top Event Details Row ── */}
-            <View style={styles.eventCardTop}>
-              <TouchableOpacity 
-                style={[
-                  styles.eiThumb, 
-                  { 
-                    backgroundColor: event.bannerColor || (isDark ? '#27272A' : '#1a2d5a'),
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
-                    borderWidth: 1,
-                  }
-                ]} 
-                onPress={() => handleEdit(event)}
-                activeOpacity={0.8}
-              >
-                {event.bannerUrl ? (
-                  <CachedImage uri={event.bannerUrl} style={styles.eiThumbImg} resizeMode="cover" />
-                ) : (
-                  <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-                    <Calendar size={20} color={isDark ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.75)'} />
-                    <Text style={[styles.eiThumbTxt, { marginTop: 3 }]}>EVENT</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-
-              <View style={styles.eiBody}>
-                <Text style={[styles.eiTitle, { color: isDark ? '#FFFFFF' : '#0F172A', flexShrink: 1 }]} numberOfLines={2}>
-                  {event.name || 'No Title'}
-                </Text>
-                {!!event.titleTe && (
-                  <Text style={[styles.eiTe, { color: isDark ? '#94A3B8' : '#64748B', flexShrink: 1 }]} numberOfLines={1}>
-                    {event.titleTe}
-                  </Text>
-                )}
-                
-                <View style={styles.eiMetaRow}>
-                  <Calendar size={12} color={isDark ? '#F87171' : '#c0392b'} />
-                  <Text style={[styles.eiMetaTxt, { color: isDark ? '#FCA5A5' : '#c0392b', fontWeight: '700' }]}>
-                    {formatDate(event.date)}
-                  </Text>
-                </View>
-
-                <View style={styles.eiMetaRow}>
-                  <Clock size={12} color={isDark ? '#A1A1AA' : '#64748B'} />
-                  <Text style={[styles.eiMetaTxt, { color: isDark ? '#E4E4E7' : '#334155', flexShrink: 1 }]} numberOfLines={1}>
-                    {formatDisplayTime(event.startTime)}
-                    {event.endTime ? ` — ${formatDisplayTime(event.endTime)}` : ''}
-                  </Text>
-                </View>
-
-                <View style={styles.eiMetaRow}>
-                  <MapPin size={12} color={isDark ? '#A1A1AA' : '#64748B'} />
-                  <Text style={[styles.eiMetaTxt, { color: isDark ? '#E4E4E7' : '#334155', flexShrink: 1 }]} numberOfLines={1}>
-                    {event.venueEn || event.location || 'No Venue'}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* ── Status Row: Displayed under image card with dot separator ── */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10, paddingHorizontal: 2 }}>
-              {completed ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <CheckCircle2 size={13} color={isDark ? '#94A3B8' : '#64748B'} strokeWidth={2.5} />
-                  <Text style={{ color: isDark ? '#94A3B8' : '#64748B', fontSize: 12, fontWeight: '700' }}>
-                    Completed
-                  </Text>
-                </View>
-              ) : event.status?.toLowerCase().includes('dra') ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: isDark ? '#94A3B8' : '#64748B' }} />
-                  <Text style={{ color: isDark ? '#94A3B8' : '#64748B', fontSize: 12, fontWeight: '700' }}>
-                    Draft
-                  </Text>
-                </View>
-              ) : (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <CheckCircle2 size={13} color={isDark ? '#34D399' : '#15803D'} strokeWidth={2.5} />
-                  <Text style={{ color: isDark ? '#34D399' : '#15803D', fontSize: 12, fontWeight: '700' }}>
-                    Published
-                  </Text>
-                </View>
-              )}
-
-              {(event.requireEventQR === true || event.requireEventQr === true) && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Text style={{ color: isDark ? '#71717A' : '#94A3B8', fontSize: 12, marginHorizontal: 6 }}>
-                    •
-                  </Text>
-                  <QrCode size={12} color={isDark ? '#FBBF24' : '#B45309'} />
-                  <Text style={{ color: isDark ? '#FBBF24' : '#B45309', fontSize: 12, fontWeight: '700' }}>
-                    QR Required
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {/* ── Modern RSVP Analytics Banner Across Card ── */}
-            {event.rsvpEnabled === true && (
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
+        ListHeaderComponent={(
+          <>
+            {/* ── Stats Row (Matching Members Screen Glassmorphic Stat Cards) ── */}
+            <View style={styles.statsRow}>
+              {/* 1. Published Card */}
               <TouchableOpacity
                 style={[
-                  styles.rsvpCardBanner,
-                  isDark && {
-                    backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                    borderColor: 'rgba(99, 102, 241, 0.35)',
+                  styles.statBox,
+                  {
+                    backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+                    borderColor: filterType === 'Published'
+                      ? (isDark ? '#34D399' : '#15803D')
+                      : (isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0'),
+                    borderWidth: filterType === 'Published' ? 2 : 1,
+                    paddingVertical: 0,
+                    overflow: 'hidden',
                   }
                 ]}
-                onPress={() => setSelectedRsvpEvent(event)}
-                activeOpacity={0.8}
+                onPress={() => setFilterType('Published')}
+                activeOpacity={0.75}
               >
-                <View style={styles.rsvpBannerLeft}>
-                  <View style={[styles.rsvpBannerIcon, isDark && { backgroundColor: 'rgba(99, 102, 241, 0.3)' }]}>
-                    <Vote size={13} color={isDark ? '#A5B4FC' : '#4338CA'} />
+                <LinearGradient
+                  colors={
+                    isDark
+                      ? ['rgba(52, 211, 153, 0.14)', 'rgba(39, 39, 42, 0.55)', 'rgba(15, 15, 18, 0.90)']
+                      : ['#FFFFFF', '#F7FCF9', '#ECFDF5']
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.statGlassInner}
+                >
+                  <View style={[styles.statNotch, { backgroundColor: isDark ? '#34D399' : '#15803D' }]} />
+                  <Text style={[styles.num, { color: isDark ? '#34D399' : '#15803D' }]}>{publishedCount}</Text>
+                  <View style={styles.statLabelRow}>
+                    <Text style={[styles.statLabel, { color: isDark ? '#E4E4E7' : '#475569' }, filterType === 'Published' && { color: isDark ? '#34D399' : '#15803D' }]}>Published</Text>
+                    {filterType === 'Published' && <View style={[styles.activeIndicatorDot, { backgroundColor: isDark ? '#34D399' : '#15803D' }]} />}
                   </View>
-                  <Text style={[styles.rsvpBannerTitle, isDark && { color: '#E0E7FF' }]}>RSVP Poll Active</Text>
-                </View>
-                <View style={styles.rsvpBannerRight}>
-                  <Text style={[styles.rsvpBannerStats, isDark && { color: '#C7D2FE' }]}>
-                    {rsvpCounts[event.id] ?? event.rsvpStats?.goingCount ?? 0} Going · View Roster
-                  </Text>
-                  <ChevronRight size={14} color={isDark ? '#A5B4FC' : '#4338CA'} />
-                </View>
-              </TouchableOpacity>
-            )}
-
-            {/* ── Divider Line (Crisp and visible in white theme) ── */}
-            <View style={[styles.cardDivider, { height: 1.5, backgroundColor: isDark ? 'rgba(255, 255, 255, 0.18)' : '#CBD5E1', marginTop: 10, marginBottom: 10 }]} />
-
-            {/* ── Bottom Single Row Action Buttons (Natural Style) ── */}
-            <View style={styles.cardActionsRow}>
-              {/* 1. QR Button */}
-              <TouchableOpacity 
-                onPress={() => setSelectedQrEvent(event)} 
-                style={[
-                  styles.cardActionBtn,
-                  {
-                    backgroundColor: isDark ? '#27272A' : '#F8FAFC',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
-                  }
-                ]}
-                activeOpacity={0.7}
-              >
-                <QrCode size={14} color={isDark ? '#E4E4E7' : '#334155'} />
-                <Text style={[styles.cardActionTxt, { color: isDark ? '#E4E4E7' : '#334155' }]}>QR</Text>
+                  <Text style={[styles.statHintTxt, { color: isDark ? '#A1A1AA' : '#64748B' }]}>{filterType === 'Published' ? 'Active ✓' : 'Tap to filter'}</Text>
+                </LinearGradient>
               </TouchableOpacity>
 
-              {/* 2. Attend Button */}
-              <TouchableOpacity 
-                onPress={() => navigation.navigate('EventAttendees', { eventId: event.id, eventName: event.name || event.title })} 
+              {/* 2. Upcoming Card */}
+              <TouchableOpacity
                 style={[
-                  styles.cardActionBtn,
+                  styles.statBox,
                   {
-                    backgroundColor: isDark ? '#27272A' : '#F8FAFC',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
+                    backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+                    borderColor: filterType === 'Upcoming'
+                      ? (isDark ? '#60A5FA' : '#1A2D5A')
+                      : (isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0'),
+                    borderWidth: filterType === 'Upcoming' ? 2 : 1,
+                    paddingVertical: 0,
+                    overflow: 'hidden',
                   }
                 ]}
-                activeOpacity={0.7}
+                onPress={() => setFilterType('Upcoming')}
+                activeOpacity={0.75}
               >
-                <Users size={14} color={isDark ? '#E4E4E7' : '#334155'} />
-                <Text style={[styles.cardActionTxt, { color: isDark ? '#E4E4E7' : '#334155' }]}>Attend</Text>
+                <LinearGradient
+                  colors={
+                    isDark
+                      ? ['rgba(59, 130, 246, 0.14)', 'rgba(39, 39, 42, 0.55)', 'rgba(15, 15, 18, 0.90)']
+                      : ['#FFFFFF', '#F8FAFC', '#EFF6FF']
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.statGlassInner}
+                >
+                  <View style={[styles.statNotch, { backgroundColor: isDark ? '#60A5FA' : '#1A2D5A' }]} />
+                  <Text style={[styles.num, { color: isDark ? '#60A5FA' : '#1A2D5A' }]}>{upcomingCount}</Text>
+                  <View style={styles.statLabelRow}>
+                    <Text style={[styles.statLabel, { color: isDark ? '#E4E4E7' : '#475569' }, filterType === 'Upcoming' && { color: isDark ? '#60A5FA' : '#1A2D5A' }]}>Upcoming</Text>
+                    {filterType === 'Upcoming' && <View style={[styles.activeIndicatorDot, { backgroundColor: isDark ? '#60A5FA' : '#1A2D5A' }]} />}
+                  </View>
+                  <Text style={[styles.statHintTxt, { color: isDark ? '#A1A1AA' : '#64748B' }]}>{filterType === 'Upcoming' ? 'Active ✓' : 'Tap to filter'}</Text>
+                </LinearGradient>
               </TouchableOpacity>
 
-              {/* 3. Edit Button */}
-              <TouchableOpacity 
-                onPress={() => handleEdit(event)} 
+              {/* 3. Past Card */}
+              <TouchableOpacity
                 style={[
-                  styles.cardActionBtn,
+                  styles.statBox,
                   {
-                    backgroundColor: isDark ? '#27272A' : '#F8FAFC',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1',
+                    backgroundColor: isDark ? '#18181B' : '#FFFFFF',
+                    borderColor: filterType === 'Past'
+                      ? (isDark ? '#F87171' : '#DC2626')
+                      : (isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0'),
+                    borderWidth: filterType === 'Past' ? 2 : 1,
+                    paddingVertical: 0,
+                    overflow: 'hidden',
                   }
                 ]}
-                activeOpacity={0.7}
+                onPress={() => setFilterType('Past')}
+                activeOpacity={0.75}
               >
-                <Edit2 size={13} color={isDark ? '#E4E4E7' : '#334155'} />
-                <Text style={[styles.cardActionTxt, { color: isDark ? '#E4E4E7' : '#334155' }]}>Edit</Text>
-              </TouchableOpacity>
-
-              {/* 4. Delete Button */}
-              <TouchableOpacity 
-                onPress={() => handleDelete(event)} 
-                style={[
-                  styles.cardActionBtn,
-                  {
-                    backgroundColor: isDark ? '#27272A' : '#F8FAFC',
-                    borderColor: isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA',
+                <LinearGradient
+                  colors={
+                    isDark
+                      ? ['rgba(248, 113, 113, 0.14)', 'rgba(39, 39, 42, 0.55)', 'rgba(15, 15, 18, 0.90)']
+                      : ['#FFFFFF', '#FFF9F8', '#FEE2E2']
                   }
-                ]}
-                activeOpacity={0.7}
-              >
-                <Trash2 size={13} color={isDark ? '#F87171' : '#DC2626'} />
-                <Text style={[styles.cardActionTxt, { color: isDark ? '#F87171' : '#DC2626' }]}>Del</Text>
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.statGlassInner}
+                >
+                  <View style={[styles.statNotch, { backgroundColor: isDark ? '#F87171' : '#DC2626' }]} />
+                  <Text style={[styles.num, { color: isDark ? '#F87171' : '#DC2626' }]}>{pastCount}</Text>
+                  <View style={styles.statLabelRow}>
+                    <Text style={[styles.statLabel, { color: isDark ? '#E4E4E7' : '#475569' }, filterType === 'Past' && { color: isDark ? '#F87171' : '#DC2626' }]}>Past</Text>
+                    {filterType === 'Past' && <View style={[styles.activeIndicatorDot, { backgroundColor: isDark ? '#F87171' : '#DC2626' }]} />}
+                  </View>
+                  <Text style={[styles.statHintTxt, { color: isDark ? '#A1A1AA' : '#64748B' }]}>{filterType === 'Past' ? 'Active ✓' : 'Tap to filter'}</Text>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
-          </View>
-            );
-          })}
 
-        <View style={{ height: 40 }} />
-      </ScrollView>
+            <Text style={[styles.listLabel, isDark && { color: '#E4E4E7' }]}>
+              {filterType === 'Upcoming' ? 'Upcoming events' : filterType === 'Published' ? 'Published events' : 'Past events'}
+            </Text>
+          </>
+        )}
+        ListEmptyComponent={(
+          <View
+            style={{
+              marginHorizontal: 16,
+              paddingVertical: 36,
+              paddingHorizontal: 20,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0',
+              backgroundColor: isDark ? '#18181B' : '#F8FAFC',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Calendar size={32} color={isDark ? '#71717A' : '#94A3B8'} />
+            <Text style={{ fontSize: 15, fontWeight: '700', color: isDark ? '#FFFFFF' : '#0F172A', marginTop: 10 }}>
+              {filterType === 'Upcoming'
+                ? 'No Upcoming Events'
+                : filterType === 'Past'
+                ? 'No Past Events'
+                : 'No Published Events'}
+            </Text>
+            <Text style={{ fontSize: 12.5, color: isDark ? '#A1A1AA' : '#64748B', marginTop: 4, textAlign: 'center' }}>
+              {filterType === 'Upcoming'
+                ? 'Switch to Published or tap + New to schedule an upcoming event.'
+                : 'Tap + New above to create a church event.'}
+            </Text>
+          </View>
+        )}
+        ListFooterComponent={<View style={{ height: 40 }} />}
+      />
 
       {/* ── Event Attendance QR Code Modal ── */}
       {selectedQrEvent && (

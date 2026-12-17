@@ -17,6 +17,9 @@ import {
   Image,
   StatusBar,
   RefreshControl,
+  Animated,
+  Easing,
+  BackHandler,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, G, Rect } from 'react-native-svg';
@@ -63,6 +66,12 @@ import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHe
 import { useChurch } from '../../context/ChurchContext';
 import { AdminTabContext } from '../../context/AdminTabContext';
 import firestore from '@react-native-firebase/firestore';
+import {
+  getInstantMemory,
+  makeScopedCacheKey,
+  readInstantCache,
+  writeInstantCache,
+} from '../../utils/instantCache';
 
 const { width } = Dimensions.get('window');
 
@@ -238,18 +247,31 @@ export default function AdminAttendance() {
   const churchId = activeChurch?.id || '';
   const churchName = activeChurch?.name || 'Church of God';
   const churchCode = (activeChurch as any)?.code || (activeChurch as any)?.churchCode || '';
+  const attendanceCacheKey = useMemo(
+    () => makeScopedCacheKey('admin_attendance_v1', churchId || 'default', 'admin'),
+    [churchId]
+  );
 
   // Navigation State
   const [selectedEvent, setSelectedEvent] = useState<EventItemWithStats | null>(null);
+  const selectedEventIdRef = useRef<string | null>(null);
 
   // Fast in-memory cache initialization (0ms screen mount!)
   const [eventsList, setEventsList] = useState<EventItemWithStats[]>(() => {
+    const diskMem = getInstantMemory<CachedAttendance>(attendanceCacheKey);
+    if (diskMem && diskMem.churchId === churchId && Array.isArray(diskMem.eventsList)) {
+      return diskMem.eventsList.map(ev => ({ ...ev, dateObj: new Date(ev.dateObj || ev.date) }));
+    }
     if (memoryAttendanceCache && memoryAttendanceCache.churchId === churchId) {
       return memoryAttendanceCache.eventsList;
     }
     return [];
   });
   const [churchMembers, setChurchMembers] = useState<any[]>(() => {
+    const diskMem = getInstantMemory<CachedAttendance>(attendanceCacheKey);
+    if (diskMem && diskMem.churchId === churchId && Array.isArray(diskMem.churchMembers)) {
+      return diskMem.churchMembers;
+    }
     if (memoryAttendanceCache && memoryAttendanceCache.churchId === churchId) {
       return memoryAttendanceCache.churchMembers;
     }
@@ -258,6 +280,10 @@ export default function AdminAttendance() {
 
   // Data Loading States - if cache exists, don't block the screen with a spinner!
   const [loading, setLoading] = useState<boolean>(() => {
+    const diskMem = getInstantMemory<CachedAttendance>(attendanceCacheKey);
+    if (diskMem && diskMem.churchId === churchId && diskMem.eventsList?.length > 0) {
+      return false;
+    }
     if (memoryAttendanceCache && memoryAttendanceCache.churchId === churchId && memoryAttendanceCache.eventsList.length > 0) {
       return false;
     }
@@ -265,6 +291,7 @@ export default function AdminAttendance() {
   });
   const [refreshing, setRefreshing] = useState(false);
   const [eventDetailLoading, setEventDetailLoading] = useState(false);
+  const spinnerAnim = useRef(new Animated.Value(0)).current;
 
   // Selected Event Details Data
   const [attendees, setAttendees] = useState<AttendanceRecord[]>([]);
@@ -343,10 +370,178 @@ export default function AdminAttendance() {
     }
   };
 
-  // ─── Initial Load ────────────────────────────────────────────────────────
+  // ─── Initial Load & Spinner Animation ────────────────────────────────────
+  useEffect(() => {
+    if (!loading && !eventDetailLoading) return;
+    spinnerAnim.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(spinnerAnim, {
+        toValue: 1,
+        duration: 850,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [loading, eventDetailLoading, spinnerAnim]);
+
   useEffect(() => {
     loadAllAttendanceData();
   }, [churchId]);
+
+  useEffect(() => {
+    selectedEventIdRef.current = selectedEvent?.id || null;
+    if (!selectedEvent) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSelectedEvent(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectedEvent]);
+
+  const buildEnrichedAttendance = (
+    members: any[],
+    eventsDocs: any[],
+    reqDocs: any[],
+    recordDocs: any[]
+  ) => {
+    const rawEventsMap = new Map<string, any>();
+
+    eventsDocs.forEach(doc => {
+      rawEventsMap.set(doc.id, { id: doc.id, ...doc.data() });
+    });
+
+    reqDocs.forEach(doc => {
+      const d = doc.data();
+      if (!rawEventsMap.has(doc.id)) {
+        rawEventsMap.set(doc.id, {
+          id: doc.id,
+          title: d.title || 'Church Service',
+          name: d.title || 'Church Service',
+          date: d.date || '',
+          startTime: d.startTime || '',
+          endTime: d.endTime || '',
+          description: d.description || '',
+          location: activeChurch?.address || churchName,
+        });
+      }
+    });
+
+    const statsByEvent = new Map<string, { presentCount: number; guestCount: number; familyCount: number }>();
+    recordDocs.forEach(doc => {
+      const d = doc.data();
+      const evId = d.eventId || (doc.id.includes('_') ? doc.id.split('_')[0] : '');
+      if (!evId) return;
+      let entry = statsByEvent.get(evId);
+      if (!entry) {
+        entry = { presentCount: 0, guestCount: 0, familyCount: 0 };
+        statsByEvent.set(evId, entry);
+      }
+      entry.presentCount++;
+      const isGuest = Boolean(d.isGuest || doc.id.startsWith('guest_') || (d.memberName && /\(guest\)\s*$/i.test(d.memberName)));
+      const isFamily = !isGuest && (d.method === 'FAMILY_CHECKIN' || doc.id.startsWith('fam_') || (d.memberName && d.memberName.includes('Family')));
+      if (isGuest) entry.guestCount++;
+      if (isFamily) entry.familyCount++;
+    });
+
+    const totalExpected = members.filter((m: any) => !isGuestMemberDoc(m)).length;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const enrichedEvents: EventItemWithStats[] = Array.from(rawEventsMap.values()).map(ev => {
+      let dateObj = new Date();
+      let dateStr = 'Upcoming';
+
+      if (ev.date) {
+        const parsed = new Date(ev.date);
+        if (!isNaN(parsed.getTime())) dateObj = parsed;
+      } else if (ev.startTime) {
+        const parsed = new Date(ev.startTime);
+        if (!isNaN(parsed.getTime())) dateObj = parsed;
+      } else if (ev.createdAt?.toDate) {
+        dateObj = ev.createdAt.toDate();
+      }
+
+      try {
+        dateStr = dateObj.toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
+      } catch {}
+
+      const timeStr = formatAdminDisplayTime(ev.time, ev.startTime, ev.endTime, dateObj);
+      const evDateOnly = dateObj.toISOString().split('T')[0];
+
+      let status: 'Today' | 'Upcoming' | 'Past' = 'Past';
+      if (String(ev.status || '').toLowerCase() === 'completed') {
+        status = 'Past';
+      } else if (evDateOnly === todayStr) {
+        status = 'Today';
+      } else if (dateObj >= startOfToday) {
+        status = 'Upcoming';
+      }
+
+      let presentCount = 0;
+      let guestCount = 0;
+      let familyCount = 0;
+
+      if (status !== 'Upcoming') {
+        if (statsByEvent.has(ev.id)) {
+          const s = statsByEvent.get(ev.id)!;
+          presentCount = s.presentCount;
+          guestCount = s.guestCount;
+          familyCount = s.familyCount;
+        } else if (typeof ev.presentCount === 'number') {
+          presentCount = ev.presentCount;
+          guestCount = ev.guestCount || 0;
+          familyCount = ev.familyCount || 0;
+        }
+      }
+
+      const absentCount = Math.max(0, totalExpected - Math.max(0, presentCount - guestCount));
+      const turnoutPercent = totalExpected > 0 ? Math.min(100, Math.round((presentCount / totalExpected) * 100)) : 0;
+
+      return {
+        id: ev.id,
+        title: ev.title || ev.name || 'Church Service',
+        date: ev.date || evDateOnly,
+        dateObj,
+        dateStr,
+        timeStr,
+        location: ev.location || activeChurch?.address || churchName,
+        description: ev.description || '',
+        presentCount,
+        familyCount,
+        guestCount,
+        totalExpected,
+        absentCount,
+        turnoutPercent,
+        status,
+        requireEventQR: ev.requireEventQR === true || (ev as any).requireEventQr === true,
+        recurringGroupId: ev.recurringGroupId,
+        recurring: ev.recurring,
+        occurrenceIndex: ev.occurrenceIndex,
+        totalOccurrences: ev.totalOccurrences,
+      };
+    });
+
+    enrichedEvents.sort((a, b) => {
+      if (a.status === 'Today' && b.status !== 'Today') return -1;
+      if (b.status === 'Today' && a.status !== 'Today') return 1;
+      if (a.status === 'Upcoming' && b.status === 'Past') return -1;
+      if (b.status === 'Upcoming' && a.status === 'Past') return 1;
+      if (a.status === 'Upcoming' && b.status === 'Upcoming') {
+        return a.dateObj.getTime() - b.dateObj.getTime();
+      }
+      return b.dateObj.getTime() - a.dateObj.getTime();
+    });
+
+    return { enrichedEvents, statsByEvent };
+  };
 
   const loadAllAttendanceData = async (forceRefresh = false) => {
     if (!churchId) {
@@ -354,10 +549,55 @@ export default function AdminAttendance() {
       return;
     }
 
-    const hasCache = memoryAttendanceCache && memoryAttendanceCache.churchId === churchId && memoryAttendanceCache.eventsList.length > 0;
-    if (!hasCache && !forceRefresh) {
+    let hasPaintedInstant = Boolean(
+      (memoryAttendanceCache && memoryAttendanceCache.churchId === churchId && memoryAttendanceCache.eventsList.length > 0) ||
+      eventsList.length > 0
+    );
+
+    if (!hasPaintedInstant && !forceRefresh) {
       setLoading(true);
+      // 0a. Try persisted AsyncStorage cache first (~5ms)
+      readInstantCache<CachedAttendance>(attendanceCacheKey, 10 * 60 * 1000)
+        .then(cached => {
+          if (cached?.data?.eventsList?.length && !hasPaintedInstant) {
+            const revivedEvents = cached.data.eventsList.map(ev => ({
+              ...ev,
+              dateObj: new Date(ev.dateObj || ev.date),
+            }));
+            memoryAttendanceCache = { ...cached.data, eventsList: revivedEvents };
+            hasPaintedInstant = true;
+            setChurchMembers(cached.data.churchMembers || []);
+            setEventsList(revivedEvents);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+
+      // 0b. Fast Firestore local SQLite cache fallback in parallel before live network returns
+      Promise.allSettled([
+        AttendanceService.getChurchMembers(churchId),
+        firestore().collection('Rhema Church').doc(churchId).collection('events').limit(150).get({ source: 'cache' } as any),
+        firestore().collection('Rhema Church').doc(churchId).collection('attendanceRequests').limit(200).get({ source: 'cache' } as any),
+        firestore().collection('Rhema Church').doc(churchId).collection('attendanceRecords').limit(250).get({ source: 'cache' } as any),
+      ])
+        .then(([mRes, eRes, reqRes, recRes]) => {
+          if (hasPaintedInstant) return;
+          const m = mRes.status === 'fulfilled' ? mRes.value : [];
+          const eDocs = eRes.status === 'fulfilled' ? eRes.value.docs : [];
+          const reqDocs = reqRes.status === 'fulfilled' ? reqRes.value.docs : [];
+          const recDocs = recRes.status === 'fulfilled' ? recRes.value.docs : [];
+          if (eDocs.length === 0 && reqDocs.length === 0) return;
+          const { enrichedEvents } = buildEnrichedAttendance(m, eDocs, reqDocs, recDocs);
+          if (enrichedEvents.length > 0 && !hasPaintedInstant) {
+            hasPaintedInstant = true;
+            setChurchMembers(m);
+            setEventsList(enrichedEvents);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
     }
+
     try {
       // 1. Fetch Church Members, Events, Requests, and Church-wide Attendance Records concurrently in PARALLEL
       const [membersRes, eventsSnapRes, reqsSnapRes, churchRecordsRes] = await Promise.allSettled([
@@ -385,159 +625,26 @@ export default function AdminAttendance() {
       const members = membersRes.status === 'fulfilled' ? membersRes.value : [];
       setChurchMembers(members);
 
-      const rawEventsMap = new Map<string, any>();
+      const eDocs = eventsSnapRes.status === 'fulfilled' ? eventsSnapRes.value.docs : [];
+      const reqDocs = reqsSnapRes.status === 'fulfilled' ? reqsSnapRes.value.docs : [];
+      const recDocs = churchRecordsRes.status === 'fulfilled' ? churchRecordsRes.value.docs : [];
 
-      if (eventsSnapRes.status === 'fulfilled' && !eventsSnapRes.value.empty) {
-        eventsSnapRes.value.forEach(doc => {
-          rawEventsMap.set(doc.id, { id: doc.id, ...doc.data() });
-        });
-      }
+      const { enrichedEvents, statsByEvent } = buildEnrichedAttendance(members, eDocs, reqDocs, recDocs);
 
-      if (reqsSnapRes.status === 'fulfilled' && !reqsSnapRes.value.empty) {
-        reqsSnapRes.value.forEach(doc => {
-          const d = doc.data();
-          if (!rawEventsMap.has(doc.id)) {
-            rawEventsMap.set(doc.id, {
-              id: doc.id,
-              title: d.title || 'Church Service',
-              name: d.title || 'Church Service',
-              date: d.date || '',
-              startTime: d.startTime || '',
-              endTime: d.endTime || '',
-              description: d.description || '',
-              location: activeChurch?.address || churchName,
-            });
-          }
-        });
-      }
-
-      // 2. Pre-index church-wide attendance records by eventId in ONE pass (O(N) memory lookup)
-      const statsByEvent = new Map<string, { presentCount: number; guestCount: number; familyCount: number }>();
-      if (churchRecordsRes.status === 'fulfilled' && !churchRecordsRes.value.empty) {
-        churchRecordsRes.value.forEach(doc => {
-          const d = doc.data();
-          const evId = d.eventId || (doc.id.includes('_') ? doc.id.split('_')[0] : '');
-          if (!evId) return;
-          let entry = statsByEvent.get(evId);
-          if (!entry) {
-            entry = { presentCount: 0, guestCount: 0, familyCount: 0 };
-            statsByEvent.set(evId, entry);
-          }
-          entry.presentCount++;
-          const isGuest = Boolean(d.isGuest || doc.id.startsWith('guest_') || (d.memberName && /\(guest\)\s*$/i.test(d.memberName)));
-          const isFamily = !isGuest && (d.method === 'FAMILY_CHECKIN' || doc.id.startsWith('fam_') || (d.memberName && d.memberName.includes('Family')));
-          if (isGuest) entry.guestCount++;
-          if (isFamily) entry.familyCount++;
-        });
-      }
-
-      const totalExpected = members.filter((m: any) => !isGuestMemberDoc(m)).length;
-      const todayStr = new Date().toISOString().split('T')[0];
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-
-      // 3. Fast synchronous event enrichment (Zero per-event network waterfalls!)
-      const enrichedEvents: EventItemWithStats[] = Array.from(rawEventsMap.values()).map(ev => {
-        let dateObj = new Date();
-        let dateStr = 'Upcoming';
-
-        if (ev.date) {
-          const parsed = new Date(ev.date);
-          if (!isNaN(parsed.getTime())) dateObj = parsed;
-        } else if (ev.startTime) {
-          const parsed = new Date(ev.startTime);
-          if (!isNaN(parsed.getTime())) dateObj = parsed;
-        } else if (ev.createdAt?.toDate) {
-          dateObj = ev.createdAt.toDate();
-        }
-
-        try {
-          dateStr = dateObj.toLocaleDateString('en-US', {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          });
-        } catch {}
-
-        const timeStr = formatAdminDisplayTime(ev.time, ev.startTime, ev.endTime, dateObj);
-        const evDateOnly = dateObj.toISOString().split('T')[0];
-
-        let status: 'Today' | 'Upcoming' | 'Past' = 'Past';
-        if (String(ev.status || '').toLowerCase() === 'completed') {
-          status = 'Past';
-        } else if (evDateOnly === todayStr) {
-          status = 'Today';
-        } else if (dateObj >= startOfToday) {
-          status = 'Upcoming';
-        }
-
-        let presentCount = 0;
-        let guestCount = 0;
-        let familyCount = 0;
-
-        // Upcoming events haven't happened yet -> strictly 0 attendees
-        if (status !== 'Upcoming') {
-          if (statsByEvent.has(ev.id)) {
-            const s = statsByEvent.get(ev.id)!;
-            presentCount = s.presentCount;
-            guestCount = s.guestCount;
-            familyCount = s.familyCount;
-          } else if (typeof ev.presentCount === 'number') {
-            presentCount = ev.presentCount;
-            guestCount = ev.guestCount || 0;
-            familyCount = ev.familyCount || 0;
-          }
-        }
-
-        const absentCount = Math.max(0, totalExpected - Math.max(0, presentCount - guestCount));
-        const turnoutPercent = totalExpected > 0 ? Math.min(100, Math.round((presentCount / totalExpected) * 100)) : 0;
-
-        return {
-          id: ev.id,
-          title: ev.title || ev.name || 'Church Service',
-          date: ev.date || evDateOnly,
-          dateObj,
-          dateStr,
-          timeStr,
-          location: ev.location || activeChurch?.address || churchName,
-          description: ev.description || '',
-          presentCount,
-          familyCount,
-          guestCount,
-          totalExpected,
-          absentCount,
-          turnoutPercent,
-          status,
-          requireEventQR: ev.requireEventQR === true || (ev as any).requireEventQr === true,
-          recurringGroupId: ev.recurringGroupId,
-          recurring: ev.recurring,
-          occurrenceIndex: ev.occurrenceIndex,
-          totalOccurrences: ev.totalOccurrences,
-        };
-      });
-
-      // Sort: Today first, then Upcoming (chronological asc), then Past (reverse chronological desc)
-      enrichedEvents.sort((a, b) => {
-        if (a.status === 'Today' && b.status !== 'Today') return -1;
-        if (b.status === 'Today' && a.status !== 'Today') return 1;
-        if (a.status === 'Upcoming' && b.status === 'Past') return -1;
-        if (b.status === 'Upcoming' && a.status === 'Past') return 1;
-        if (a.status === 'Upcoming' && b.status === 'Upcoming') {
-          return a.dateObj.getTime() - b.dateObj.getTime(); // closest upcoming first
-        }
-        return b.dateObj.getTime() - a.dateObj.getTime(); // most recent past first
-      });
-
-      // Save to fast in-memory cache
-      memoryAttendanceCache = {
+      // Save to fast in-memory + disk cache
+      const nextCache: CachedAttendance = {
         churchId,
         eventsList: enrichedEvents,
         churchMembers: members,
         timestamp: Date.now(),
       };
+      memoryAttendanceCache = nextCache;
+      setTimeout(() => {
+        writeInstantCache(attendanceCacheKey, nextCache).catch(() => {});
+      }, 0);
 
       // Render the events list immediately!
+      hasPaintedInstant = true;
       setEventsList(enrichedEvents);
       setLoading(false);
       setRefreshing(false);
@@ -610,19 +717,57 @@ export default function AdminAttendance() {
 
   // ─── Select Event to View Report ─────────────────────────────────────────
   const handleSelectEvent = async (event: EventItemWithStats) => {
+    selectedEventIdRef.current = event.id;
     setSelectedEvent(event);
+    setAttendees([]);
     setEventDetailLoading(true);
     setReportFilter('Absent');
     setSearchMemberQuery('');
 
+    let settled = false;
+
+    // 1. Instant local Firestore cache lookup (~5ms)
+    AttendanceService.getEventAttendees(churchId, event.id, { source: 'cache' })
+      .then((cachedRecords) => {
+        if (!settled && selectedEventIdRef.current === event.id && cachedRecords.length > 0) {
+          setAttendees(cachedRecords);
+          setEventDetailLoading(false);
+        }
+      })
+      .catch(() => {});
+
+    // 2. Ensure church members roster is loaded if empty
+    const membersPromise = churchMembers.length === 0 && churchId
+      ? AttendanceService.getChurchMembers(churchId)
+          .then((members) => {
+            if (selectedEventIdRef.current === event.id && members.length > 0) {
+              setChurchMembers(members);
+            }
+          })
+          .catch(() => {})
+      : Promise.resolve();
+
+    // 3. Live attendees fetch with 10s safety timeout so UI never stays stuck loading
+    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000));
     try {
-      const records = await AttendanceService.getEventAttendees(churchId, event.id);
-      setAttendees(records);
+      const [records] = await Promise.all([
+        Promise.race([
+          AttendanceService.getEventAttendees(churchId, event.id),
+          timeoutPromise,
+        ]),
+        Promise.race([membersPromise, timeoutPromise]),
+      ]);
+      settled = true;
+      if (selectedEventIdRef.current === event.id && Array.isArray(records)) {
+        setAttendees(records);
+      }
     } catch (e) {
       console.error('[AdminAttendance] Error loading attendees for event:', e);
-      setAttendees([]);
     } finally {
-      setEventDetailLoading(false);
+      settled = true;
+      if (selectedEventIdRef.current === event.id) {
+        setEventDetailLoading(false);
+      }
     }
   };
 
@@ -1364,10 +1509,29 @@ export default function AdminAttendance() {
 
   // ─── Render Loading Screen ───────────────────────────────────────────────
   if (loading) {
+    const spinRotate = spinnerAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: ['0deg', '360deg'],
+    });
+    const ringPrimary = isDark ? '#FFFFFF' : '#0F172A';
+    const ringTrack = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
+
     return (
-      <View style={[styles.container, styles.centerContent]}>
-        <ActivityIndicator size="large" color={COLORS.ink} />
-        <Text style={styles.loadingTxt}>Loading attendance reports...</Text>
+      <View style={[styles.container, styles.centerContent, { backgroundColor: screenBg }]}>
+        <View style={styles.orbitalWrap}>
+          <View style={[styles.orbitalTrack, { borderColor: ringTrack }]} />
+          <Animated.View
+            style={[
+              styles.orbitalSpinnerArc,
+              {
+                borderTopColor: ringPrimary,
+                borderRightColor: ringPrimary,
+                transform: [{ rotate: spinRotate }],
+              },
+            ]}
+          />
+        </View>
+        <Text style={[styles.loadingTxt, { color: secondaryText }]}>Loading attendance...</Text>
       </View>
     );
   }
@@ -1376,18 +1540,388 @@ export default function AdminAttendance() {
   // VIEW B: EVENT ATTENDANCE REPORT & ABSENTEE FOLLOW-UP
   // ═══════════════════════════════════════════════════════════════════════════
   if (selectedEvent) {
+    const reportHeaderElement = (
+      <View>
+        {eventDetailLoading ? (
+          <View style={styles.centerLoaderWrap}>
+            <Animated.View
+              style={[
+                styles.smallOrbitalSpinner,
+                {
+                  borderTopColor: isDark ? '#FFFFFF' : '#0F172A',
+                  borderRightColor: isDark ? '#FFFFFF' : '#0F172A',
+                  transform: [
+                    {
+                      rotate: spinnerAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ['0deg', '360deg'],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            />
+            <Text style={[styles.smallLoadingTxt, { color: secondaryText }]}>Updating stats...</Text>
+          </View>
+        ) : null}
+
+        {/* Independent Occurrence Notice for Recurring Events */}
+        {selectedEvent.recurringGroupId ? (
+          <View style={styles.independentDayNotice}>
+            <Calendar size={15} color="#0D9488" style={{ marginRight: 8, marginTop: 1 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.independentDayNoticeTitle}>
+                Daily Occurrence · Independent Attendance Record
+              </Text>
+              <Text style={styles.independentDayNoticeSub}>
+                Attendance recorded here is recorded specifically for {selectedEvent.dateStr}. It does not affect attendance records for any other day in this recurring series.
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* ── 5 Key Statistics Cards (Requirement 3) ── */}
+        <Text style={styles.sectionHeading}>EVENT ATTENDANCE BREAKDOWN</Text>
+
+        <View style={styles.kpiGrid}>
+          {/* 1. Expected Members */}
+          <View style={[styles.kpiCard, { borderColor: '#94A3B8', borderWidth: 1.5 }]}>
+            <View style={[styles.kpiIconWrap, { backgroundColor: '#F1F5F9' }]}>
+              <Users size={17} color="#475569" strokeWidth={2.2} />
+            </View>
+            <Text style={styles.kpiNumber}>{reportData.totalExpected}</Text>
+            <Text style={styles.kpiLabel}>Expected</Text>
+            <Text style={styles.kpiSub}>Registered Roster</Text>
+          </View>
+
+          {/* 2. Total Present */}
+          <View style={[
+            styles.kpiCard,
+            {
+              borderColor: isDark ? '#059669' : '#86EFAC',
+              backgroundColor: isDark ? 'rgba(5, 150, 105, 0.15)' : '#F0FDF4',
+              borderWidth: 1.5
+            }
+          ]}>
+            <View style={[styles.kpiIconWrap, { backgroundColor: '#DCFCE7' }]}>
+              <UserCheck size={17} color={COLORS.greenDark} strokeWidth={2.2} />
+            </View>
+            <Text style={[styles.kpiNumber, { color: COLORS.greenDark }]}>{reportData.presentCount}</Text>
+            <Text style={[styles.kpiLabel, { color: COLORS.greenDark }]}>Present</Text>
+            <Text style={styles.kpiSub}>{reportData.turnoutPercent}% Turnout</Text>
+          </View>
+
+          {/* 3. Absent Members */}
+          <View style={[
+            styles.kpiCard,
+            {
+              borderColor: isDark ? '#DC2626' : '#FECACA',
+              backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2',
+              borderWidth: 1.5
+            }
+          ]}>
+            <View style={[styles.kpiIconWrap, { backgroundColor: '#FEE2E2' }]}>
+              <UserX size={17} color="#DC2626" strokeWidth={2.2} />
+            </View>
+            <Text style={[styles.kpiNumber, { color: '#DC2626' }]}>{reportData.absentCount}</Text>
+            <Text style={[styles.kpiLabel, { color: '#DC2626' }]}>Absent</Text>
+            <Text style={styles.kpiSub}>Needs Follow-up</Text>
+          </View>
+
+          {/* 4. Family Members */}
+          <View style={[
+            styles.kpiCard,
+            {
+              borderColor: isDark ? '#2563EB' : '#BFDBFE',
+              backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
+              borderWidth: 1.5
+            }
+          ]}>
+            <View style={[styles.kpiIconWrap, { backgroundColor: '#DBEAFE' }]}>
+              <Users size={17} color="#1D4ED8" strokeWidth={2.2} />
+            </View>
+            <Text style={[styles.kpiNumber, { color: '#1D4ED8' }]}>{reportData.familyCount}</Text>
+            <Text style={[styles.kpiLabel, { color: '#1D4ED8' }]}>Family</Text>
+            <Text style={styles.kpiSub}>Household Attendees</Text>
+          </View>
+
+          {/* 5. Guests & Visitors */}
+          <View style={[
+            styles.kpiCard,
+            {
+              borderColor: isDark ? '#7C3AED' : '#DDD6FE',
+              backgroundColor: isDark ? 'rgba(124, 58, 237, 0.15)' : '#FAF5FF',
+              borderWidth: 1.5
+            }
+          ]}>
+            <View style={[styles.kpiIconWrap, { backgroundColor: '#EDE9FE' }]}>
+              <UserPlus size={17} color="#6D28D9" strokeWidth={2.2} />
+            </View>
+            <Text style={[styles.kpiNumber, { color: '#6D28D9' }]}>{reportData.guestCount}</Text>
+            <Text style={[styles.kpiLabel, { color: '#6D28D9' }]}>Guests</Text>
+            <Text style={styles.kpiSub}>Visitors Brought</Text>
+          </View>
+        </View>
+
+        {/* ── Attendance Chart (Requirement 2) ── */}
+        <View style={[
+          styles.chartCard,
+          !isDark && {
+            backgroundColor: '#FFFFFF',
+            borderWidth: 1.5,
+            borderColor: '#94A3B8',
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.08,
+            shadowRadius: 6,
+            elevation: 3,
+          },
+          isDark && {
+            backgroundColor: '#18181B',
+            borderWidth: 1,
+            borderColor: 'rgba(255, 255, 255, 0.14)',
+          }
+        ]}>
+          <View style={styles.chartCardHeader}>
+            <PieChart size={18} color={COLORS.ink} style={{ marginRight: 8 }} />
+            <Text style={styles.chartCardTitle}>Attendance Distribution Chart</Text>
+          </View>
+          {renderDonutChart()}
+        </View>
+
+        {/* ── Absent Members & Follow-up Section (Requirements 4 & 5) ── */}
+        <View style={styles.rosterSectionHeader}>
+          <Text style={styles.sectionHeading}>MEMBER ROSTER & PASTORAL OUTREACH</Text>
+        </View>
+
+        {/* Tab Selector */}
+        <View style={styles.rosterFilterRow}>
+          <TouchableOpacity
+            style={[styles.rosterFilterTab, reportFilter === 'Absent' && styles.rosterFilterTabActiveRed]}
+            onPress={() => setReportFilter('Absent')}
+          >
+            <Text style={[styles.rosterFilterTabTxt, reportFilter === 'Absent' && styles.rosterFilterTabTxtActiveRed]}>
+              Absent ({reportData.absentCount})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.rosterFilterTab, reportFilter === 'Present' && styles.rosterFilterTabActiveGreen]}
+            onPress={() => setReportFilter('Present')}
+          >
+            <Text style={[styles.rosterFilterTabTxt, reportFilter === 'Present' && styles.rosterFilterTabTxtActiveGreen]}>
+              Present ({reportData.presentList.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.rosterFilterTab, reportFilter === 'Guests' && styles.rosterFilterTabActivePurple]}
+            onPress={() => setReportFilter('Guests')}
+          >
+            <Text style={[styles.rosterFilterTabTxt, reportFilter === 'Guests' && styles.rosterFilterTabTxtActivePurple]}>
+              Guests ({reportData.guestCount})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.rosterFilterTab, reportFilter === 'All' && styles.rosterFilterTabActive]}
+            onPress={() => setReportFilter('All')}
+          >
+            <Text style={[styles.rosterFilterTabTxt, reportFilter === 'All' && styles.rosterFilterTabTxtActive]}>
+              All
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Search Box */}
+        <View style={[
+          styles.searchBox,
+          !isDark && {
+            backgroundColor: '#FFFFFF',
+            borderWidth: 1.5,
+            borderColor: '#94A3B8',
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.06,
+            shadowRadius: 4,
+            elevation: 2,
+          },
+          isDark && {
+            backgroundColor: '#18181B',
+            borderWidth: 1,
+            borderColor: 'rgba(255, 255, 255, 0.14)',
+          }
+        ]}>
+          <Search size={16} color={isDark ? '#94A3B8' : '#64748B'} style={{ marginRight: 8 }} />
+          <TextInput
+            key="attendance-report-member-search"
+            style={[styles.searchInput, isDark && { color: '#FFFFFF' }, !isDark && { color: '#0F172A' }]}
+            placeholder={`Search ${reportFilter.toLowerCase()} members...`}
+            placeholderTextColor={isDark ? '#71717A' : '#94A3B8'}
+            value={searchMemberQuery}
+            onChangeText={setSearchMemberQuery}
+          />
+          {searchMemberQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchMemberQuery('')}>
+              <X size={15} color={isDark ? '#94A3B8' : '#64748B'} />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
+
+    const renderReportMemberItem = ({ item, index }: { item: any; index: number }) => {
+      const rawName = item.guestName || item.name || item.Name || item.memberName || 'Member';
+      const name = stripGuestSuffix(rawName) || 'Member';
+      const phone = item.phone || item.MobilePhone || item.memberPhone || '';
+      const cleanPhone = normalizePhone10(phone);
+      const isAbsent = reportFilter === 'Absent' || (item.id ? reportData.absentIdsSet.has(item.id) : false) || (cleanPhone ? reportData.absentPhonesSet.has(cleanPhone) : false);
+      const isGuest = Boolean(item.isGuest || item.id?.startsWith('guest_') || (item.memberName && /\(guest\)\s*$/i.test(item.memberName)));
+
+      return (
+        <View
+          key={item.id || index}
+          style={[
+            styles.memberRowCard,
+            { marginBottom: 10 },
+            !isDark && {
+              backgroundColor: '#FFFFFF',
+              borderWidth: 1.5,
+              borderColor: '#94A3B8',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 1 },
+              shadowOpacity: 0.05,
+              shadowRadius: 4,
+              elevation: 2,
+            },
+            isDark && {
+              backgroundColor: '#18181B',
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.12)',
+            }
+          ]}
+        >
+          <View style={styles.memberRowTop}>
+            {/* Initials Avatar */}
+            <View style={[
+              styles.memberAvatar,
+              isAbsent ? styles.memberAvatarAbsent : isGuest ? styles.memberAvatarGuest : styles.memberAvatarPresent
+            ]}>
+              <Text style={[
+                styles.memberAvatarTxt,
+                isAbsent ? styles.memberAvatarTxtAbsent : isGuest ? styles.memberAvatarTxtGuest : styles.memberAvatarTxtPresent
+              ]}>
+                {name.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+
+            {/* Name & Phone */}
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Text style={styles.memberNameTxt} numberOfLines={1}>{name}</Text>
+                {isAbsent ? (
+                  <View style={styles.absentPill}>
+                    <Text style={styles.absentPillTxt}>Absent</Text>
+                  </View>
+                ) : isGuest ? (
+                  <View style={styles.guestPill}>
+                    <Text style={styles.guestPillTxt}>Guest</Text>
+                  </View>
+                ) : (
+                  <View style={styles.presentPill}>
+                    <Text style={styles.presentPillTxt}>Present</Text>
+                  </View>
+                )}
+              </View>
+
+              <Text style={styles.memberPhoneTxt}>
+                {phone ? phone : 'No phone number registered'}
+              </Text>
+
+              {isGuest && (item.guestRelation || item.invitedByMemberName) ? (
+                <Text style={styles.guestInviterTxt}>
+                  {item.guestRelation ? `${item.guestRelation}` : ''}
+                  {item.guestRelation && item.invitedByMemberName ? ' · ' : ''}
+                  {item.invitedByMemberName ? `Brought by ${item.invitedByMemberName}` : ''}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Actions Row: Mark Present/Absent, WhatsApp Deeplink & Call */}
+          <View style={styles.memberActionsRow}>
+            {isAbsent ? (
+              <>
+                <TouchableOpacity
+                  style={styles.markPresentBtn}
+                  onPress={() => handleToggleAttendance(item, 'Present')}
+                  disabled={markingMemberId === (item.id || item.Id)}
+                  activeOpacity={0.8}
+                >
+                  {markingMemberId === (item.id || item.Id) ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <CheckCircle2 size={14} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 5 }} />
+                      <Text style={styles.markPresentBtnTxt}>Mark Present</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.whatsappBtn}
+                  onPress={() => handleWhatsApp(phone, name, selectedEvent.title)}
+                  activeOpacity={0.8}
+                >
+                  <MessageCircle size={14} color="#15803D" strokeWidth={2.4} style={{ marginRight: 5 }} />
+                  <Text style={styles.whatsappBtnTxt}>WhatsApp</Text>
+                </TouchableOpacity>
+
+                {phone ? (
+                  <TouchableOpacity
+                    style={styles.callBtn}
+                    onPress={() => handleCall(phone)}
+                    activeOpacity={0.8}
+                  >
+                    <Phone size={13} color="#1E3A8A" strokeWidth={2.2} style={{ marginRight: 4 }} />
+                    <Text style={styles.callBtnTxt}>Call</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </>
+            ) : (
+              <TouchableOpacity
+                style={styles.markAbsentBtn}
+                onPress={() => handleToggleAttendance(item, 'Absent')}
+                disabled={markingMemberId === (item.id || item.Id || item.memberId)}
+                activeOpacity={0.8}
+              >
+                {markingMemberId === (item.id || item.Id || item.memberId) ? (
+                  <ActivityIndicator size="small" color="#DC2626" />
+                ) : (
+                  <>
+                    <UserX size={13} color="#DC2626" strokeWidth={2.2} style={{ marginRight: 5 }} />
+                    <Text style={styles.markAbsentBtnTxt}>Remove / Mark Absent</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      );
+    };
+
     return (
       <View style={styles.container}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={barStyle} backgroundColor={isDark ? '#000000' : '#FFFFFF'} />
 
         {/* ── Hero Section (Top Mini Card Header) ── */}
         <View style={[styles.hero, {
           backgroundColor: isDark ? '#000000' : '#FFFFFF',
           borderBottomWidth: 1,
           borderBottomColor: isDark ? '#27272A' : '#E2E8F0',
-          paddingTop: Math.max(insets.top - 8, 4),
-          paddingBottom: 8,
-          marginBottom: 2,
+          paddingTop: 6,
+          paddingBottom: 10,
+          marginBottom: 4,
         }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
             <View style={{ minWidth: 54, alignItems: 'flex-start', justifyContent: 'center' }}>
@@ -1399,10 +1933,9 @@ export default function AdminAttendance() {
               >
                 <ArrowLeft size={22} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2.2} />
               </TouchableOpacity>
-              <View style={{ height: 12, marginTop: 2 }} />
             </View>
 
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, marginTop: -8 }}>
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 }}>
               <Text
                 style={[
                   styles.heroTitle,
@@ -1421,7 +1954,7 @@ export default function AdminAttendance() {
               </Text>
             </View>
 
-            <View style={{ minWidth: 54, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ minWidth: 54, alignItems: 'flex-end', justifyContent: 'center' }}>
               <TouchableOpacity
                 style={{ alignItems: 'center', justifyContent: 'center' }}
                 onPress={() => openEventQRModal(selectedEvent)}
@@ -1432,17 +1965,20 @@ export default function AdminAttendance() {
                   style={[
                     styles.circularBackBtn,
                     {
+                      width: 34,
+                      height: 34,
+                      borderRadius: 17,
                       backgroundColor: isDark ? '#000000' : '#FFFFFF',
                       borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#E2E8F0',
                       borderWidth: 1.5,
                     }
                   ]}
                 >
-                  <QrCode size={18} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2} />
+                  <QrCode size={16} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2} />
                 </View>
                 <Text
                   style={{
-                    fontSize: 9.5,
+                    fontSize: 9,
                     fontWeight: '700',
                     color: isDark ? '#94A3B8' : '#64748B',
                     marginTop: 2,
@@ -1457,222 +1993,13 @@ export default function AdminAttendance() {
           </View>
         </View>
 
-        <ScrollView
-          style={styles.scrollArea}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {eventDetailLoading ? (
-            <View style={styles.centerLoaderWrap}>
-              <ActivityIndicator size="small" color={COLORS.ink} />
-              <Text style={styles.smallLoadingTxt}>Updating event statistics...</Text>
-            </View>
-          ) : null}
-
-          {/* Independent Occurrence Notice for Recurring Events */}
-          {selectedEvent.recurringGroupId ? (
-            <View style={styles.independentDayNotice}>
-              <Calendar size={15} color="#0D9488" style={{ marginRight: 8, marginTop: 1 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.independentDayNoticeTitle}>
-                  Daily Occurrence · Independent Attendance Record
-                </Text>
-                <Text style={styles.independentDayNoticeSub}>
-                  Attendance recorded here is recorded specifically for {selectedEvent.dateStr}. It does not affect attendance records for any other day in this recurring series.
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          {/* ── 5 Key Statistics Cards (Requirement 3) ── */}
-          <Text style={styles.sectionHeading}>EVENT ATTENDANCE BREAKDOWN</Text>
-
-          <View style={styles.kpiGrid}>
-            {/* 1. Expected Members */}
-            <View style={[styles.kpiCard, { borderColor: '#94A3B8', borderWidth: 1.5 }]}>
-              <View style={[styles.kpiIconWrap, { backgroundColor: '#F1F5F9' }]}>
-                <Users size={17} color="#475569" strokeWidth={2.2} />
-              </View>
-              <Text style={styles.kpiNumber}>{reportData.totalExpected}</Text>
-              <Text style={styles.kpiLabel}>Expected</Text>
-              <Text style={styles.kpiSub}>Registered Roster</Text>
-            </View>
-
-            {/* 2. Total Present */}
-            <View style={[
-              styles.kpiCard,
-              {
-                borderColor: isDark ? '#059669' : '#86EFAC',
-                backgroundColor: isDark ? 'rgba(5, 150, 105, 0.15)' : '#F0FDF4',
-                borderWidth: 1.5
-              }
-            ]}>
-              <View style={[styles.kpiIconWrap, { backgroundColor: '#DCFCE7' }]}>
-                <UserCheck size={17} color={COLORS.greenDark} strokeWidth={2.2} />
-              </View>
-              <Text style={[styles.kpiNumber, { color: COLORS.greenDark }]}>{reportData.presentCount}</Text>
-              <Text style={[styles.kpiLabel, { color: COLORS.greenDark }]}>Present</Text>
-              <Text style={styles.kpiSub}>{reportData.turnoutPercent}% Turnout</Text>
-            </View>
-
-            {/* 3. Absent Members */}
-            <View style={[
-              styles.kpiCard,
-              {
-                borderColor: isDark ? '#DC2626' : '#FECACA',
-                backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2',
-                borderWidth: 1.5
-              }
-            ]}>
-              <View style={[styles.kpiIconWrap, { backgroundColor: '#FEE2E2' }]}>
-                <UserX size={17} color="#DC2626" strokeWidth={2.2} />
-              </View>
-              <Text style={[styles.kpiNumber, { color: '#DC2626' }]}>{reportData.absentCount}</Text>
-              <Text style={[styles.kpiLabel, { color: '#DC2626' }]}>Absent</Text>
-              <Text style={styles.kpiSub}>Needs Follow-up</Text>
-            </View>
-
-            {/* 4. Family Members */}
-            <View style={[
-              styles.kpiCard,
-              {
-                borderColor: isDark ? '#2563EB' : '#BFDBFE',
-                backgroundColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#EFF6FF',
-                borderWidth: 1.5
-              }
-            ]}>
-              <View style={[styles.kpiIconWrap, { backgroundColor: '#DBEAFE' }]}>
-                <Users size={17} color="#1D4ED8" strokeWidth={2.2} />
-              </View>
-              <Text style={[styles.kpiNumber, { color: '#1D4ED8' }]}>{reportData.familyCount}</Text>
-              <Text style={[styles.kpiLabel, { color: '#1D4ED8' }]}>Family</Text>
-              <Text style={styles.kpiSub}>Household Attendees</Text>
-            </View>
-
-            {/* 5. Guests & Visitors */}
-            <View style={[
-              styles.kpiCard,
-              {
-                borderColor: isDark ? '#7C3AED' : '#DDD6FE',
-                backgroundColor: isDark ? 'rgba(124, 58, 237, 0.15)' : '#FAF5FF',
-                borderWidth: 1.5
-              }
-            ]}>
-              <View style={[styles.kpiIconWrap, { backgroundColor: '#EDE9FE' }]}>
-                <UserPlus size={17} color="#6D28D9" strokeWidth={2.2} />
-              </View>
-              <Text style={[styles.kpiNumber, { color: '#6D28D9' }]}>{reportData.guestCount}</Text>
-              <Text style={[styles.kpiLabel, { color: '#6D28D9' }]}>Guests</Text>
-              <Text style={styles.kpiSub}>Visitors Brought</Text>
-            </View>
-          </View>
-
-          {/* ── Attendance Chart (Requirement 2) ── */}
-          <View style={[
-            styles.chartCard,
-            !isDark && {
-              backgroundColor: '#FFFFFF',
-              borderWidth: 1.5,
-              borderColor: '#94A3B8',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.08,
-              shadowRadius: 6,
-              elevation: 3,
-            },
-            isDark && {
-              backgroundColor: '#18181B',
-              borderWidth: 1,
-              borderColor: 'rgba(255, 255, 255, 0.14)',
-            }
-          ]}>
-            <View style={styles.chartCardHeader}>
-              <PieChart size={18} color={COLORS.ink} style={{ marginRight: 8 }} />
-              <Text style={styles.chartCardTitle}>Attendance Distribution Chart</Text>
-            </View>
-            {renderDonutChart()}
-          </View>
-
-          {/* ── Absent Members & Follow-up Section (Requirements 4 & 5) ── */}
-          <View style={styles.rosterSectionHeader}>
-            <Text style={styles.sectionHeading}>MEMBER ROSTER & PASTORAL OUTREACH</Text>
-          </View>
-
-          {/* Tab Selector */}
-          <View style={styles.rosterFilterRow}>
-            <TouchableOpacity
-              style={[styles.rosterFilterTab, reportFilter === 'Absent' && styles.rosterFilterTabActiveRed]}
-              onPress={() => setReportFilter('Absent')}
-            >
-              <Text style={[styles.rosterFilterTabTxt, reportFilter === 'Absent' && styles.rosterFilterTabTxtActiveRed]}>
-                Absent ({reportData.absentCount})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.rosterFilterTab, reportFilter === 'Present' && styles.rosterFilterTabActiveGreen]}
-              onPress={() => setReportFilter('Present')}
-            >
-              <Text style={[styles.rosterFilterTabTxt, reportFilter === 'Present' && styles.rosterFilterTabTxtActiveGreen]}>
-                Present ({reportData.presentList.length})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.rosterFilterTab, reportFilter === 'Guests' && styles.rosterFilterTabActivePurple]}
-              onPress={() => setReportFilter('Guests')}
-            >
-              <Text style={[styles.rosterFilterTabTxt, reportFilter === 'Guests' && styles.rosterFilterTabTxtActivePurple]}>
-                Guests ({reportData.guestCount})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.rosterFilterTab, reportFilter === 'All' && styles.rosterFilterTabActive]}
-              onPress={() => setReportFilter('All')}
-            >
-              <Text style={[styles.rosterFilterTabTxt, reportFilter === 'All' && styles.rosterFilterTabTxtActive]}>
-                All
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Search Box */}
-          <View style={[
-            styles.searchBox,
-            !isDark && {
-              backgroundColor: '#FFFFFF',
-              borderWidth: 1.5,
-              borderColor: '#94A3B8',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 1 },
-              shadowOpacity: 0.06,
-              shadowRadius: 4,
-              elevation: 2,
-            },
-            isDark && {
-              backgroundColor: '#18181B',
-              borderWidth: 1,
-              borderColor: 'rgba(255, 255, 255, 0.14)',
-            }
-          ]}>
-            <Search size={16} color={isDark ? '#94A3B8' : '#64748B'} style={{ marginRight: 8 }} />
-            <TextInput
-              style={[styles.searchInput, isDark && { color: '#FFFFFF' }, !isDark && { color: '#0F172A' }]}
-              placeholder={`Search ${reportFilter.toLowerCase()} members...`}
-              placeholderTextColor={isDark ? '#71717A' : '#94A3B8'}
-              value={searchMemberQuery}
-              onChangeText={setSearchMemberQuery}
-            />
-            {searchMemberQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchMemberQuery('')}>
-                <X size={15} color={isDark ? '#94A3B8' : '#64748B'} />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* Member Rows */}
-          {filteredReportMembers.length === 0 ? (
+        <FlatList
+          data={filteredReportMembers}
+          extraData={{ reportFilter, markingMemberId, isDark }}
+          keyExtractor={(item, idx) => String(item.id || item.memberId || `rep-member-${idx}`)}
+          renderItem={renderReportMemberItem}
+          ListHeaderComponent={reportHeaderElement}
+          ListEmptyComponent={(
             <View style={styles.emptyWrap}>
               <CheckCircle2 size={32} color="#10B981" />
               <Text style={styles.emptyTitle}>
@@ -1686,151 +2013,17 @@ export default function AdminAttendance() {
                   : 'Try searching with a different name or number.'}
               </Text>
             </View>
-          ) : (
-            <View style={styles.memberListWrap}>
-              {filteredReportMembers.map((item, idx) => {
-                const rawName = item.guestName || item.name || item.Name || item.memberName || 'Member';
-                const name = stripGuestSuffix(rawName) || 'Member';
-                const phone = item.phone || item.MobilePhone || item.memberPhone || '';
-                const cleanPhone = normalizePhone10(phone);
-                const isAbsent = reportFilter === 'Absent' || (item.id ? reportData.absentIdsSet.has(item.id) : false) || (cleanPhone ? reportData.absentPhonesSet.has(cleanPhone) : false);
-                const isGuest = Boolean(item.isGuest || item.id?.startsWith('guest_') || (item.memberName && /\(guest\)\s*$/i.test(item.memberName)));
-
-                return (
-                  <View
-                    key={item.id || idx}
-                    style={[
-                      styles.memberRowCard,
-                      !isDark && {
-                        backgroundColor: '#FFFFFF',
-                        borderWidth: 1.5,
-                        borderColor: '#94A3B8',
-                        shadowColor: '#000',
-                        shadowOffset: { width: 0, height: 1 },
-                        shadowOpacity: 0.05,
-                        shadowRadius: 4,
-                        elevation: 2,
-                      },
-                      isDark && {
-                        backgroundColor: '#18181B',
-                        borderWidth: 1,
-                        borderColor: 'rgba(255, 255, 255, 0.12)',
-                      }
-                    ]}
-                  >
-                    <View style={styles.memberRowTop}>
-                      {/* Initials Avatar */}
-                      <View style={[
-                        styles.memberAvatar,
-                        isAbsent ? styles.memberAvatarAbsent : isGuest ? styles.memberAvatarGuest : styles.memberAvatarPresent
-                      ]}>
-                        <Text style={[
-                          styles.memberAvatarTxt,
-                          isAbsent ? styles.memberAvatarTxtAbsent : isGuest ? styles.memberAvatarTxtGuest : styles.memberAvatarTxtPresent
-                        ]}>
-                          {name.charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
-
-                      {/* Name & Phone */}
-                      <View style={{ flex: 1, marginLeft: 12 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <Text style={styles.memberNameTxt} numberOfLines={1}>{name}</Text>
-                          {isAbsent ? (
-                            <View style={styles.absentPill}>
-                              <Text style={styles.absentPillTxt}>Absent</Text>
-                            </View>
-                          ) : isGuest ? (
-                            <View style={styles.guestPill}>
-                              <Text style={styles.guestPillTxt}>Guest</Text>
-                            </View>
-                          ) : (
-                            <View style={styles.presentPill}>
-                              <Text style={styles.presentPillTxt}>Present</Text>
-                            </View>
-                          )}
-                        </View>
-
-                        <Text style={styles.memberPhoneTxt}>
-                          {phone ? phone : 'No phone number registered'}
-                        </Text>
-
-                        {isGuest && (item.guestRelation || item.invitedByMemberName) ? (
-                          <Text style={styles.guestInviterTxt}>
-                            {item.guestRelation ? `${item.guestRelation}` : ''}
-                            {item.guestRelation && item.invitedByMemberName ? ' · ' : ''}
-                            {item.invitedByMemberName ? `Brought by ${item.invitedByMemberName}` : ''}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-
-                    {/* Actions Row: Mark Present/Absent, WhatsApp Deeplink & Call */}
-                    <View style={styles.memberActionsRow}>
-                      {isAbsent ? (
-                        <>
-                          <TouchableOpacity
-                            style={styles.markPresentBtn}
-                            onPress={() => handleToggleAttendance(item, 'Present')}
-                            disabled={markingMemberId === (item.id || item.Id)}
-                            activeOpacity={0.8}
-                          >
-                            {markingMemberId === (item.id || item.Id) ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : (
-                              <>
-                                <CheckCircle2 size={14} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 5 }} />
-                                <Text style={styles.markPresentBtnTxt}>Mark Present</Text>
-                              </>
-                            )}
-                          </TouchableOpacity>
-
-                          <TouchableOpacity
-                            style={styles.whatsappBtn}
-                            onPress={() => handleWhatsApp(phone, name, selectedEvent.title)}
-                            activeOpacity={0.8}
-                          >
-                            <MessageCircle size={14} color="#15803D" strokeWidth={2.4} style={{ marginRight: 5 }} />
-                            <Text style={styles.whatsappBtnTxt}>WhatsApp</Text>
-                          </TouchableOpacity>
-
-                          {phone ? (
-                            <TouchableOpacity
-                              style={styles.callBtn}
-                              onPress={() => handleCall(phone)}
-                              activeOpacity={0.8}
-                            >
-                              <Phone size={13} color="#1E3A8A" strokeWidth={2.2} style={{ marginRight: 4 }} />
-                              <Text style={styles.callBtnTxt}>Call</Text>
-                            </TouchableOpacity>
-                          ) : null}
-                        </>
-                      ) : (
-                        <TouchableOpacity
-                          style={styles.markAbsentBtn}
-                          onPress={() => handleToggleAttendance(item, 'Absent')}
-                          disabled={markingMemberId === (item.id || item.Id || item.memberId)}
-                          activeOpacity={0.8}
-                        >
-                          {markingMemberId === (item.id || item.Id || item.memberId) ? (
-                            <ActivityIndicator size="small" color="#DC2626" />
-                          ) : (
-                            <>
-                              <UserX size={13} color="#DC2626" strokeWidth={2.2} style={{ marginRight: 5 }} />
-                              <Text style={styles.markAbsentBtnTxt}>Remove / Mark Absent</Text>
-                            </>
-                          )}
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
           )}
-
-          <View style={{ height: 40 }} />
-        </ScrollView>
+          ListFooterComponent={<View style={{ height: 40 }} />}
+          style={styles.scrollArea}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+        />
 
         {renderQRModal()}
       </View>
@@ -1842,16 +2035,16 @@ export default function AdminAttendance() {
   // ═══════════════════════════════════════════════════════════════════════════
   return (
     <View style={styles.container}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={isDark ? '#000000' : '#FFFFFF'} />
+      <StatusBar barStyle={barStyle} backgroundColor={isDark ? '#000000' : '#FFFFFF'} />
 
       {/* ── Hero Section (Top Mini Card Header) ── */}
       <View style={[styles.hero, {
         backgroundColor: isDark ? '#000000' : '#FFFFFF',
         borderBottomWidth: 1,
         borderBottomColor: isDark ? '#27272A' : '#E2E8F0',
-        paddingTop: Math.max(insets.top - 8, 4),
-        paddingBottom: 8,
-        marginBottom: 2,
+        paddingTop: 6,
+        paddingBottom: 10,
+        marginBottom: 4,
       }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
           <View style={{ minWidth: 54, alignItems: 'flex-start', justifyContent: 'center' }}>
@@ -1863,10 +2056,9 @@ export default function AdminAttendance() {
             >
               <ArrowLeft size={22} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2.2} />
             </TouchableOpacity>
-            <View style={{ height: 12, marginTop: 2 }} />
           </View>
 
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, marginTop: -8 }}>
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 }}>
             <Text
               style={[
                 styles.heroTitle,
@@ -1885,7 +2077,7 @@ export default function AdminAttendance() {
             </Text>
           </View>
 
-          <View style={{ minWidth: 54, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ minWidth: 54, alignItems: 'flex-end', justifyContent: 'center' }}>
             <TouchableOpacity
               style={{ alignItems: 'center', justifyContent: 'center' }}
               onPress={openChurchQRModal}
@@ -1896,17 +2088,20 @@ export default function AdminAttendance() {
                 style={[
                   styles.circularBackBtn,
                   {
+                    width: 34,
+                    height: 34,
+                    borderRadius: 17,
                     backgroundColor: isDark ? '#000000' : '#FFFFFF',
                     borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#E2E8F0',
                     borderWidth: 1.5,
                   }
                 ]}
               >
-                <QrCode size={18} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2} />
+                <QrCode size={16} color={isDark ? '#FFFFFF' : '#0F172A'} strokeWidth={2} />
               </View>
               <Text
                 style={{
-                  fontSize: 9.5,
+                  fontSize: 9,
                   fontWeight: '700',
                   color: isDark ? '#94A3B8' : '#64748B',
                   marginTop: 2,
@@ -1933,8 +2128,8 @@ export default function AdminAttendance() {
               setRefreshing(true);
               loadAllAttendanceData(true);
             }}
-            colors={['#1A2D5A']}
-            tintColor="#1A2D5A"
+            colors={[isDark ? '#FFFFFF' : '#0F172A']}
+            tintColor={isDark ? '#FFFFFF' : '#0F172A'}
           />
         }
       >
@@ -2245,11 +2440,40 @@ const styles = createAdminThemedStyles(StyleSheet.create({
     alignItems: 'center',
     padding: 24,
   },
+  orbitalWrap: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbitalTrack: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 3.2,
+  },
+  orbitalSpinnerArc: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 3.2,
+    borderLeftColor: 'transparent',
+    borderBottomColor: 'transparent',
+  },
+  smallOrbitalSpinner: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2.2,
+    borderLeftColor: 'transparent',
+    borderBottomColor: 'transparent',
+  },
   loadingTxt: {
-    fontSize: 14,
-    color: COLORS.inkSoft,
+    fontSize: 13.5,
     marginTop: 12,
     fontWeight: '600',
+    letterSpacing: 0.2,
   },
   scrollArea: {
     flex: 1,

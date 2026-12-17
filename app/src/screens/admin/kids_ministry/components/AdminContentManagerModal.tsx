@@ -88,15 +88,15 @@ export default function AdminContentManagerModal({
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
 
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
   const insets = useSafeAreaInsets();
   const safeTop = Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44) + 6;
   const safeBottom = Math.max(insets.bottom, 12);
   const accentBlue = isDark ? '#93C5FD' : '#2563EB';
-  const placeholderColor = isDark ? '#64748B' : '#94A3B8';
+  const placeholderColor = isDark ? '#71717A' : '#94A3B8';
 
   const [activeTab, setActiveTab] = useState<'stories' | 'quizzes' | 'songs'>('stories');
   const [searchQuery, setSearchQuery] = useState('');
@@ -887,7 +887,7 @@ export default function AdminContentManagerModal({
                     <View
                       style={[
                         styles.storyThumb16x9List,
-                        { backgroundColor: isDark ? '#1E293B' : '#F1F5F9', borderColor },
+                        { backgroundColor: secondarySurface, borderColor },
                       ]}
                     >
                       {s.coverImageUrl ? (
@@ -1102,7 +1102,7 @@ export default function AdminContentManagerModal({
             style={[
               styles.container,
               {
-                backgroundColor: isDark ? '#0B0F19' : '#FFFDF9',
+                backgroundColor: isDark ? screenBg : '#FFFDF9',
                 paddingTop: safeTop,
               },
             ]}
@@ -1110,7 +1110,7 @@ export default function AdminContentManagerModal({
           >
             <StatusBar
               barStyle={barStyle}
-              backgroundColor={isDark ? '#0B0F19' : '#FFFDF9'}
+              backgroundColor={isDark ? screenBg : '#FFFDF9'}
             />
 
             {/* Top Single-Page Header */}
@@ -1120,7 +1120,11 @@ export default function AdminContentManagerModal({
                   if (storyPreviewMode) setStoryPreviewMode(false);
                   else setShowStoryModal(false);
                 }}
-                style={[styles.closeHeaderBtn, { backgroundColor: cardSurface, borderColor }]}
+                style={
+                  storyPreviewMode
+                    ? styles.backBtnBare
+                    : [styles.closeHeaderBtn, { backgroundColor: cardSurface, borderColor }]
+                }
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 {storyPreviewMode ? (
@@ -1192,8 +1196,8 @@ export default function AdminContentManagerModal({
                     style={[
                       styles.storySectionCard,
                       {
-                        backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                        borderColor: isDark ? '#283149' : '#EAE4D7',
+                        backgroundColor: cardSurface,
+                        borderColor: isDark ? borderColor : '#EAE4D7',
                       },
                     ]}
                   >
@@ -1205,7 +1209,7 @@ export default function AdminContentManagerModal({
                         styles.prominentTitleInput,
                         {
                           color: primaryText,
-                          borderBottomColor: isDark ? '#283149' : '#F1EDE4',
+                          borderBottomColor: isDark ? borderColor : '#F1EDE4',
                         },
                       ]}
                       value={storyTitle}
@@ -1220,8 +1224,8 @@ export default function AdminContentManagerModal({
                         style={[
                           styles.compactMetaInput,
                           {
-                            backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                            borderColor: isDark ? '#2D374E' : '#E7E0D0',
+                            backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                            borderColor: isDark ? borderColor : '#E7E0D0',
                             color: primaryText,
                           },
                         ]}
@@ -1235,8 +1239,8 @@ export default function AdminContentManagerModal({
                         style={[
                           styles.compactMetaInput,
                           {
-                            backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                            borderColor: isDark ? '#2D374E' : '#E7E0D0',
+                            backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                            borderColor: isDark ? borderColor : '#E7E0D0',
                             color: primaryText,
                           },
                         ]}
@@ -1254,8 +1258,8 @@ export default function AdminContentManagerModal({
                     style={[
                       styles.storySectionCard,
                       {
-                        backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                        borderColor: isDark ? '#283149' : '#EAE4D7',
+                        backgroundColor: cardSurface,
+                        borderColor: isDark ? borderColor : '#EAE4D7',
                       },
                     ]}
                   >
@@ -1287,10 +1291,10 @@ export default function AdminContentManagerModal({
                       style={[
                         styles.storyUpload16x9Box,
                         {
-                          backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
+                          backgroundColor: isDark ? secondarySurface : '#FBF8F1',
                           borderColor: storyCoverUrl
                             ? isDark
-                              ? '#2D374E'
+                              ? borderColor
                               : '#E7E0D0'
                             : isDark
                             ? '#7C3AED'
@@ -1339,8 +1343,8 @@ export default function AdminContentManagerModal({
                     style={[
                       styles.storySectionCard,
                       {
-                        backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                        borderColor: isDark ? '#283149' : '#EAE4D7',
+                        backgroundColor: cardSurface,
+                        borderColor: isDark ? borderColor : '#EAE4D7',
                       },
                     ]}
                   >
@@ -1399,8 +1403,8 @@ export default function AdminContentManagerModal({
                               styles.storyBodyTextArea,
                               {
                                 color: primaryText,
-                                backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                                borderColor: isDark ? '#2D374E' : '#EAE4D7',
+                                backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                                borderColor: isDark ? borderColor : '#EAE4D7',
                               },
                             ]}
                             value={storyContent}
@@ -1424,8 +1428,8 @@ export default function AdminContentManagerModal({
                       style={[
                         styles.storyTeluguOptionalArea,
                         {
-                          backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                          borderColor: isDark ? '#2D374E' : '#EAE4D7',
+                          backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                          borderColor: isDark ? borderColor : '#EAE4D7',
                           color: primaryText,
                         },
                       ]}
@@ -1452,8 +1456,8 @@ export default function AdminContentManagerModal({
                   style={[
                     styles.storyActionSecondaryBtn,
                     {
-                      backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                      borderColor: isDark ? '#2D374E' : '#DDD6FE',
+                      backgroundColor: cardSurface,
+                      borderColor: isDark ? borderColor : '#DDD6FE',
                     },
                   ]}
                   onPress={() => persistStory(false)}
@@ -1474,13 +1478,11 @@ export default function AdminContentManagerModal({
                         ? isDark
                           ? '#271E4A'
                           : '#EFE9FE'
-                        : isDark
-                        ? '#161C2E'
-                        : '#FFFFFF',
+                        : cardSurface,
                       borderColor: storyPreviewMode
                         ? '#7C3AED'
                         : isDark
-                        ? '#2D374E'
+                        ? borderColor
                         : '#DDD6FE',
                     },
                   ]}
@@ -1545,7 +1547,7 @@ export default function AdminContentManagerModal({
               style={[
                 styles.container,
                 {
-                  backgroundColor: isDark ? '#0B0F19' : '#FFFDF9',
+                  backgroundColor: isDark ? screenBg : '#FFFDF9',
                   paddingTop: safeTop,
                 },
               ]}
@@ -1553,7 +1555,7 @@ export default function AdminContentManagerModal({
             >
               <StatusBar
                 barStyle={barStyle}
-                backgroundColor={isDark ? '#0B0F19' : '#FFFDF9'}
+                backgroundColor={isDark ? screenBg : '#FFFDF9'}
               />
 
               {/* Top Header */}
@@ -1607,8 +1609,8 @@ export default function AdminContentManagerModal({
                     style={[
                       styles.quizModeSwitch,
                       {
-                        backgroundColor: isDark ? '#161C2E' : '#F3EFE6',
-                        borderColor: isDark ? '#283149' : '#E7E0D0',
+                        backgroundColor: isDark ? secondarySurface : '#F3EFE6',
+                        borderColor: isDark ? borderColor : '#E7E0D0',
                       },
                     ]}
                   >
@@ -1693,8 +1695,8 @@ export default function AdminContentManagerModal({
                       style={[
                         styles.storySectionCard,
                         {
-                          backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                          borderColor: isDark ? '#283149' : '#EAE4D7',
+                          backgroundColor: cardSurface,
+                          borderColor: isDark ? borderColor : '#EAE4D7',
                         },
                       ]}
                     >
@@ -1718,7 +1720,7 @@ export default function AdminContentManagerModal({
                         style={[
                           styles.quizDocUploadCard,
                           {
-                            backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
+                            backgroundColor: isDark ? secondarySurface : '#FBF8F1',
                             borderColor: isDark ? '#7C3AED' : '#C4B5FD',
                           },
                         ]}
@@ -1787,8 +1789,8 @@ export default function AdminContentManagerModal({
                     style={[
                       styles.storySectionCard,
                       {
-                        backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                        borderColor: isDark ? '#283149' : '#EAE4D7',
+                        backgroundColor: cardSurface,
+                        borderColor: isDark ? borderColor : '#EAE4D7',
                       },
                     ]}
                   >
@@ -1800,7 +1802,7 @@ export default function AdminContentManagerModal({
                         styles.prominentTitleInput,
                         {
                           color: primaryText,
-                          borderBottomColor: isDark ? '#283149' : '#F1EDE4',
+                          borderBottomColor: isDark ? borderColor : '#F1EDE4',
                         },
                       ]}
                       value={quizTitle}
@@ -1815,8 +1817,8 @@ export default function AdminContentManagerModal({
                         style={[
                           styles.compactMetaInput,
                           {
-                            backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                            borderColor: isDark ? '#2D374E' : '#E7E0D0',
+                            backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                            borderColor: isDark ? borderColor : '#E7E0D0',
                             color: primaryText,
                           },
                         ]}
@@ -1829,8 +1831,8 @@ export default function AdminContentManagerModal({
                         style={[
                           styles.compactMetaInput,
                           {
-                            backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                            borderColor: isDark ? '#2D374E' : '#E7E0D0',
+                            backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                            borderColor: isDark ? borderColor : '#E7E0D0',
                             color: primaryText,
                           },
                         ]}
@@ -1848,8 +1850,8 @@ export default function AdminContentManagerModal({
                           style={[
                             styles.compactMetaInput,
                             {
-                              backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                              borderColor: isDark ? '#2D374E' : '#E7E0D0',
+                              backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                              borderColor: isDark ? borderColor : '#E7E0D0',
                               color: primaryText,
                             },
                           ]}
@@ -1866,8 +1868,8 @@ export default function AdminContentManagerModal({
                           style={[
                             styles.compactMetaInput,
                             {
-                              backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                              borderColor: isDark ? '#2D374E' : '#E7E0D0',
+                              backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                              borderColor: isDark ? borderColor : '#E7E0D0',
                               color: primaryText,
                             },
                           ]}
@@ -1885,8 +1887,8 @@ export default function AdminContentManagerModal({
                     style={[
                       styles.storySectionCard,
                       {
-                        backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                        borderColor: isDark ? '#283149' : '#EAE4D7',
+                        backgroundColor: cardSurface,
+                        borderColor: isDark ? borderColor : '#EAE4D7',
                       },
                     ]}
                   >
@@ -1918,10 +1920,10 @@ export default function AdminContentManagerModal({
                       style={[
                         styles.storyUpload16x9Box,
                         {
-                          backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
+                          backgroundColor: isDark ? secondarySurface : '#FBF8F1',
                           borderColor: quizThumbnailUrl
                             ? isDark
-                              ? '#2D374E'
+                              ? borderColor
                               : '#E7E0D0'
                             : isDark
                             ? '#7C3AED'
@@ -1970,8 +1972,8 @@ export default function AdminContentManagerModal({
                     style={[
                       styles.storySectionCard,
                       {
-                        backgroundColor: isDark ? '#161C2E' : '#FFFFFF',
-                        borderColor: isDark ? '#283149' : '#EAE4D7',
+                        backgroundColor: cardSurface,
+                        borderColor: isDark ? borderColor : '#EAE4D7',
                       },
                     ]}
                   >
@@ -1990,8 +1992,8 @@ export default function AdminContentManagerModal({
                         style={[
                           styles.quizQCard,
                           {
-                            backgroundColor: isDark ? '#1E2538' : '#FBF8F1',
-                            borderColor: isDark ? '#2D374E' : '#E7E0D0',
+                            backgroundColor: isDark ? secondarySurface : '#FBF8F1',
+                            borderColor: isDark ? borderColor : '#E7E0D0',
                           },
                         ]}
                       >
@@ -2046,8 +2048,8 @@ export default function AdminContentManagerModal({
                           style={[
                             styles.quizFieldInput,
                             {
-                              backgroundColor: isDark ? '#141A29' : '#FFFFFF',
-                              borderColor: isDark ? '#2D374E' : '#E2DDD2',
+                              backgroundColor: isDark ? cardSurface : '#FFFFFF',
+                              borderColor: isDark ? borderColor : '#E2DDD2',
                               color: primaryText,
                             },
                           ]}
@@ -2065,8 +2067,8 @@ export default function AdminContentManagerModal({
                           style={[
                             styles.quizFieldInput,
                             {
-                              backgroundColor: isDark ? '#141A29' : '#FFFFFF',
-                              borderColor: isDark ? '#2D374E' : '#E2DDD2',
+                              backgroundColor: isDark ? cardSurface : '#FFFFFF',
+                              borderColor: isDark ? borderColor : '#E2DDD2',
                               color: primaryText,
                             },
                           ]}
@@ -2101,12 +2103,12 @@ export default function AdminContentManagerModal({
                                       ? 'rgba(16, 185, 129, 0.12)'
                                       : '#ECFDF5'
                                     : isDark
-                                    ? '#141A29'
+                                    ? cardSurface
                                     : '#FFFFFF',
                                   borderColor: isCorrect
                                     ? '#10B981'
                                     : isDark
-                                    ? '#2D374E'
+                                    ? borderColor
                                     : '#E2DDD2',
                                 },
                               ]}
@@ -2118,7 +2120,7 @@ export default function AdminContentManagerModal({
                                     backgroundColor: isCorrect
                                       ? '#10B981'
                                       : isDark
-                                      ? '#283149'
+                                      ? '#27272A'
                                       : '#EFECE6',
                                   },
                                 ]}
@@ -2146,7 +2148,7 @@ export default function AdminContentManagerModal({
                                     styles.quizOptionSubInput,
                                     {
                                       color: primaryText,
-                                      borderBottomColor: isDark ? '#283149' : '#EEE9DE',
+                                      borderBottomColor: isDark ? borderColor : '#EEE9DE',
                                     },
                                   ]}
                                   value={opt}
@@ -2191,8 +2193,8 @@ export default function AdminContentManagerModal({
                           style={[
                             styles.quizFieldInput,
                             {
-                              backgroundColor: isDark ? '#141A29' : '#FFFFFF',
-                              borderColor: isDark ? '#2D374E' : '#E2DDD2',
+                              backgroundColor: isDark ? cardSurface : '#FFFFFF',
+                              borderColor: isDark ? borderColor : '#E2DDD2',
                               color: primaryText,
                               marginTop: 4,
                             },
@@ -2211,8 +2213,8 @@ export default function AdminContentManagerModal({
                           style={[
                             styles.quizFieldInput,
                             {
-                              backgroundColor: isDark ? '#141A29' : '#FFFFFF',
-                              borderColor: isDark ? '#2D374E' : '#E2DDD2',
+                              backgroundColor: isDark ? cardSurface : '#FFFFFF',
+                              borderColor: isDark ? borderColor : '#E2DDD2',
                               color: primaryText,
                             },
                           ]}
@@ -2420,13 +2422,13 @@ export default function AdminContentManagerModal({
                     <TouchableOpacity
                       style={[
                         styles.uploadImageBtn,
-                        { flex: 1, backgroundColor: isDark ? '#1E3A8A' : 'rgba(37, 99, 235, 0.1)', borderColor: '#3B82F6' },
+                        { flex: 1, backgroundColor: isDark ? secondarySurface : 'rgba(37, 99, 235, 0.1)', borderColor: isDark ? borderColor : '#3B82F6' },
                       ]}
                       onPress={handlePickAudioFile}
                       activeOpacity={0.8}
                     >
-                      <Upload size={14} color={accentBlue} />
-                      <Text style={[styles.uploadImageBtnText, { color: accentBlue }]} numberOfLines={1}>
+                      <Upload size={14} color={isDark ? primaryText : accentBlue} />
+                      <Text style={[styles.uploadImageBtnText, { color: isDark ? primaryText : accentBlue }]} numberOfLines={1}>
                         {songAudioName ? `Audio: ${songAudioName}` : 'Attach Audio (MP3)'}
                       </Text>
                     </TouchableOpacity>
@@ -2434,13 +2436,13 @@ export default function AdminContentManagerModal({
                     <TouchableOpacity
                       style={[
                         styles.uploadImageBtn,
-                        { flex: 1, backgroundColor: isDark ? '#1E3A8A' : 'rgba(37, 99, 235, 0.1)', borderColor: '#3B82F6' },
+                        { flex: 1, backgroundColor: isDark ? secondarySurface : 'rgba(37, 99, 235, 0.1)', borderColor: isDark ? borderColor : '#3B82F6' },
                       ]}
                       onPress={handlePickSongThumbnail}
                       activeOpacity={0.8}
                     >
-                      <Upload size={14} color={accentBlue} />
-                      <Text style={[styles.uploadImageBtnText, { color: accentBlue }]} numberOfLines={1}>
+                      <Upload size={14} color={isDark ? primaryText : accentBlue} />
+                      <Text style={[styles.uploadImageBtnText, { color: isDark ? primaryText : accentBlue }]} numberOfLines={1}>
                         {songThumbnailUrl ? 'Change Thumbnail' : 'Pick Thumbnail'}
                       </Text>
                     </TouchableOpacity>
@@ -2612,6 +2614,11 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: '#94A3B8',
     marginTop: 2,
+  },
+  backBtnBare: {
+    padding: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   closeHeaderBtn: {
     width: 36,
@@ -3199,7 +3206,7 @@ const styles = StyleSheet.create({
   },
   storySectionCard: {
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
     padding: 15,
     gap: 10,
   },

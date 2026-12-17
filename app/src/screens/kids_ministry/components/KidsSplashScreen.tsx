@@ -115,14 +115,11 @@ export default function KidsSplashScreen({
       <View style={styles.topBar}>
         <TouchableOpacity
           onPress={onBack}
-          style={[
-            styles.backBtn,
-            { backgroundColor: palette.backCircle, borderColor: palette.backBorder },
-          ]}
+          style={styles.backBtn}
           activeOpacity={0.8}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ArrowLeft size={20} color={palette.title} strokeWidth={2.5} />
+          <ArrowLeft size={22} color={palette.title} strokeWidth={2.5} />
         </TouchableOpacity>
       </View>
 
@@ -293,10 +290,7 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 1,
+    padding: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

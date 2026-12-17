@@ -449,16 +449,20 @@ class ServiceRosterService {
       startDate?: string;
       endDate?: string;
       limitCount?: number;
+      source?: 'default' | 'cache' | 'server';
     }
   ): Promise<ServicePlan[]> {
     try {
       const col = this.getServicePlansCol(churchId);
       const maxFetch = filter?.limitCount ? Math.max(filter.limitCount * 2, 40) : 80;
+      const getOpts = filter?.source === 'cache' ? ({ source: 'cache' } as any) : undefined;
       let snap;
       try {
-        snap = await col.orderBy('date', 'desc').limit(maxFetch).get();
+        const q = col.orderBy('date', 'desc').limit(maxFetch);
+        snap = getOpts ? await q.get(getOpts) : await q.get();
       } catch {
-        snap = await col.limit(maxFetch).get();
+        const q = col.limit(maxFetch);
+        snap = getOpts ? await q.get(getOpts) : await q.get();
       }
       let list = snap.docs.map((doc: any) => ({
         id: doc.id,

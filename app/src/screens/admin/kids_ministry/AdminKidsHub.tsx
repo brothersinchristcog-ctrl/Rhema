@@ -102,7 +102,8 @@ const formatDateMonthYear = (dateStr: string | null | undefined): string => {
 
 export default function AdminKidsHub({ navigation }: any) {
   const insets = useSafeAreaInsets();
-  const { isDark, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, borderColor, barStyle } = useAdminTheme();
+  const { isDark, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, barStyle } = useAdminTheme();
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
   const { member } = useAuth();
   const churchId = member?.churchId || 'rhema';
   const adminTabCtx = useContext(AdminTabContext);
@@ -493,17 +494,17 @@ export default function AdminKidsHub({ navigation }: any) {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: screenBg, paddingTop: insets.top }]}>
+    <View style={[styles.container, { backgroundColor: screenBg, paddingTop: adminTabCtx ? 0 : insets.top }]}>
       <StatusBar barStyle={barStyle} backgroundColor={screenBg} />
 
       {/* ── TOP NAV HEADER ── */}
       <View style={[styles.headerRow, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
         <TouchableOpacity
-          style={[styles.backBtn, { backgroundColor: secondarySurface }]}
+          style={styles.backBtnBare}
           onPress={handleBack}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ArrowLeft size={20} color={primaryText} strokeWidth={2.4} />
+          <ArrowLeft size={22} color={primaryText} strokeWidth={2.4} />
         </TouchableOpacity>
 
         <View style={styles.headerTitles}>
@@ -712,9 +713,6 @@ export default function AdminKidsHub({ navigation }: any) {
 
                 return (
                   <View style={[styles.sessionHeroCard, { backgroundColor: cardSurface, borderColor }]}>
-                    {/* Program Color Accent Strip */}
-                    <View style={[styles.programCardAccentBar, { backgroundColor: visual.accentColor }]} />
-
                     <View style={styles.sessionCardBody}>
                       {/* Header Row: Icon + Program Name (+ Single Category Badge if distinct) + Status Pill */}
                       <View style={styles.sessionHeaderRow}>
@@ -1535,49 +1533,60 @@ export default function AdminKidsHub({ navigation }: any) {
           {/* ==================================================== */}
           {activeTab === 'classes' && (
             <View style={{ gap: 14 }}>
-              {/* Annual Age Promotion Center Banner */}
+              {/* Annual Age Promotion Center Card */}
               <View style={[styles.promotionBannerCard, { backgroundColor: cardSurface, borderColor }]}>
                 <View style={styles.promotionBannerHeader}>
-                  <View style={styles.gradIconBox}>
-                    <GraduationCap size={22} color="#FBBF24" />
+                  <View style={[styles.gradIconBox, { backgroundColor: secondarySurface, borderColor }]}>
+                    <GraduationCap size={20} color={primaryText} strokeWidth={2.1} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.promotionBannerTitle, { color: primaryText }]}>Annual Age Promotion Center</Text>
+                    <Text style={[styles.promotionBannerTitle, { color: primaryText }]}>
+                      Annual Age Promotion Center
+                    </Text>
                     <Text style={[styles.promotionBannerSub, { color: secondaryText }]}>
                       {promotionCandidates.length > 0
                         ? `${promotionCandidates.length} children ready to graduate to next Sunday School tier`
                         : 'All children currently in their age-appropriate classes'}
                     </Text>
                   </View>
-                  <TouchableOpacity
-                    style={styles.promotionActionBtn}
-                    onPress={() => setShowPromotionModal(true)}
-                    activeOpacity={0.88}
-                  >
-                    <Text style={styles.promotionActionText}>
-                      {promotionCandidates.length > 0 ? `Review (${promotionCandidates.length})` : 'Manage'}
-                    </Text>
-                  </TouchableOpacity>
                 </View>
+
+                <TouchableOpacity
+                  style={[styles.promotionActionBtn, { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' }]}
+                  onPress={() => setShowPromotionModal(true)}
+                  activeOpacity={0.88}
+                >
+                  <Text style={[styles.promotionActionText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                    {promotionCandidates.length > 0 ? `Review (${promotionCandidates.length})` : 'Manage'}
+                  </Text>
+                </TouchableOpacity>
               </View>
 
-              {/* Classes Action Header Bar */}
+              {/* Classes Action Header Card */}
               <View style={[styles.classesActionBar, { backgroundColor: cardSurface, borderColor }]}>
-                <View style={{ flex: 1, marginRight: 10 }}>
-                  <Text style={[styles.classesHeaderTitle, { color: primaryText }]} numberOfLines={1}>
-                    Sunday School Classes ({classes.length})
-                  </Text>
-                  <Text style={[styles.classesHeaderSub, { color: secondaryText }]} numberOfLines={2}>
-                    Create, edit, or delete classrooms
-                  </Text>
+                <View style={styles.classesActionHeaderRow}>
+                  <View style={[styles.gradIconBox, { backgroundColor: secondarySurface, borderColor }]}>
+                    <Users size={19} color={primaryText} strokeWidth={2.1} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.classesHeaderTitle, { color: primaryText }]}>
+                      Sunday School Classes ({classes.length})
+                    </Text>
+                    <Text style={[styles.classesHeaderSub, { color: secondaryText }]}>
+                      Create, edit, or delete classrooms
+                    </Text>
+                  </View>
                 </View>
+
                 <TouchableOpacity
-                  style={styles.createClassBtn}
+                  style={[styles.createClassBtn, { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' }]}
                   onPress={handleOpenCreateClass}
                   activeOpacity={0.85}
                 >
-                  <Plus size={14} color="#000000" strokeWidth={2.8} />
-                  <Text style={styles.createClassBtnText}>Create Class</Text>
+                  <Plus size={14} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={2.8} />
+                  <Text style={[styles.createClassBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                    Create Class
+                  </Text>
                 </TouchableOpacity>
               </View>
 
@@ -1589,12 +1598,21 @@ export default function AdminKidsHub({ navigation }: any) {
                     Create your first classroom to start assigning children and teachers.
                   </Text>
                   <TouchableOpacity
-                    style={styles.createClassBtn}
+                    style={[
+                      styles.createClassBtn,
+                      {
+                        backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
+                        alignSelf: 'stretch',
+                        marginTop: 4,
+                      },
+                    ]}
                     onPress={handleOpenCreateClass}
                     activeOpacity={0.85}
                   >
-                    <Plus size={14} color="#000000" strokeWidth={2.8} />
-                    <Text style={styles.createClassBtnText}>Create First Class</Text>
+                    <Plus size={14} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={2.8} />
+                    <Text style={[styles.createClassBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                      Create First Class
+                    </Text>
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -1606,27 +1624,29 @@ export default function AdminKidsHub({ navigation }: any) {
                     enrolledInClass >= capacity
                       ? '#EF4444'
                       : percent > 75
-                      ? '#FBBF24'
+                      ? '#F59E0B'
                       : '#10B981';
 
                   return (
                     <View key={cls.id} style={[styles.classCard, { backgroundColor: cardSurface, borderColor }]}>
                       <View style={styles.classCardHeader}>
-                        <View style={{ flex: 1 }}>
-                          <View style={styles.tierTag}>
-                            <Text style={styles.tierTagText}>
+                        <View style={{ flex: 1, paddingRight: 12 }}>
+                          <View style={[styles.tierTag, { backgroundColor: secondarySurface, borderColor }]}>
+                            <Text style={[styles.tierTagText, { color: secondaryText }]}>
                               {cls.tier === 'mixed'
                                 ? 'Mixed Age Group · All Ages'
                                 : `Age ${cls.ageRange?.min ?? 0}–${cls.ageRange?.max ?? 14} yrs`}
                             </Text>
                           </View>
-                          <Text style={[styles.classTitle, { color: primaryText }]}>{cls.name}</Text>
-                          <Text style={[styles.classSchedule, { color: secondaryText }]}>
+                          <Text style={[styles.classTitle, { color: primaryText }]} numberOfLines={2}>
+                            {cls.name}
+                          </Text>
+                          <Text style={[styles.classSchedule, { color: secondaryText }]} numberOfLines={1}>
                             {cls.roomNumber} · {cls.schedule?.dayOfWeek || 'Sunday'}s {cls.schedule?.startTime || '09:30'}–{cls.schedule?.endTime || '11:30'}
                           </Text>
                         </View>
 
-                        <View style={styles.capacityBadge}>
+                        <View style={[styles.capacityBadge, { backgroundColor: secondarySurface, borderColor }]}>
                           <Text style={[styles.capacityText, { color: barColor }]}>
                             {enrolledInClass} / {capacity}
                           </Text>
@@ -1656,29 +1676,29 @@ export default function AdminKidsHub({ navigation }: any) {
 
                         <View style={styles.classActionsRow}>
                           <TouchableOpacity
-                            style={styles.deleteClassBtn}
+                            style={[styles.deleteClassBtn, { backgroundColor: secondarySurface, borderColor }]}
                             onPress={() => handleDeleteClass(cls, enrolledInClass)}
                             activeOpacity={0.8}
                           >
-                            <Trash2 size={12} color="#EF4444" />
-                            <Text style={styles.deleteClassBtnText}>Delete</Text>
+                            <Trash2 size={12} color={primaryText} />
+                            <Text style={[styles.deleteClassBtnText, { color: primaryText }]}>Delete</Text>
                           </TouchableOpacity>
 
                           <TouchableOpacity
-                            style={[styles.editClassBtn, { backgroundColor: secondarySurface }]}
+                            style={[styles.editClassBtn, { backgroundColor: secondarySurface, borderColor }]}
                             onPress={() => handleOpenEditClass(cls)}
                             activeOpacity={0.8}
                           >
-                            <Edit3 size={12} color={secondaryText} />
-                            <Text style={[styles.editClassBtnText, { color: secondaryText }]}>Edit</Text>
+                            <Edit3 size={12} color={primaryText} />
+                            <Text style={[styles.editClassBtnText, { color: primaryText }]}>Edit</Text>
                           </TouchableOpacity>
 
                           <TouchableOpacity
-                            style={styles.viewRosterBtn}
+                            style={[styles.viewRosterBtn, { backgroundColor: isDark ? '#FFFFFF' : '#0F172A' }]}
                             onPress={() => setSelectedClassForRoster(cls)}
-                            activeOpacity={0.8}
+                            activeOpacity={0.85}
                           >
-                            <Text style={styles.viewRosterText}>
+                            <Text style={[styles.viewRosterText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
                               Roster ({enrolledInClass}) &rsaquo;
                             </Text>
                           </TouchableOpacity>
@@ -2157,15 +2177,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingTop: 4,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#18181B',
   },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#18181B',
+  backBtnBare: {
+    padding: 6,
+    marginRight: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2244,13 +2263,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   scroll: {
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 14,
     paddingBottom: 40,
     gap: 16,
   },
   sessionHeroCard: {
     borderRadius: 22,
-    borderWidth: 1,
+    borderWidth: 1.2,
     overflow: 'hidden',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
@@ -2260,7 +2280,7 @@ const styles = StyleSheet.create({
   },
   compactEmptySessionCard: {
     borderRadius: 18,
-    borderWidth: 1,
+    borderWidth: 1.2,
     padding: 14,
     gap: 11,
     shadowColor: '#0F172A',
@@ -2304,10 +2324,6 @@ const styles = StyleSheet.create({
   compactCreateSessionBtnText: {
     fontSize: 12.5,
     fontWeight: '800',
-  },
-  programCardAccentBar: {
-    height: 4,
-    width: '100%',
   },
   sessionCardBody: {
     padding: 16,
@@ -2590,7 +2606,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 14,
     paddingHorizontal: 14,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderColor: '#1E293B',
   },
   kpiHeaderRow: {
@@ -2641,7 +2657,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 12,
     paddingHorizontal: 11,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderColor: '#1E293B',
     position: 'relative',
   },
@@ -2679,7 +2695,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0F172A',
     borderRadius: 14,
     padding: 13,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderColor: '#1E293B',
   },
   portalCardHeader: {
@@ -2732,7 +2748,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#18181B',
     borderRadius: 18,
     padding: 14,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderColor: '#27272A',
     flexDirection: 'row',
     alignItems: 'center',
@@ -2776,6 +2792,7 @@ const styles = StyleSheet.create({
   emptyCard: {
     backgroundColor: '#18181B',
     borderRadius: 16,
+    borderWidth: 1.2,
     padding: 24,
     alignItems: 'center',
   },
@@ -2787,7 +2804,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#18181B',
     borderRadius: 20,
     padding: 14,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderColor: '#27272A',
     gap: 10,
   },
@@ -3040,19 +3057,16 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   classCard: {
-    backgroundColor: '#18181B',
-    borderRadius: 20,
+    borderRadius: 18,
     padding: 16,
-    borderWidth: 1,
-    borderColor: '#27272A',
-    gap: 10,
+    borderWidth: 1.2,
+    gap: 11,
   },
   promotionBannerCard: {
-    backgroundColor: '#18181B',
     borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#27272A',
+    padding: 16,
+    borderWidth: 1.2,
+    gap: 12,
   },
   promotionBannerHeader: {
     flexDirection: 'row',
@@ -3062,76 +3076,72 @@ const styles = StyleSheet.create({
   gradIconBox: {
     width: 42,
     height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
+    borderRadius: 14,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   promotionBannerTitle: {
-    fontSize: 14,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    fontSize: 15,
     fontWeight: '800',
-    color: '#FFFFFF',
+    letterSpacing: -0.2,
   },
   promotionBannerSub: {
-    fontSize: 11,
-    color: '#9CA3AF',
+    fontSize: 12,
     marginTop: 2,
-    lineHeight: 15,
+    lineHeight: 17,
   },
   promotionActionBtn: {
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    width: '100%',
+    paddingVertical: 11,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   promotionActionText: {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '800',
-    color: '#000000',
   },
   capacityBarTrack: {
     height: 6,
-    backgroundColor: '#27272A',
-    borderRadius: 3,
+    borderRadius: 999,
     overflow: 'hidden',
-    marginTop: 4,
+    marginTop: 2,
   },
   capacityBarFill: {
     height: '100%',
-    borderRadius: 3,
+    borderRadius: 999,
   },
   classActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    flexWrap: 'wrap',
     gap: 8,
   },
   editClassBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#27272A',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   editClassBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   viewRosterBtn: {
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    flex: 1.35,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: 999,
   },
   viewRosterText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FBBF24',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   classCardHeader: {
     flexDirection: 'row',
@@ -3139,51 +3149,51 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   tierTag: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
     alignSelf: 'flex-start',
-    marginBottom: 4,
+    marginBottom: 6,
   },
   tierTagText: {
-    color: '#93C5FD',
-    fontSize: 10,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    fontSize: 10.5,
     fontWeight: '700',
   },
   classTitle: {
-    fontSize: 17,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontSize: 16.5,
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   classSchedule: {
-    fontSize: 11,
-    color: '#9CA3AF',
-    marginTop: 2,
+    fontSize: 12,
+    marginTop: 3,
   },
   capacityBadge: {
-    alignItems: 'flex-end',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    minWidth: 74,
   },
   capacityText: {
-    fontSize: 16,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: '900',
-    color: '#34D399',
+    fontSize: 14.5,
+    fontWeight: '800',
   },
   capacitySub: {
     fontSize: 10,
-    color: '#9CA3AF',
+    fontWeight: '600',
+    marginTop: 1,
   },
   classFooter: {
     flexDirection: 'column',
     gap: 10,
   },
   teacherName: {
-    fontSize: 11,
-    color: '#D4D4D8',
-    fontWeight: '500',
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   viewRosterLink: {
     fontSize: 11,
@@ -3194,7 +3204,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#18181B',
     borderRadius: 18,
     padding: 14,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderColor: '#27272A',
     flexDirection: 'row',
     alignItems: 'center',
@@ -3215,7 +3225,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#18181B',
     borderRadius: 18,
     padding: 16,
-    borderWidth: 1,
+    borderWidth: 1.2,
     borderColor: '#27272A',
     gap: 6,
   },
@@ -3256,81 +3266,69 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   classesActionBar: {
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1.2,
+    gap: 12,
+  },
+  classesActionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: '#18181B',
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: '#27272A',
-    overflow: 'hidden',
+    gap: 12,
   },
   classesHeaderTitle: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: '800',
-    color: '#FFFFFF',
+    letterSpacing: -0.2,
   },
   classesHeaderSub: {
-    fontSize: 11,
-    color: '#9CA3AF',
+    fontSize: 12,
     marginTop: 2,
-    lineHeight: 15,
+    lineHeight: 17,
   },
   createClassBtn: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
-    gap: 5,
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 999,
   },
   createClassBtnText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
-    color: '#000000',
   },
   emptyClassesCard: {
-    backgroundColor: '#18181B',
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#27272A',
+    borderWidth: 1.2,
     gap: 8,
   },
   emptyClassesTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#FFFFFF',
     marginTop: 4,
   },
   emptyClassesSub: {
     fontSize: 12,
-    color: '#9CA3AF',
     textAlign: 'center',
     marginBottom: 8,
   },
   deleteClassBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    justifyContent: 'center',
+    gap: 5,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingVertical: 9,
+    borderRadius: 999,
   },
   deleteClassBtnText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
-    color: '#EF4444',
   },
 });

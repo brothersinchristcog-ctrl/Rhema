@@ -81,18 +81,11 @@ export default function AdminCelebrationsThemePicker({ onBack, onSelectTheme, on
       ]}>
         <TouchableOpacity 
           onPress={onBack} 
-          style={[
-            styles.backBtn,
-            {
-              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#FFFFFF',
-              borderColor: isDark ? 'rgba(255, 255, 255, 0.3)' : '#CBD5E1',
-              borderWidth: 1.5,
-              marginRight: 0,
-            }
-          ]}
+          style={styles.backBtn}
           activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <ArrowLeft size={20} color={isDark ? '#FFFFFF' : '#000000'} strokeWidth={2.2} />
+          <ArrowLeft size={22} color={isDark ? '#FFFFFF' : '#000000'} strokeWidth={2.2} />
         </TouchableOpacity>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={[styles.eyebrow, { color: isDark ? '#A1A1AA' : '#B88A2E', textAlign: 'center' }]}>PREPARE WISH</Text>
@@ -161,16 +154,8 @@ const styles = createAdminThemedStyles(StyleSheet.create({
   backBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-    marginRight: 16,
   },
   headerTextContainer: {
     justifyContent: 'center',

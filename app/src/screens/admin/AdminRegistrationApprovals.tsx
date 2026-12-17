@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useContext } from 'react';
 import {
   StyleSheet,
   View,
@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  ChevronLeft,
+  ArrowLeft,
   CheckCircle,
   XCircle,
   Search,
@@ -39,6 +39,7 @@ import {
 import FirestoreService, { RegistrationRequest } from '../../services/FirestoreService';
 import { useAuth } from '../../context/AuthContext';
 import { useChurch } from '../../context/ChurchContext';
+import { AdminTabContext } from '../../context/AdminTabContext';
 import { RHEMA_CHURCH_ID } from '../../constants/ChurchConfig';
 import { useAdminTheme } from '../../utils/adminThemeHelper';
 import {
@@ -65,6 +66,8 @@ const PRESET_REASONS = [
 export default function AdminRegistrationApprovals({ navigation }: any) {
   const { user, member } = useAuth();
   const { activeChurch } = useChurch();
+  const { activeTab: adminActiveTab, setActiveTab: setAdminTab } = useContext(AdminTabContext);
+  const isInsideAdminNavigator = adminActiveTab !== 0;
   const churchId = activeChurch?.id || RHEMA_CHURCH_ID;
   const {
     isDark,
@@ -643,15 +646,24 @@ export default function AdminRegistrationApprovals({ navigation }: any) {
   return (
     <View style={[styles.container, { backgroundColor: screenBg }]}>
       <StatusBar barStyle={barStyle} backgroundColor={screenBg} />
-      <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+      <SafeAreaView style={{ flex: 1 }} edges={isInsideAdminNavigator ? ['bottom'] : ['top', 'bottom']}>
         {/* Top Header */}
         <View style={[styles.header, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
           <TouchableOpacity
             style={styles.backBtn}
-            onPress={() => navigation.goBack()}
+            onPress={() => {
+              if (isInsideAdminNavigator) {
+                setAdminTab(0);
+              } else if (navigation?.canGoBack?.()) {
+                navigation.goBack();
+              } else {
+                setAdminTab(0);
+              }
+            }}
             activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <ChevronLeft color={primaryText} size={22} />
+            <ArrowLeft color={isDark ? '#FFFFFF' : '#0F172A'} size={22} strokeWidth={2.2} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <Text style={[styles.headerTitle, { color: primaryText }]}>Registration Approvals</Text>
@@ -957,13 +969,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingTop: 6,
+    paddingBottom: 10,
     borderBottomWidth: 1,
   },
   backBtn: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
+    width: 40,
+    height: 40,
+    alignItems: 'flex-start',
     justifyContent: 'center',
   },
   headerCenter: {
