@@ -524,14 +524,11 @@ export default function EnrollChildModal({
               {/* Top-left Back Arrow Button */}
               <TouchableOpacity
                 onPress={onClose}
-                style={[
-                  styles.heroBackBtn,
-                  { backgroundColor: isDark ? 'rgba(15, 23, 42, 0.88)' : '#FFFFFF' },
-                ]}
+                style={styles.heroBackBtn}
                 hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                 activeOpacity={0.85}
               >
-                <ArrowLeft size={20} color={isDark ? '#FFFFFF' : '#1E1B4B'} strokeWidth={2.5} />
+                <ArrowLeft size={22} color={isDark ? '#FFFFFF' : '#1E1B4B'} strokeWidth={2.5} />
               </TouchableOpacity>
 
               {/* Hero Title & Subtitle */}
@@ -1123,16 +1120,10 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   heroBackBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    padding: 6,
+    alignSelf: 'flex-start',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
   },
   heroTitleBlock: {
     marginTop: 14,

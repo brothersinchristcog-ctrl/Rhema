@@ -14,6 +14,7 @@ import {
   RefreshControl,
   Modal,
   Animated,
+  Easing,
   KeyboardAvoidingView,
   Linking
 } from 'react-native';
@@ -57,6 +58,12 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { documentDirectory, copyAsync } from 'expo-file-system/legacy';
 import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHelper';
+import {
+  getInstantMemory,
+  makeScopedCacheKey,
+  readInstantCache,
+  writeInstantCache,
+} from '../../utils/instantCache';
 
 const { width } = Dimensions.get('window');
 
@@ -82,13 +89,30 @@ const FONTS = {
   sans: Platform.OS === 'ios' ? 'System' : 'sans-serif',
 };
 
+interface CachedPrayers {
+  churchId: string;
+  prayers: any[];
+  timestamp: number;
+}
+let memoryPrayersCache: CachedPrayers | null = null;
+
 
 export default function AdminPrayerModeration({ navigation, route, routeParams }: any) {
   const { isDark, colors: adminColors, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, borderColor: adminBorderColor, appFontFamily, barStyle, scaleFont } = useAdminTheme();
-  const { member } = useAuth();
+  const { member, user } = useAuth();
   const { activeChurch } = useChurch();
   const { setActiveTab } = React.useContext(AdminTabContext);
-  const adminName = member?.name || 'Administrator';
+  const approverUid = user?.uid || member?.id || '';
+  const adminName =
+    (member?.name || '').trim() ||
+    ((member as any)?.fullName || '').trim() ||
+    ((member as any)?.displayName || '').trim() ||
+    [member?.firstName, member?.lastName].filter(Boolean).join(' ').trim() ||
+    ((member as any)?.Name || '').trim() ||
+    (user?.displayName || '').trim() ||
+    (activeChurch?.pastorName || '').trim() ||
+    (activeChurch?.adminName || '').trim() ||
+    'Administrator';
   const targetPrayerId = routeParams?.prayerId || routeParams?.requestId || route?.params?.prayerId || route?.params?.requestId;
   const targetPrayerTimestamp = routeParams?.timestamp || route?.params?.timestamp || '';
   const scrollViewRef = useRef<ScrollView>(null);
@@ -99,12 +123,38 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
   const [detailPrayer, setDetailPrayer] = useState<any | null>(null);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [activeStatFilter, setActiveStatFilter] = useState<'all' | 'pending' | 'answered'>('all');
+  const churchId = activeChurch?.id || 'default';
   const churchName = activeChurch?.name || 'Church';
   const churchLogo = activeChurch?.theme?.logoUrl || null;
+  const prayersCacheKey = React.useMemo(
+    () => makeScopedCacheKey('admin_prayers_v1', churchId, 'admin'),
+    [churchId]
+  );
 
-  const [prayers, setPrayers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [prayers, setPrayers] = useState<any[]>(() => {
+    const diskMem = getInstantMemory<CachedPrayers>(prayersCacheKey);
+    if (diskMem && diskMem.churchId === churchId && Array.isArray(diskMem.prayers)) {
+      return diskMem.prayers;
+    }
+    if (memoryPrayersCache && memoryPrayersCache.churchId === churchId) {
+      return memoryPrayersCache.prayers;
+    }
+    return [];
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    const diskMem = getInstantMemory<CachedPrayers>(prayersCacheKey);
+    if (diskMem && diskMem.churchId === churchId && diskMem.prayers?.length > 0) {
+      return false;
+    }
+    if (memoryPrayersCache && memoryPrayersCache.churchId === churchId && memoryPrayersCache.prayers.length > 0) {
+      return false;
+    }
+    return true;
+  });
   const [refreshing, setRefreshing] = useState(false);
+  const prayersCountRef = useRef(prayers.length);
+  prayersCountRef.current = prayers.length;
+  const spinnerAnim = useRef(new Animated.Value(0)).current;
   const [showPicker, setShowPicker] = useState(false);
   const [showPostAs, setShowPostAs] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -229,19 +279,107 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
     'Anonymous'
   ];
 
+  useEffect(() => {
+    if (!loading || refreshing) return;
+    spinnerAnim.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(spinnerAnim, {
+        toValue: 1,
+        duration: 850,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [loading, refreshing, spinnerAnim]);
+
+  const persistPrayersCache = useCallback((list: any[]) => {
+    const nextCache: CachedPrayers = {
+      churchId,
+      prayers: list,
+      timestamp: Date.now(),
+    };
+    memoryPrayersCache = nextCache;
+    setTimeout(() => {
+      writeInstantCache(prayersCacheKey, nextCache).catch(() => {});
+    }, 0);
+  }, [churchId, prayersCacheKey]);
+
   const fetchPrayers = useCallback(async (isRefreshing = false) => {
-    if (!isRefreshing) setLoading(true);
+    let hasPaintedInstant = Boolean(
+      (memoryPrayersCache && memoryPrayersCache.churchId === churchId && memoryPrayersCache.prayers.length > 0) ||
+      prayersCountRef.current > 0
+    );
+
+    if (!isRefreshing && !hasPaintedInstant) {
+      setLoading(true);
+      // 0a. Persisted disk cache lookup (~5ms)
+      readInstantCache<CachedPrayers>(prayersCacheKey, 10 * 60 * 1000)
+        .then(cached => {
+          if (cached?.data?.prayers?.length && !hasPaintedInstant) {
+            memoryPrayersCache = cached.data;
+            hasPaintedInstant = true;
+            setPrayers(cached.data.prayers);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+
+      // 0b. Firestore local SQLite cache fallback (~5ms, single query without N+1 comments)
+      FirestoreService.getPrayerRequests({ isAdmin: true, source: 'cache', skipComments: true })
+        .then(cachedList => {
+          if (!hasPaintedInstant && Array.isArray(cachedList) && cachedList.length > 0) {
+            hasPaintedInstant = true;
+            setPrayers(cachedList);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+    }
+
     try {
-      const data = await FirestoreService.getPrayerRequests({ isAdmin: true });
-      setPrayers(data);
-    } catch (error) {
-      console.error('Error fetching admin prayers:', error);
-      Alert.alert('Error', 'Failed to load prayer requests from Salesforce.');
-    } finally {
+      // 1. Fast primary load without waiting on 120 comment subcollections
+      const fastData = await FirestoreService.getPrayerRequests({ isAdmin: true, skipComments: true });
+      if (Array.isArray(fastData)) {
+        hasPaintedInstant = true;
+        // Preserve already-cached replies per prayer ID while comments hydrate in background
+        setPrayers(prev => {
+          const prevRepliesById = new Map<string, any[]>();
+          prev.forEach(item => {
+            if (item?.id && Array.isArray(item.replies) && item.replies.length > 0) {
+              prevRepliesById.set(item.id, item.replies);
+            }
+          });
+          const merged = fastData.map(item => ({
+            ...item,
+            replies: prevRepliesById.get(item.id) || item.replies || [],
+          }));
+          persistPrayersCache(merged);
+          return merged;
+        });
+      }
       setLoading(false);
       setRefreshing(false);
+
+      // 2. Background hydration for full replies/comments
+      FirestoreService.getPrayerRequests({ isAdmin: true })
+        .then(fullData => {
+          if (Array.isArray(fullData)) {
+            setPrayers(fullData);
+            persistPrayersCache(fullData);
+          }
+        })
+        .catch(() => {});
+    } catch (error) {
+      console.error('Error fetching admin prayers:', error);
+      setLoading(false);
+      setRefreshing(false);
+      if (!hasPaintedInstant) {
+        Alert.alert('Error', 'Failed to load prayer requests.');
+      }
     }
-  }, []);
+  }, [churchId, prayersCacheKey, persistPrayersCache]);
 
   const clearPrayerDeepLinkParams = useCallback(() => {
     navigation?.setParams?.({
@@ -329,7 +467,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
       if (responseText && responseText.trim()) {
         await FirestoreService.addPrayerComment(id, responseText.trim(), adminName, 'admin');
       }
-      await FirestoreService.markAsAnswered(id, responseText, adminName, true, verse);
+      await FirestoreService.markAsAnswered(id, responseText, adminName, true, verse, approverUid);
       
       setAdminResponses(prev => {
         const next = {...prev};
@@ -347,6 +485,8 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
         ...p,
         isAnswered: true,
         isPublic: true,
+        lastAdminName: adminName,
+        approvedByName: adminName,
         bibleVerse: verse?.reference || p.bibleVerse,
         verseReference: verse?.reference || p.verseReference,
         verseText: verse?.text || p.verseText,
@@ -365,7 +505,7 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
       if (responseText && responseText.trim()) {
         await FirestoreService.addPrayerComment(id, responseText.trim(), adminName, 'admin');
       }
-      await FirestoreService.markAsAnswered(id, responseText, adminName, false, verse);
+      await FirestoreService.markAsAnswered(id, responseText, adminName, false, verse, approverUid);
       
       setAdminResponses(prev => {
         const next = {...prev};
@@ -382,6 +522,8 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
       setPrayers(prev => prev.map(p => p.id === id ? {
         ...p,
         isAnswered: true,
+        lastAdminName: adminName,
+        approvedByName: adminName,
         bibleVerse: verse?.reference || p.bibleVerse,
         verseReference: verse?.reference || p.verseReference,
         verseText: verse?.text || p.verseText,
@@ -1364,10 +1506,29 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
   };
 
   if (loading && !refreshing) {
+    const spinRotate = spinnerAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: ['0deg', '360deg'],
+    });
+    const ringPrimary = isDark ? '#FFFFFF' : '#0F172A';
+    const ringTrack = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
+
     return (
-      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color={COLORS.ink} />
-        <Text style={{ marginTop: 12, color: '#64748b' }}>Loading Prayer Wall...</Text>
+      <View style={[styles.container, styles.loadingCenter, { backgroundColor: screenBg }]}>
+        <View style={styles.orbitalWrap}>
+          <View style={[styles.orbitalTrack, { borderColor: ringTrack }]} />
+          <Animated.View
+            style={[
+              styles.orbitalSpinnerArc,
+              {
+                borderTopColor: ringPrimary,
+                borderRightColor: ringPrimary,
+                transform: [{ rotate: spinRotate }],
+              },
+            ]}
+          />
+        </View>
+        <Text style={[styles.loadingTxt, { color: secondaryText }]}>Loading prayers...</Text>
       </View>
     );
   }
@@ -1415,19 +1576,12 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
 
           <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 40, justifyContent: 'flex-end' }}>
             <TouchableOpacity
-              style={[
-                styles.circularBackBtn,
-                {
-                  backgroundColor: isDark ? '#000000' : '#FFFFFF',
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : '#E2E8F0',
-                  borderWidth: 1.5,
-                }
-              ]}
+              style={styles.circularBackBtn}
               onPress={() => setShowTopMenu(true)}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               activeOpacity={0.7}
             >
-              <MoreVertical size={18} color={isDark ? '#FFFFFF' : '#0F172A'} />
+              <MoreVertical size={20} color={isDark ? '#FFFFFF' : '#0F172A'} />
             </TouchableOpacity>
           </View>
         </View>
@@ -1437,7 +1591,14 @@ export default function AdminPrayerModeration({ navigation, route, routeParams }
         ref={scrollViewRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[isDark ? '#FFFFFF' : '#0F172A']}
+            tintColor={isDark ? '#FFFFFF' : '#0F172A'}
+          />
+        }
       >
 
         {/* ── Stats Row ── */}
@@ -2614,6 +2775,34 @@ const styles = createAdminThemedStyles(StyleSheet.create({
     alignItems: 'center',
   },
   container: { flex: 1, backgroundColor: COLORS.parchment },
+  loadingCenter: { justifyContent: 'center', alignItems: 'center', padding: 24 },
+  orbitalWrap: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbitalTrack: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 3.2,
+  },
+  orbitalSpinnerArc: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 3.2,
+    borderLeftColor: 'transparent',
+    borderBottomColor: 'transparent',
+  },
+  loadingTxt: {
+    fontSize: 13.5,
+    marginTop: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
   scroll: { padding: 16, paddingBottom: 100 },
 
   hero: {

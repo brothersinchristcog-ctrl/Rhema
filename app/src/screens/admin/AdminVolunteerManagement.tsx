@@ -2396,7 +2396,7 @@ export default function AdminVolunteerManagement({ navigation, route, routeParam
                     >
                       <View style={{ flex: 1 }}>
                         {/* 1. Event Name at top + Status Badge & Expand Chevron (no Trash icon) */}
-                        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                             <View
                               style={{
@@ -2426,7 +2426,7 @@ export default function AdminVolunteerManagement({ navigation, route, routeParam
                             </Text>
                           </View>
 
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0, marginTop: 2 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                             {renderStatusBadge(app.status)}
                             <View style={styles.chevronWrap}>
                               {isExpanded ? (
@@ -2559,47 +2559,51 @@ export default function AdminVolunteerManagement({ navigation, route, routeParam
                               {renderStatusBadge(app.status)}
                             </View>
 
-                            <View style={styles.badgeRow}>
-                              <View
-                                style={[
-                                  styles.roleBadge,
-                                  {
-                                    backgroundColor: isDark ? '#27272A' : '#F9F6F0',
-                                    borderColor: isDark ? '#3F3F46' : '#E2DDD5',
-                                  },
-                                ]}
-                              >
-                                <Text style={[styles.roleTxt, { color: isDark ? '#60A5FA' : '#1a2d5a' }]}>
-                                  {app.postTitle ? app.postTitle : 'GENERAL CHURCH'}
+                            <View style={styles.badgeMetaRow}>
+                              <View style={[styles.badgeRow, { flex: 1, marginTop: 0 }]}>
+                                <View
+                                  style={[
+                                    styles.roleBadge,
+                                    {
+                                      backgroundColor: isDark ? '#27272A' : '#F9F6F0',
+                                      borderColor: isDark ? '#3F3F46' : '#E2DDD5',
+                                      maxWidth: '100%',
+                                    },
+                                  ]}
+                                >
+                                  <Text style={[styles.roleTxt, { color: isDark ? '#60A5FA' : '#1a2d5a' }]} numberOfLines={1}>
+                                    {app.postTitle ? app.postTitle : 'GENERAL CHURCH'}
+                                  </Text>
+                                </View>
+                                <Text style={{ fontSize: 11, color: isDark ? '#71717A' : '#94A3B8' }}>
+                                  {app.createdAt?.toDate ? formatDateMonthYear(app.createdAt.toDate()) : 'Recent'}
                                 </Text>
                               </View>
-                              <Text style={{ fontSize: 11, color: isDark ? '#71717A' : '#94A3B8' }}>
-                                {app.createdAt?.toDate ? formatDateMonthYear(app.createdAt.toDate()) : 'Recent'}
-                              </Text>
-                              <View style={{ flex: 1 }} />
-                              <TouchableOpacity
-                                onPress={(e) => {
-                                  e.stopPropagation?.();
-                                  promptDeleteApplication(app);
-                                }}
-                                style={[
-                                  styles.cardDeleteBtn,
-                                  {
-                                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2',
-                                    borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#FECACA',
-                                  },
-                                ]}
-                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                activeOpacity={0.7}
-                              >
-                                <Trash2 size={13} color={isDark ? '#F87171' : '#DC2626'} />
-                              </TouchableOpacity>
-                              <View style={styles.chevronWrap}>
-                                {isExpanded ? (
-                                  <ChevronUp size={16} color={isDark ? '#A1A1AA' : '#64748B'} />
-                                ) : (
-                                  <ChevronDown size={16} color={isDark ? '#A1A1AA' : '#64748B'} />
-                                )}
+                              <View style={styles.cardHeaderRight}>
+                                <TouchableOpacity
+                                  onPress={(e) => {
+                                    e.stopPropagation?.();
+                                    promptDeleteApplication(app);
+                                  }}
+                                  style={[
+                                    styles.cardDeleteBtn,
+                                    {
+                                      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2',
+                                      borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#FECACA',
+                                    },
+                                  ]}
+                                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                  activeOpacity={0.7}
+                                >
+                                  <Trash2 size={13} color={isDark ? '#F87171' : '#DC2626'} />
+                                </TouchableOpacity>
+                                <View style={styles.chevronWrap}>
+                                  {isExpanded ? (
+                                    <ChevronUp size={16} color={isDark ? '#A1A1AA' : '#64748B'} />
+                                  ) : (
+                                    <ChevronDown size={16} color={isDark ? '#A1A1AA' : '#64748B'} />
+                                  )}
+                                </View>
                               </View>
                             </View>
                           </View>
@@ -3266,6 +3270,13 @@ const styles = createAdminThemedStyles(
       fontSize: 15,
       fontWeight: '800',
     },
+    badgeMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      marginTop: 4,
+    },
     badgeRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -3302,6 +3313,7 @@ const styles = createAdminThemedStyles(
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
+      flexShrink: 0,
     },
     cardDeleteBtn: {
       width: 26,
@@ -3312,8 +3324,8 @@ const styles = createAdminThemedStyles(
       borderWidth: 1,
     },
     chevronWrap: {
-      width: 20,
-      height: 20,
+      width: 24,
+      height: 24,
       alignItems: 'center',
       justifyContent: 'center',
     },

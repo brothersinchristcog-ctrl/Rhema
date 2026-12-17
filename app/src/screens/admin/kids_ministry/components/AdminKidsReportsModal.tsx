@@ -58,9 +58,11 @@ export default function AdminKidsReportsModal({
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
+  const activePillBg = isDark ? '#FFFFFF' : '#0F172A';
+  const activePillText = isDark ? '#000000' : '#FFFFFF';
   const amberAccent = isDark ? '#FBBF24' : '#D97706';
   const blueAccent = isDark ? '#60A5FA' : '#2563EB';
   const emeraldAccent = isDark ? '#10B981' : '#059669';
@@ -148,8 +150,12 @@ export default function AdminKidsReportsModal({
                 Ministry Health Report
               </Text>
             </View>
-            <TouchableOpacity onPress={handleShareReport} style={styles.shareBtn}>
-              <Share2 size={16} color="#000000" />
+            <TouchableOpacity
+              onPress={handleShareReport}
+              style={[styles.shareBtn, { backgroundColor: activePillBg }]}
+              activeOpacity={0.85}
+            >
+              <Share2 size={16} color={activePillText} />
             </TouchableOpacity>
           </View>
 
@@ -256,9 +262,15 @@ export default function AdminKidsReportsModal({
             </View>
 
             {/* Share Action Button */}
-            <TouchableOpacity style={styles.exportReportBtn} onPress={handleShareReport} activeOpacity={0.88}>
-              <Share2 size={16} color="#000000" />
-              <Text style={styles.exportReportBtnText}>Export Report to Board & Elders (WhatsApp)</Text>
+            <TouchableOpacity
+              style={[styles.exportReportBtn, { backgroundColor: activePillBg }]}
+              onPress={handleShareReport}
+              activeOpacity={0.88}
+            >
+              <Share2 size={16} color={activePillText} />
+              <Text style={[styles.exportReportBtnText, { color: activePillText }]}>
+                Export Report to Board & Elders (WhatsApp)
+              </Text>
             </TouchableOpacity>
           </ScrollView>
         </SafeAreaView>
@@ -326,7 +338,6 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#FBBF24',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -441,14 +452,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#FBBF24',
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 999,
     marginTop: 6,
   },
   exportReportBtnText: {
     fontSize: 13,
-    fontWeight: 'bold',
-    color: '#000000',
+    fontWeight: '800',
   },
 });

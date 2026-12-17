@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -39,12 +39,15 @@ export default function TestimonyVideoPreview({
   style,
   onUrlResolved,
 }: TestimonyVideoPreviewProps) {
+  const videoRef = useRef<Video | null>(null);
+  const pausedAfterFirstFrameRef = useRef<boolean>(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(() =>
     TestimonyService.getCachedSignedMediaUrl(videoStoragePath)
   );
   const [resolvingUrl, setResolvingUrl] = useState<boolean>(() => !videoUrl);
   const [videoReady, setVideoReady] = useState<boolean>(false);
   const [videoFailed, setVideoFailed] = useState<boolean>(false);
+  const [previewPlaying, setPreviewPlaying] = useState<boolean>(true);
   const [loadedDurationMs, setLoadedDurationMs] = useState<number | null>(
     durationMs ?? null
   );
@@ -52,6 +55,24 @@ export default function TestimonyVideoPreview({
   useEffect(() => {
     setLoadedDurationMs(durationMs ?? null);
   }, [durationMs]);
+
+  useEffect(() => {
+    if (!isActive) {
+      pausedAfterFirstFrameRef.current = false;
+      setVideoReady(false);
+      setPreviewPlaying(false);
+      videoRef.current?.unloadAsync().catch(() => {});
+    } else if (!pausedAfterFirstFrameRef.current) {
+      setVideoFailed(false);
+      setPreviewPlaying(true);
+    }
+  }, [isActive]);
+
+  useEffect(() => {
+    return () => {
+      videoRef.current?.unloadAsync().catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -89,9 +110,17 @@ export default function TestimonyVideoPreview({
     };
   }, [videoStoragePath]);
 
+  const freezeOnFirstFrame = () => {
+    if (pausedAfterFirstFrameRef.current) return;
+    pausedAfterFirstFrameRef.current = true;
+    setVideoReady(true);
+    setVideoFailed(false);
+    setPreviewPlaying(false);
+    videoRef.current?.pauseAsync().catch(() => {});
+  };
+
   const handleLoad = (status: AVPlaybackStatus) => {
     if (!status.isLoaded) return;
-    setVideoReady(true);
     setVideoFailed(false);
     if (
       !loadedDurationMs &&
@@ -99,6 +128,20 @@ export default function TestimonyVideoPreview({
       status.durationMillis > 0
     ) {
       setLoadedDurationMs(status.durationMillis);
+    }
+  };
+
+  const handlePlaybackStatusUpdate = (status: AVPlaybackStatus) => {
+    if (!status.isLoaded) return;
+    if (
+      !loadedDurationMs &&
+      typeof status.durationMillis === 'number' &&
+      status.durationMillis > 0
+    ) {
+      setLoadedDurationMs(status.durationMillis);
+    }
+    if (!pausedAfterFirstFrameRef.current && (status.positionMillis > 0 || status.isPlaying)) {
+      freezeOnFirstFrame();
     }
   };
 
@@ -120,20 +163,26 @@ export default function TestimonyVideoPreview({
         </View>
       )}
 
-      {/* Actual Video Frame Preview (mounted only while viewable & focused) */}
+      {/* Actual Video Frame Preview (stays mounted across scroll to preserve painted frame) */}
       {isActive && videoUrl && !videoFailed ? (
         <Video
+          ref={videoRef}
+          key={videoUrl}
           source={{ uri: videoUrl }}
-          style={[StyleSheet.absoluteFill, !videoReady && styles.hiddenVideo]}
+          style={StyleSheet.absoluteFill}
           resizeMode={ResizeMode.COVER}
-          shouldPlay={false}
+          shouldPlay={previewPlaying}
           isMuted={true}
+          volume={0}
           useNativeControls={false}
-          positionMillis={500}
+          progressUpdateIntervalMillis={120}
           onLoad={handleLoad}
+          onReadyForDisplay={freezeOnFirstFrame}
+          onPlaybackStatusUpdate={handlePlaybackStatusUpdate}
           onError={() => {
             setVideoFailed(true);
             setVideoReady(false);
+            setPreviewPlaying(false);
           }}
         />
       ) : null}

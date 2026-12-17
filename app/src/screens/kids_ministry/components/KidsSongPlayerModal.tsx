@@ -215,10 +215,10 @@ export default function KidsSongPlayerModal({
           <View style={[styles.headerRow, { borderBottomColor: border }]}>
             <TouchableOpacity
               onPress={onClose}
-              style={[styles.backBtn, { backgroundColor: cardBg, borderColor: border }]}
+              style={styles.backBtnBare}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <ArrowLeft size={19} color={textPrimary} />
+              <ArrowLeft size={22} color={textPrimary} strokeWidth={2.4} />
             </TouchableOpacity>
 
             <View style={styles.headerCenter}>
@@ -545,6 +545,11 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 12,
     borderBottomWidth: 1,
+  },
+  backBtnBare: {
+    padding: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   backBtn: {
     width: 38,

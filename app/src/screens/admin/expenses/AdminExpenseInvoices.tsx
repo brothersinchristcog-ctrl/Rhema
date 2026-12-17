@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   StyleSheet, View, Text, ScrollView, TouchableOpacity,
-  Modal, Platform, TextInput, KeyboardAvoidingView, Alert
+  Modal, Platform, TextInput, KeyboardAvoidingView, Alert, StatusBar
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  FileText, Check, ChevronRight, CalendarDays, Receipt, ChevronLeft, Share2, Download, Trash2
+  FileText, Check, ChevronRight, CalendarDays, Receipt, ChevronLeft, ArrowLeft, Share2, Download, Trash2
 } from 'lucide-react-native';
 import {
   fmt, todayISO, getCategoryIconComponent, formatDateToDDMMYYYY, formatDateTime,
@@ -30,6 +31,7 @@ export default function AdminExpenseInvoices({
 }: any) {
   const { member } = useAuth();
   const { activeChurch } = useChurch();
+  const insets = useSafeAreaInsets();
   const churchDisplayName = (activeChurch?.name || RHEMA_CHURCH_NAME).trim();
   const churchDisplayUpper = churchDisplayName.toUpperCase();
   const churchFileSlug = churchDisplayName.replace(/[^a-zA-Z0-9]+/g, '') || 'Rhema';
@@ -41,7 +43,8 @@ export default function AdminExpenseInvoices({
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor
+    borderColor,
+    barStyle
   } = useAdminTheme();
 
   const [selectMode, setSelectMode] = useState(false);
@@ -231,6 +234,17 @@ export default function AdminExpenseInvoices({
 
             const approvedBys = [...new Set(list.map((exp: any) => exp.approvedBy).filter(Boolean))];
             const approvedByStr = approvedBys.length > 0 ? approvedBys.join(', ') : null;
+            const isRejected = list.some((exp: any) => exp.status === 'Rejected');
+            const statusColor = (isRejected && approvedByStr)
+              ? (isDark ? '#F87171' : '#DC2626')
+              : approvedByStr
+                ? (isDark ? '#34D399' : '#059669')
+                : (isDark ? '#FBBF24' : '#D97706');
+            const statusLabel = (isRejected && approvedByStr)
+              ? `Rejected by ${approvedByStr}`
+              : approvedByStr
+                ? `Approved by ${approvedByStr}`
+                : 'Pending Approval';
 
             return (
               <TouchableOpacity
@@ -239,78 +253,100 @@ export default function AdminExpenseInvoices({
                   styles.invoiceCard,
                   {
                     backgroundColor: cardSurface,
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : borderColor,
+                    borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : '#CBD5E1',
                     shadowColor: isDark ? '#000000' : '#0F172A',
                   }
                 ]}
                 onPress={() => setCombinedPreview({ entries: list, label, invNo })}
-                activeOpacity={0.75}
+                activeOpacity={0.78}
               >
-                <View style={styles.invoiceCardContent}>
-                  <View style={styles.invoiceCardLeft}>
-                    <Text style={[styles.invoiceCardAmt, { color: primaryText }]}>{fmt(sum)}</Text>
-                    <Text style={[styles.invoiceCardLabel, { color: primaryText }]} numberOfLines={1}>{label}</Text>
-                    <Text style={[styles.invoiceCardCount, { color: secondaryText }]}>
-                      {list.length} {list.length !== 1 ? 'expenses' : 'expense'}
+                {/* Top Meta Row: Invoice Number | Date + Delete */}
+                <View style={styles.invoiceCardTopRow}>
+                  <View
+                    style={[
+                      styles.invoiceCardBadge,
+                      {
+                        backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                        borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : '#CBD5E1',
+                      },
+                    ]}
+                  >
+                    <Receipt size={11.5} color={primaryText} strokeWidth={2.2} />
+                    <Text style={[styles.invoiceCardBadgeText, { color: primaryText }]} numberOfLines={1}>
+                      {formatInvoiceNoDisplay(invNo)}
                     </Text>
-                    {(() => {
-                      const isRejected = list.some((exp: any) => exp.status === 'Rejected');
-                      if (isRejected && approvedByStr) {
-                        return (
-                          <View style={[styles.statusBadge, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.2)' : '#FEE2E2' }]}>
-                            <Text style={[styles.statusBadgeText, { color: '#EF4444' }]}>REJECTED BY {approvedByStr.toUpperCase()}</Text>
-                          </View>
-                        );
-                      }
-                      if (approvedByStr) {
-                        return (
-                          <View style={[styles.statusBadge, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5' }]}>
-                            <Check size={11} color="#10B981" strokeWidth={3} />
-                            <Text style={[styles.statusBadgeText, { color: '#10B981' }]}>APPROVED BY {approvedByStr.toUpperCase()}</Text>
-                          </View>
-                        );
-                      }
-                      return (
-                        <View style={[styles.statusBadge, { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7' }]}>
-                          <Text style={[styles.statusBadgeText, { color: '#F59E0B' }]}>PENDING APPROVAL</Text>
-                        </View>
-                      );
-                    })()}
                   </View>
 
-                  <View style={styles.invoiceCardRight}>
-                    <View style={styles.invoiceCardRightTop}>
-                      <View style={[styles.invoiceCardBadge, { backgroundColor: '#10B981' }]}>
-                        <Text style={styles.invoiceCardBadgeText}>{formatInvoiceNoDisplay(invNo)}</Text>
-                      </View>
-                      <TouchableOpacity
-                        style={[styles.invoiceCardDeleteIcon, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEE2E2' }]}
-                        hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
-                        onPress={() => {
-                          Alert.alert(
-                            "Delete Invoice?",
-                            "This will un-group these expenses and remove the invoice number.",
-                            [
-                              { text: "Cancel", style: "cancel" },
-                              {
-                                text: "Delete", style: "destructive", onPress: () => {
-                                  if (onDeleteInvoice) onDeleteInvoice(invNo);
-                                }
-                              }
-                            ]
-                          );
-                        }}
-                      >
-                        <Trash2 size={13} color="#EF4444" />
-                      </TouchableOpacity>
-                    </View>
-
-                    <View style={styles.invoiceCardRightBottom}>
+                  <View style={styles.invoiceCardMetaRight}>
+                    <View style={styles.invoiceCardDateRow}>
                       <CalendarDays size={12} color={secondaryText} />
-                      <Text style={[styles.invoiceCardDate, { color: secondaryText }]}>
+                      <Text style={[styles.invoiceCardDate, { color: secondaryText }]} numberOfLines={1}>
                         {formatDateTime(e.invoiceDate || e.date)}
                       </Text>
                     </View>
+                    <TouchableOpacity
+                      style={[
+                        styles.invoiceCardDeleteIcon,
+                        {
+                          backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                          borderColor: isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA',
+                        },
+                      ]}
+                      hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
+                      onPress={(ev) => {
+                        ev.stopPropagation?.();
+                        Alert.alert(
+                          "Delete Invoice?",
+                          "This will un-group these expenses and remove the invoice number.",
+                          [
+                            { text: "Cancel", style: "cancel" },
+                            {
+                              text: "Delete", style: "destructive", onPress: () => {
+                                if (onDeleteInvoice) onDeleteInvoice(invNo);
+                              }
+                            }
+                          ]
+                        );
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Trash2 size={13} color={isDark ? '#F87171' : '#DC2626'} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* Middle Hero Row: Label + Expense Count | Amount */}
+                <View style={styles.invoiceCardHeroRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.invoiceCardLabel, { color: primaryText }]} numberOfLines={2}>
+                      {label}
+                    </Text>
+                    <Text style={[styles.invoiceCardCount, { color: secondaryText }]}>
+                      {list.length} {list.length !== 1 ? 'expenses' : 'expense'}
+                    </Text>
+                  </View>
+                  <Text style={[styles.invoiceCardAmt, { color: primaryText }]}>
+                    {fmt(sum)}
+                  </Text>
+                </View>
+
+                {/* Bottom Footer Row: Approval Status & View Prompt */}
+                <View
+                  style={[
+                    styles.invoiceCardFooterRow,
+                    { borderTopColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0' },
+                  ]}
+                >
+                  <View style={styles.invoiceStatusInline}>
+                    <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                    <Text style={[styles.statusInlineText, { color: statusColor }]} numberOfLines={1}>
+                      {statusLabel}
+                    </Text>
+                  </View>
+
+                  <View style={styles.invoiceViewPrompt}>
+                    <Text style={[styles.invoiceViewPromptText, { color: secondaryText }]}>View</Text>
+                    <ChevronRight size={14} color={secondaryText} />
                   </View>
                 </View>
               </TouchableOpacity>
@@ -319,71 +355,90 @@ export default function AdminExpenseInvoices({
         </ScrollView>
       )}
 
-      {/* ── Invoice Preview Modal ── */}
-      <Modal visible={!!combinedPreview} transparent animationType="slide">
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-          <View style={styles.sheetOverlay}>
-            <View
-              style={[
-                styles.sheetContent,
-                {
-                  backgroundColor: cardSurface,
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : borderColor
-                }
-              ]}
+      {/* ── Full-Screen Invoice Preview ── */}
+      <Modal
+        visible={!!combinedPreview}
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => { setCombinedPreview(null); exitSelectMode(); }}
+      >
+        <View style={[styles.fullScreenContainer, { backgroundColor: screenBg }]}>
+          <StatusBar barStyle={barStyle} backgroundColor={cardSurface} />
+
+          {/* Top Navigation Bar */}
+          <View
+            style={[
+              styles.fullScreenHeader,
+              {
+                backgroundColor: cardSurface,
+                borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.1)' : borderColor,
+                paddingTop: Math.max(insets.top, Platform.OS === 'ios' ? 16 : 12) + 4,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              style={styles.fullScreenBackBtn}
+              onPress={() => { setCombinedPreview(null); exitSelectMode(); }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <View style={[styles.sheetHandle, { backgroundColor: isDark ? '#3F3F46' : '#CBD5E1' }]} />
-              <View style={[styles.sheetHead, { borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.1)' : borderColor }]}>
-                <Text style={[styles.sheetTitle, { color: primaryText }]}>Invoice Preview</Text>
-                <TouchableOpacity
-                  style={[styles.iconBtnRound, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#F1F5F9' }]}
-                  onPress={() => { setCombinedPreview(null); exitSelectMode(); }}
-                >
-                  <ChevronLeft size={20} color={primaryText} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView style={styles.sheetBody} showsVerticalScrollIndicator={false}>
-                {combinedPreview && (() => {
-                  const isSingle = combinedPreview.entries.length === 1;
-                  const invNo = formatInvoiceNoDisplay(combinedPreview.invNo) || 'Inv_RGM0001';
-                  const invDate = isSingle ? formatDateToDDMMYYYY(combinedPreview.entries[0].date || todayISO()) : new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
+              <ArrowLeft size={22} color={primaryText} strokeWidth={2.2} />
+            </TouchableOpacity>
+            <Text style={[styles.fullScreenTitle, { color: primaryText }]} numberOfLines={1}>
+              Invoice Preview
+            </Text>
+            <View style={{ width: 40, height: 40 }} />
+          </View>
 
-                  const eventNames = [...new Set(combinedPreview.entries.map((e: any) => e.eventName).filter(Boolean))];
-                  const normalCount = combinedPreview.entries.filter((e: any) => !e.eventName).length;
-                  const types = [...eventNames];
-                  if (normalCount > 0) types.push(normalCount > 1 ? "Normal Expenses" : "Normal Expense");
-                  const invType = types.length > 0 ? types.join(', ') : 'Normal Expense';
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+            <ScrollView
+              style={[styles.fullScreenScroll, { backgroundColor: '#FFFFFF' }]}
+              contentContainerStyle={styles.fullScreenScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {combinedPreview && (() => {
+                const isSingle = combinedPreview.entries.length === 1;
+                const invNo = formatInvoiceNoDisplay(combinedPreview.invNo) || 'Inv_RGM0001';
+                const invDate = isSingle ? formatDateToDDMMYYYY(combinedPreview.entries[0].date || todayISO()) : new Date().toLocaleDateString('en-GB').replace(/\//g, '-');
 
-                  const paidBys = [...new Set(combinedPreview.entries.map((e: any) => e.paidBy).filter(Boolean))];
-                  const paidBy = paidBys.length > 0 ? paidBys.join(', ') : '—';
+                const eventNames = [...new Set(combinedPreview.entries.map((e: any) => e.eventName).filter(Boolean))];
+                const normalCount = combinedPreview.entries.filter((e: any) => !e.eventName).length;
+                const types = [...eventNames];
+                if (normalCount > 0) types.push(normalCount > 1 ? "Normal Expenses" : "Normal Expense");
+                const invType = types.length > 0 ? types.join(', ') : 'Normal Expense';
 
-                  const payMethods = [...new Set(combinedPreview.entries.map((e: any) => e.paymentMethod).filter(Boolean))];
-                  const payMethod = payMethods.length > 0 ? payMethods.join(', ') : '—';
+                const paidBys = [...new Set(combinedPreview.entries.map((e: any) => e.paidBy).filter(Boolean))];
+                const paidBy = paidBys.length > 0 ? paidBys.join(', ') : '—';
 
-                  const refNo = isSingle ? combinedPreview.entries[0].reference : '';
+                const payMethods = [...new Set(combinedPreview.entries.map((e: any) => e.paymentMethod).filter(Boolean))];
+                const payMethod = payMethods.length > 0 ? payMethods.join(', ') : '—';
 
-                  const approvedBys = [...new Set(combinedPreview.entries.map((e: any) => e.approvedBy).filter(Boolean))];
-                  const derivedApprovedBy = approvedBys.length > 0 ? approvedBys.join(', ') : '';
-                  const isRejected = combinedPreview.entries.some((e: any) => e.status === 'Rejected');
+                const refNo = isSingle ? combinedPreview.entries[0].reference : '';
 
-                  return (
-                    <View style={{ marginBottom: 40, width: '100%' }}>
-                      {toastMsg && (
-                        <View style={{ position: 'absolute', top: '45%', left: 0, right: 0, alignItems: 'center', zIndex: 999, elevation: 10 }}>
-                          <View style={styles.successToast}>
-                            <View style={styles.successIconCircle}>
-                              <Check size={16} color="#fff" strokeWidth={3} />
-                            </View>
-                            <Text style={styles.successText}>{toastMsg}</Text>
+                const approvedBys = [...new Set(combinedPreview.entries.map((e: any) => e.approvedBy).filter(Boolean))];
+                const derivedApprovedBy = approvedBys.length > 0 ? approvedBys.join(', ') : '';
+                const isRejected = combinedPreview.entries.some((e: any) => e.status === 'Rejected');
+
+                return (
+                  <View style={{ width: '100%', flexGrow: 1 }}>
+                    {toastMsg && (
+                      <View style={{ position: 'absolute', top: '45%', left: 0, right: 0, alignItems: 'center', zIndex: 999, elevation: 10 }}>
+                        <View style={styles.successToast}>
+                          <View style={styles.successIconCircle}>
+                            <Check size={16} color="#fff" strokeWidth={3} />
                           </View>
+                          <Text style={styles.successText}>{toastMsg}</Text>
                         </View>
-                      )}
+                      </View>
+                    )}
 
-                      {/* Printable Invoice Document */}
-                      <View style={styles.invoiceDoc} ref={invoiceRef} collapsable={false}>
-                        <View style={styles.watermarkContainer} pointerEvents="none">
-                          <Text style={styles.watermarkText}>{churchDisplayUpper}</Text>
-                        </View>
+                    {/* Printable A4 Full-Screen Invoice Sheet */}
+                    <View style={styles.invoiceDoc} ref={invoiceRef} collapsable={false}>
+                      <View style={styles.watermarkContainer} pointerEvents="none">
+                        <Text style={styles.watermarkText}>{churchDisplayUpper}</Text>
+                      </View>
+
+                      <View>
                         <Text style={styles.invoiceDocTitle}>{churchDisplayUpper}</Text>
                         <Text style={styles.invoiceDocSub}>Official Invoice</Text>
 
@@ -408,43 +463,39 @@ export default function AdminExpenseInvoices({
                               <Text style={styles.detailValue}>{paidBy}</Text>
                             </View>
                           </View>
-                          <View style={styles.detailRow}>
+                          <View style={[styles.detailRow, { marginBottom: 0 }]}>
                             <View style={styles.detailCell}>
                               <Text style={styles.detailLabel}>Payment Method</Text>
                               <Text style={styles.detailValue}>{payMethod}</Text>
                             </View>
                             <View style={styles.detailCell}>
-                              {!!refNo && (
-                                <>
-                                  <Text style={styles.detailLabel}>Ref No</Text>
-                                  <Text style={styles.detailValue}>{refNo}</Text>
-                                </>
-                              )}
+                              <Text style={styles.detailLabel}>Ref No</Text>
+                              <Text style={styles.detailValue}>{refNo || '—'}</Text>
                             </View>
                           </View>
                         </View>
 
                         {/* Summary List */}
-                        <View style={{ marginTop: 16 }}>
+                        <View style={{ marginTop: 4 }}>
                           <View style={styles.invoiceTableHeader}>
-                            <Text style={[styles.invoiceTableHeadText, { flex: 2 }]}>Category</Text>
-                            <Text style={[styles.invoiceTableHeadText, { flex: 3 }]}>Details / Vendor</Text>
-                            <Text style={[styles.invoiceTableHeadText, { flex: 1.5, textAlign: 'right' }]}>Amount</Text>
+                            <Text style={[styles.invoiceTableHeadText, { flex: 2.1, paddingRight: 8 }]}>Category</Text>
+                            <Text style={[styles.invoiceTableHeadText, { flex: 2.7, paddingRight: 8 }]}>Details / Vendor</Text>
+                            <Text style={[styles.invoiceTableHeadText, { flex: 1.4, textAlign: 'right' }]}>Amount</Text>
                           </View>
                           {combinedPreview.entries.map((entry: any) => {
                             return entry.items.map((i: any) => {
                               const ItemIcon = getCategoryIconComponent(i.category);
                               return (
                                 <View key={`${entry.id}-${i.id}`} style={styles.invoiceTableRow}>
-                                  <View style={{ flex: 2, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                  <View style={{ flex: 2.1, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                     <ItemIcon size={13} color="#059669" />
-                                    <Text style={{ fontSize: 12, fontWeight: '600', color: '#0F172A' }} numberOfLines={1}>{i.category}</Text>
+                                    <Text style={{ fontSize: 12, fontWeight: '600', color: '#0F172A', flexShrink: 1 }} numberOfLines={1}>{i.category}</Text>
                                   </View>
-                                  <View style={{ flex: 3, justifyContent: 'center' }}>
+                                  <View style={{ flex: 2.7, paddingRight: 8, justifyContent: 'center' }}>
                                     <Text style={{ fontSize: 11.5, color: '#0F172A', fontWeight: '500' }} numberOfLines={1}>{i.vendor || entry.vendor || 'No Vendor'}</Text>
-                                    {i.detail && <Text style={{ fontSize: 10.5, color: '#64748B' }} numberOfLines={1}>{i.detail}</Text>}
+                                    {!!i.detail && <Text style={{ fontSize: 10.5, color: '#64748B', marginTop: 1 }} numberOfLines={1}>{i.detail}</Text>}
                                   </View>
-                                  <Text style={{ flex: 1.5, textAlign: 'right', fontSize: 12, color: '#0F172A', fontWeight: '600' }}>{fmt(i.amount)}</Text>
+                                  <Text style={{ flex: 1.4, textAlign: 'right', fontSize: 12, color: '#0F172A', fontWeight: '700' }}>{fmt(i.amount)}</Text>
                                 </View>
                               );
                             });
@@ -457,7 +508,9 @@ export default function AdminExpenseInvoices({
                             {fmt(combinedPreview.entries.reduce((s: number, entry: any) => s + entry.items.reduce((s2: number, i: any) => s2 + Number(i.amount), 0), 0))}
                           </Text>
                         </View>
+                      </View>
 
+                      <View>
                         <View style={styles.signatureRow}>
                           <View style={styles.signatureCol}>
                             <TextInput style={styles.signatureInput} value={preparedBy} onChangeText={setPreparedBy} placeholder="Name" placeholderTextColor="#94A3B8" />
@@ -473,44 +526,58 @@ export default function AdminExpenseInvoices({
 
                         <Text style={styles.invoiceFooter}>{churchDisplayUpper}</Text>
                       </View>
-
-                      {/* Download / Share / PDF Actions */}
-                      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 16 }}>
-                        <TouchableOpacity style={[styles.badgeBtn, { backgroundColor: '#10B981' }]} onPress={downloadInvoice}>
-                          <Download size={14} color="#fff" />
-                          <Text style={styles.badgeBtnText}>Download</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={[styles.badgeBtn, { backgroundColor: '#0EA5E9' }]} onPress={shareInvoice}>
-                          <Share2 size={14} color="#fff" />
-                          <Text style={styles.badgeBtnText}>Share</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={[styles.badgeBtn, { backgroundColor: '#6366F1' }]} onPress={pdfInvoice}>
-                          <FileText size={14} color="#fff" />
-                          <Text style={styles.badgeBtnText}>PDF</Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {combinedPreview.entries.some((entry: any) => entry.status === 'Draft' || !entry.status || entry.status === 'Rejected') && (
-                        <TouchableOpacity
-                          style={[styles.badgeBtn, { backgroundColor: '#10B981', marginTop: 14, width: '100%', justifyContent: 'center', paddingVertical: 14, borderRadius: 14 }]}
-                          onPress={openAdminSelector}
-                        >
-                          <Text style={[styles.badgeBtnText, { fontSize: 15, fontWeight: '700' }]}>Send for Approval</Text>
-                        </TouchableOpacity>
-                      )}
                     </View>
-                  );
-                })()}
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
+                  </View>
+                );
+              })()}
+            </ScrollView>
+
+            {/* Fixed Bottom Actions Bar (Clears device navigation buttons safely) */}
+            {combinedPreview && (
+              <View
+                style={[
+                  styles.sheetFooterBar,
+                  {
+                    backgroundColor: cardSurface,
+                    borderTopColor: isDark ? 'rgba(255, 255, 255, 0.1)' : borderColor,
+                    paddingBottom: Math.max(insets.bottom, 16) + 8,
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
+                  <TouchableOpacity style={[styles.badgeBtn, styles.footerActionBtn, { backgroundColor: '#10B981' }]} onPress={downloadInvoice} activeOpacity={0.85}>
+                    <Download size={14} color="#fff" />
+                    <Text style={styles.badgeBtnText}>Download</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.badgeBtn, styles.footerActionBtn, { backgroundColor: '#0EA5E9' }]} onPress={shareInvoice} activeOpacity={0.85}>
+                    <Share2 size={14} color="#fff" />
+                    <Text style={styles.badgeBtnText}>Share</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.badgeBtn, styles.footerActionBtn, { backgroundColor: '#6366F1' }]} onPress={pdfInvoice} activeOpacity={0.85}>
+                    <FileText size={14} color="#fff" />
+                    <Text style={styles.badgeBtnText}>PDF</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {combinedPreview.entries.some((entry: any) => entry.status === 'Draft' || !entry.status || entry.status === 'Rejected') && (
+                  <TouchableOpacity
+                    style={[styles.badgeBtn, { backgroundColor: '#10B981', marginTop: 10, width: '100%', justifyContent: 'center', paddingVertical: 13, borderRadius: 14 }]}
+                    onPress={openAdminSelector}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={[styles.badgeBtnText, { fontSize: 14.5, fontWeight: '700' }]}>Send for Approval</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+          </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* ── Admin Selector Modal ── */}
       <Modal visible={showAdminSelector} transparent animationType="fade">
         <View style={styles.sheetOverlay}>
-          <View style={[styles.sheetContent, { backgroundColor: cardSurface, maxHeight: '60%' }]}>
+          <View style={[styles.sheetContent, { backgroundColor: cardSurface, maxHeight: '60%', paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={[styles.sheetHandle, { backgroundColor: isDark ? '#3F3F46' : '#CBD5E1' }]} />
             <View style={[styles.sheetHead, { borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.1)' : borderColor }]}>
               <Text style={[styles.sheetTitle, { color: primaryText }]}>Select Super Admin Approver</Text>
@@ -605,88 +672,162 @@ const styles = StyleSheet.create({
   },
   invoiceCard: {
     borderRadius: 16,
-    padding: 16,
-    borderWidth: 1.5,
-    borderLeftWidth: 4,
-    borderLeftColor: '#10B981',
+    padding: 15,
+    borderWidth: 1,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 8,
     elevation: 2,
     overflow: 'hidden',
   },
-  invoiceCardContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  invoiceCardLeft: {
-    flex: 1,
-    paddingRight: 12,
-  },
-  invoiceCardAmt: {
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    marginBottom: 2,
-  },
-  invoiceCardLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    marginBottom: 3,
-  },
-  invoiceCardCount: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  statusBadge: {
+  invoiceCardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginTop: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    alignSelf: 'flex-start',
-  },
-  statusBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-  },
-  invoiceCardRight: {
-    alignItems: 'flex-end',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  invoiceCardRightTop: {
+  invoiceCardMetaRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 16,
+    flexShrink: 1,
   },
-  invoiceCardBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  invoiceCardBadgeText: {
-    fontSize: 10.5,
-    color: '#ffffff',
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  invoiceCardDeleteIcon: {
-    padding: 6,
-    borderRadius: 6,
-  },
-  invoiceCardRightBottom: {
+  invoiceCardDateRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexShrink: 1,
+  },
+  invoiceCardHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    marginBottom: 12,
+    gap: 12,
+  },
+  invoiceCardAmt: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    flexShrink: 0,
+  },
+  invoiceCardLabel: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  invoiceCardCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  invoiceCardFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    gap: 10,
+  },
+  invoiceStatusInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  statusInlineText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    flexShrink: 1,
+  },
+  invoiceViewPrompt: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    flexShrink: 0,
+  },
+  invoiceViewPromptText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  invoiceCardBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  invoiceCardBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  invoiceCardDeleteIcon: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
   },
   invoiceCardDate: {
     fontSize: 11,
     fontWeight: '500',
+  },
+  sheetFooterBar: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    borderTopWidth: 1,
+  },
+  footerActionBtn: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  fullScreenContainer: {
+    flex: 1,
+  },
+  fullScreenHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
+  fullScreenBackBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullScreenTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 18,
+    fontWeight: '800',
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    letterSpacing: -0.3,
+  },
+  fullScreenScroll: {
+    flex: 1,
+  },
+  fullScreenScrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: 16,
   },
   sheetOverlay: {
     flex: 1,
@@ -698,6 +839,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     borderTopWidth: 1,
     maxHeight: '90%',
+    overflow: 'hidden',
   },
   sheetHandle: {
     width: 40,
@@ -728,13 +870,15 @@ const styles = StyleSheet.create({
   },
   sheetBody: {
     padding: 18,
+    flexShrink: 1,
   },
   invoiceDoc: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 20,
-    borderRadius: 14,
+    width: '100%',
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 24,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -775,18 +919,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     padding: 14,
-    paddingBottom: 2,
     marginBottom: 16,
     backgroundColor: '#F8FAFC',
   },
   detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    gap: 12,
+    marginBottom: 12,
   },
   detailCell: {
     flex: 1,
-    paddingRight: 8,
   },
   detailLabel: {
     fontSize: 9.5,
@@ -803,9 +946,10 @@ const styles = StyleSheet.create({
   },
   invoiceTableHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
     borderBottomWidth: 1.5,
     borderBottomColor: '#CBD5E1',
-    paddingBottom: 6,
+    paddingBottom: 8,
     marginBottom: 4,
   },
   invoiceTableHeadText: {
@@ -815,12 +959,14 @@ const styles = StyleSheet.create({
   },
   invoiceTableRow: {
     flexDirection: 'row',
-    paddingVertical: 7,
+    alignItems: 'center',
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
   ledgerTotalRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 12,
     marginTop: 12,
@@ -839,9 +985,10 @@ const styles = StyleSheet.create({
   },
   signatureRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginTop: 32,
-    gap: 16,
+    marginTop: 28,
+    gap: 18,
   },
   signatureCol: {
     flex: 1,
@@ -851,14 +998,15 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: '#CBD5E1',
     width: '100%',
-    marginBottom: 4,
+    marginBottom: 5,
   },
   signatureInput: {
     fontSize: 12,
     color: '#0F172A',
     textAlign: 'center',
+    textAlignVertical: 'center',
     padding: 0,
-    minHeight: 18,
+    height: 26,
     width: '100%',
     fontWeight: '600',
   },

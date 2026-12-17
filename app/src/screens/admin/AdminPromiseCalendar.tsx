@@ -1,18 +1,27 @@
 import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
-import { 
-  StyleSheet, 
-  View, 
-  Text, 
-  ScrollView, 
+import {
+  StyleSheet,
+  View,
+  Text,
+  ScrollView,
   TouchableOpacity,
   Dimensions,
   Platform,
   StatusBar,
-  TextInput,
-  ActivityIndicator
+  ActivityIndicator,
+  ImageBackground,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, ArrowLeft } from 'lucide-react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Font from 'expo-font';
+import Svg, { Path } from 'react-native-svg';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Check,
+  Clock,
+} from 'lucide-react-native';
 import { AdminTabContext } from '../../context/AdminTabContext';
 import { useChurch } from '../../context/ChurchContext';
 import { getInstantMemory, loadWithInstantCache, makeScopedCacheKey } from '../../utils/instantCache';
@@ -21,16 +30,31 @@ import FirestoreService from '../../services/FirestoreService';
 import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHelper';
 
 const { width } = Dimensions.get('window');
+const PROMISE_TODAY_BG = require('../../../assets/promise_today_bg.jpg');
 
 export default function AdminPromiseCalendar() {
-  const { isDark, colors: adminColors, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, borderColor: adminBorderColor, appFontFamily, barStyle, scaleFont } = useAdminTheme();
-  const insets = useSafeAreaInsets();
+  const {
+    isDark,
+    screenBg,
+    primaryText,
+    secondaryText,
+    barStyle,
+  } = useAdminTheme();
   const { setActiveTab, setTabByName, setEditingData } = useContext(AdminTabContext);
   const { activeChurch } = useChurch();
+
+  const initialNow = useMemo(() => new Date(), []);
+  const [viewYear, setViewYear] = useState(initialNow.getFullYear());
+  const [viewMonth, setViewMonth] = useState(initialNow.getMonth()); // 0-indexed
+
   const calendarCacheKey = useMemo(() => {
-    const n = new Date();
-    return makeScopedCacheKey(`admin_promise_calendar_${n.getFullYear()}_${n.getMonth() + 1}_v1`, activeChurch?.id || 'default', 'admin');
-  }, [activeChurch?.id]);
+    return makeScopedCacheKey(
+      `admin_promise_calendar_${viewYear}_${viewMonth + 1}_v1`,
+      activeChurch?.id || 'default',
+      'admin'
+    );
+  }, [activeChurch?.id, viewYear, viewMonth]);
+
   const initialCachedPromises = useMemo(
     () => getInstantMemory<any[]>(calendarCacheKey),
     [calendarCacheKey]
@@ -38,7 +62,30 @@ export default function AdminPromiseCalendar() {
 
   const [loading, setLoading] = useState(!initialCachedPromises);
   const [promises, setPromises] = useState<any[]>(() => initialCachedPromises || []);
+  const [yearFontLoaded, setYearFontLoaded] = useState(false);
+  const [actualTodayPromise, setActualTodayPromise] = useState<any | null>(() => {
+    const t = new Date();
+    const tKey = makeScopedCacheKey(`admin_promise_calendar_${t.getFullYear()}_${t.getMonth() + 1}_v1`, activeChurch?.id || 'default', 'admin');
+    const tMem = getInstantMemory<any[]>(tKey);
+    if (!Array.isArray(tMem)) return null;
+    const tStr = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    return tMem.find((p) => p?.date === tStr) || null;
+  });
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    let active = true;
+    Font.loadAsync({
+      Sacramento: require('../../../assets/fonts/Sacramento-Regular.ttf'),
+    })
+      .then(() => {
+        if (active) setYearFontLoaded(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -57,10 +104,9 @@ export default function AdminPromiseCalendar() {
       setLoading(true);
     }
     try {
-      const now = new Date();
       await loadWithInstantCache<any[]>(
         calendarCacheKey,
-        () => FirestoreService.getCalendarData(now.getFullYear(), now.getMonth() + 1),
+        () => FirestoreService.getCalendarData(viewYear, viewMonth + 1),
         (data) => {
           if (!mountedRef.current) return;
           setPromises(data);
@@ -85,374 +131,728 @@ export default function AdminPromiseCalendar() {
   }, [promises]);
 
   const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  
-  // Calculate days in current month
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
+
+  const year = viewYear;
+  const month = viewMonth;
   const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const prevMonthDays = new Date(year, month, 0).getDate();
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-  const todayDate = now.getDate();
 
+  const now = new Date();
+  const isCurrentMonthYear = now.getFullYear() === year && now.getMonth() === month;
+  const todayDate = isCurrentMonthYear ? now.getDate() : -1;
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayPromise = (isCurrentMonthYear ? promiseByDate.get(todayStr) : null) || actualTodayPromise;
+
+  useEffect(() => {
+    if (isCurrentMonthYear) {
+      setActualTodayPromise(promiseByDate.get(todayStr) || null);
+    }
+  }, [isCurrentMonthYear, promiseByDate, todayStr]);
+
+  const leadingDays = Array.from({ length: firstDay }, (_, i) => prevMonthDays - firstDay + 1 + i);
   const totalGridCells = firstDay + daysInMonth;
-  const trailingEmptyDays = totalGridCells % 7 === 0 ? 0 : 7 - (totalGridCells % 7);
+  const trailingCount = totalGridCells % 7 === 0 ? 0 : 7 - (totalGridCells % 7);
+  const trailingDays = Array.from({ length: trailingCount }, (_, i) => i + 1);
 
   const getMonthName = (m: number) => {
     return new Date(2000, m).toLocaleString('en-US', { month: 'long' });
   };
 
-  return (
-    <View style={[styles.container, { backgroundColor: screenBg }]}>
-      <StatusBar barStyle={barStyle} backgroundColor={isDark ? '#000000' : '#FFFFFF'} />
-      
-      {/* ── Top Header Bar (Centered Text, Theme Aligned) ── */}
-      <View style={[
-        styles.hero,
-        {
-          backgroundColor: isDark ? '#000000' : '#FFFFFF',
-          borderBottomWidth: 1.5,
-          borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#E2E8F0',
-          paddingTop: Platform.OS === 'ios' ? Math.max(insets.top, 20) : 10,
-          paddingBottom: 10,
-          paddingHorizontal: 16,
-        }
-      ]}>
-        <View style={styles.headerTopRow}>
-          <TouchableOpacity
-            onPress={() => setActiveTab(0)}
-            style={styles.circularBackBtn}
-            activeOpacity={0.7}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <ArrowLeft size={22} color={primaryText} strokeWidth={2.4} />
-          </TouchableOpacity>
+  const openPromiseEditor = (payload: any) => {
+    setEditingData(payload);
+    if (setTabByName) {
+      setTabByName('New Promise');
+    } else {
+      setActiveTab(3);
+    }
+  };
 
-          <View style={styles.headerTitleWrapper}>
-            <Text style={[styles.heroTitle, { color: primaryText }]} numberOfLines={1}>
-              Promise Calendar
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear((y) => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear((y) => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const surfaceBg = isDark ? '#0B0C0E' : '#F4F5F7';
+  const cardBg = isDark ? '#15171A' : '#FFFFFF';
+  const cardBorder = isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.06)';
+  const subtlePillBg = isDark ? '#23262B' : '#F1F2F4';
+  const selectedPillBg = isDark ? '#FFFFFF' : '#0B0B0D';
+  const selectedPillText = isDark ? '#0B0B0D' : '#FFFFFF';
+
+  return (
+    <View style={[styles.container, { backgroundColor: surfaceBg || screenBg }]}>
+      <StatusBar barStyle={barStyle} backgroundColor={cardBg} />
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* ── Top On-Screen Header (Left Back Arrow + Centered Cursive Swash Year + Month Nav) ── */}
+        <View style={styles.topHeaderSection}>
+          <View style={styles.topHeaderMainRow}>
+            <TouchableOpacity
+              onPress={() => setActiveTab(0)}
+              style={styles.backArrowBtn}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <ArrowLeft size={22} color={primaryText} strokeWidth={2.3} />
+            </TouchableOpacity>
+
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <Svg width={44} height={16} viewBox="0 0 44 16">
+                <Path
+                  d="M 2 12 C 14 4, 30 13, 42 7"
+                  stroke={isDark ? '#FFFFFF' : '#000000'}
+                  strokeWidth={1.6}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              </Svg>
+              <Text
+                {...({ fixedFontSize: true, allowFontScaling: false } as any)}
+                numberOfLines={1}
+                style={[
+                  styles.yearHeroText,
+                  {
+                    color: isDark ? '#FFFFFF' : '#000000',
+                    fontFamily: yearFontLoaded
+                      ? 'Sacramento'
+                      : Platform.OS === 'ios'
+                      ? 'Snell Roundhand'
+                      : 'serif',
+                    fontWeight: 'normal',
+                    fontStyle: yearFontLoaded ? 'normal' : 'italic',
+                  },
+                ]}
+              >
+                {`  ${year}  `}
+              </Text>
+              <Svg width={44} height={16} viewBox="0 0 44 16">
+                <Path
+                  d="M 2 9 C 14 3, 30 14, 42 5"
+                  stroke={isDark ? '#FFFFFF' : '#000000'}
+                  strokeWidth={1.6}
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              </Svg>
+            </View>
+
+            <View style={{ width: 40 }} />
+          </View>
+
+          <View style={styles.monthBarRow}>
+            <TouchableOpacity
+              onPress={handlePrevMonth}
+              style={[
+                styles.miniNavBtn,
+                {
+                  backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                  borderColor: isDark ? '#FFFFFF' : '#000000',
+                },
+              ]}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              activeOpacity={0.75}
+            >
+              <ChevronLeft size={18} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={2.4} />
+            </TouchableOpacity>
+
+            <Text style={[styles.monthHeroText, { color: primaryText }]} numberOfLines={1}>
+              {getMonthName(month)}
             </Text>
-            <Text style={[styles.heroSub, { color: secondaryText }]} numberOfLines={1}>
+
+            <TouchableOpacity
+              onPress={handleNextMonth}
+              style={[
+                styles.miniNavBtn,
+                {
+                  backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                  borderColor: isDark ? '#FFFFFF' : '#000000',
+                },
+              ]}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              activeOpacity={0.75}
+            >
+              <ChevronRight size={18} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={2.4} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* ── Floating Calendar Grid Card (Gradient Mist Background) ── */}
+        <LinearGradient
+          colors={
+            isDark
+              ? ['#192438', '#151822', '#26211C']
+              : ['#D8E9F8', '#EEF3F7', '#F5EAD8']
+          }
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[
+            styles.calSurfaceCard,
+            {
+              borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(148, 163, 184, 0.35)',
+              overflow: 'hidden',
+            },
+          ]}
+        >
+          <View style={styles.calSubRow}>
+            <Text style={[styles.calMonthLabel, { color: primaryText }]}>
               {getMonthName(month)} {year}
             </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {loading && (
+                <ActivityIndicator size="small" color={isDark ? '#FFFFFF' : '#0F172A'} />
+              )}
+              <Text style={[styles.calMonthSub, { color: isDark ? '#CBD5E1' : '#475569' }]}>
+                Tap any date to edit
+              </Text>
+            </View>
           </View>
 
-          {/* Symmetrical Spacer to keep text dead-center */}
-          <View style={{ width: 40 }} />
-        </View>
-      </View>
-
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-
-        {/* ── Calendar Card ── */}
-        <View style={styles.calCard}>
-          {/* Month label inside card */}
-          <View style={styles.calMonthRow}>
-            <Text style={styles.calMonthLabel}>{getMonthName(month)} {year}</Text>
-            <Text style={styles.calMonthSub}>Tap any date to edit</Text>
+          {/* Weekday Strip inside Dates Card */}
+          <View
+            style={[
+              styles.weekdayRow,
+              { borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.08)' },
+            ]}
+          >
+            {weekDays.map((d) => (
+              <View key={d} style={styles.weekdayCell}>
+                <Text style={[styles.weekdayTxt, { color: isDark ? '#CBD5E1' : '#334155' }]}>
+                  {d}
+                </Text>
+              </View>
+            ))}
           </View>
 
-          {/* ── Calendar Grid ── */}
           <View style={styles.calGrid}>
-            {weekDays.map(d => (
-              <View key={d} style={styles.calHeader}><Text style={styles.calHeaderTxt}>{d}</Text></View>
-            ))}
-            
-            {/* Empty days for start of month */}
-            {Array.from({ length: firstDay }).map((_, i) => (
-              <View key={`empty-${i}`} style={styles.calDay} />
+            {/* Leading days from previous month */}
+            {leadingDays.map((prevDay, idx) => (
+              <View key={`prev-${year}-${month}-${idx}`} style={styles.dayCell}>
+                <View style={styles.dayInnerCircle}>
+                  <Text style={[styles.overflowDayNum, { color: isDark ? '#64748B' : '#94A3B8' }]}>
+                    {prevDay}
+                  </Text>
+                </View>
+              </View>
             ))}
 
-            {days.map(day => {
+            {/* Current Month Days */}
+            {days.map((day) => {
               const isToday = day === todayDate;
               const dStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
               const promise = promiseByDate.get(dStr);
-              
+
               const isMissing = !promise;
               const isDraft = promise?.status === 'Draft';
               const isPublished = promise?.status === 'Published';
               const isScheduled = promise?.status === 'Scheduled';
 
               return (
-                <TouchableOpacity 
-                  key={day} 
-                  style={[
-                    styles.calDay,
-                    isMissing && styles.cMiss,
-                    isDraft && styles.cDft,
-                    (isPublished || isScheduled) && styles.cPub,
-                    isToday && styles.cToday,
-                  ]}
-                  onPress={() => { 
-                    setEditingData(promise || { date: dStr }); 
-                    if (setTabByName) {
-                      setTabByName('New Promise');
-                    } else {
-                      setActiveTab(3); // Fallback
-                    }
-                  }}
+                <TouchableOpacity
+                  key={`${year}-${month}-${day}`}
+                  style={styles.dayCell}
+                  onPress={() => openPromiseEditor(promise || { date: dStr })}
+                  activeOpacity={0.75}
                 >
-                  <Text style={[
-                    styles.calNum,
-                    isMissing && styles.cMissNum,
-                    isDraft && styles.cDftNum,
-                    (isPublished || isScheduled) && styles.cPubNum,
-                    isToday && styles.cTodayNum,
-                  ]}>{day}</Text>
-                  <Text style={[
-                    styles.calStatus,
-                    isMissing && styles.cMissStatus,
-                    isDraft && styles.cDftStatus,
-                    (isPublished || isScheduled) && styles.cPubStatus,
-                    isToday && styles.cTodayStatus,
-                  ]}>
-                    {isToday ? 'Today' : isMissing ? 'Missing' : isDraft ? 'Draft' : 'OK'}
-                  </Text>
+                  <View
+                    style={[
+                      styles.dayInnerCircle,
+                      isToday && {
+                        backgroundColor: selectedPillBg,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.dayNumTxt,
+                        { color: isDark ? '#F4F4F5' : '#18181B' },
+                        isToday && { color: selectedPillText, fontWeight: '800' },
+                      ]}
+                    >
+                      {day}
+                    </Text>
+
+                    {/* Circular status icon badge under date */}
+                    <View style={styles.statusIconWrap}>
+                      {isToday ? (
+                        <View
+                          style={[
+                            styles.statusDotBadge,
+                            {
+                              backgroundColor: isMissing
+                                ? '#F59E0B'
+                                : isDraft
+                                ? '#F59E0B'
+                                : '#22C55E',
+                            },
+                          ]}
+                        >
+                          {isMissing ? (
+                            <Plus size={8} color="#FFFFFF" strokeWidth={3} />
+                          ) : (
+                            <Check size={8} color="#FFFFFF" strokeWidth={3} />
+                          )}
+                        </View>
+                      ) : isPublished || isScheduled ? (
+                        <View style={[styles.statusDotBadge, { backgroundColor: '#22C55E' }]}>
+                          <Check size={8} color="#FFFFFF" strokeWidth={3} />
+                        </View>
+                      ) : isDraft ? (
+                        <View style={[styles.statusDotBadge, { backgroundColor: '#F59E0B' }]}>
+                          <Clock size={7.5} color="#FFFFFF" strokeWidth={2.8} />
+                        </View>
+                      ) : (
+                        <View
+                          style={[
+                            styles.statusRingMissing,
+                            { borderColor: isDark ? '#FB7185' : '#F43F5E' },
+                          ]}
+                        />
+                      )}
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.dayStatusLabel,
+                        isToday
+                          ? { color: isDark ? '#18181B' : '#E4E4E7', fontWeight: '800' }
+                          : isPublished || isScheduled
+                          ? { color: isDark ? '#4ADE80' : '#16A34A' }
+                          : isDraft
+                          ? { color: isDark ? '#FBBF24' : '#D97706' }
+                          : { color: isDark ? '#FB7185' : '#E11D48' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {isToday ? 'Today' : isMissing ? 'Missing' : isDraft ? 'Draft' : 'OK'}
+                    </Text>
+                  </View>
                 </TouchableOpacity>
               );
             })}
 
-            {/* Trailing empty days to ensure last row aligns correctly with space-between */}
-            {Array.from({ length: trailingEmptyDays }).map((_, i) => (
-              <View key={`trailing-empty-${i}`} style={[styles.calDay, { opacity: 0 }]} />
+            {/* Trailing days from next month */}
+            {trailingDays.map((nextDay, idx) => (
+              <View key={`next-${year}-${month}-${idx}`} style={styles.dayCell}>
+                <View style={styles.dayInnerCircle}>
+                  <Text style={[styles.overflowDayNum, { color: isDark ? '#64748B' : '#94A3B8' }]}>
+                    {nextDay}
+                  </Text>
+                </View>
+              </View>
             ))}
           </View>
+        </LinearGradient>
+
+        {/* ── Today Showcase Card with Scenic Background Image ── */}
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => openPromiseEditor(todayPromise || { date: todayStr })}
+          style={[
+            styles.todayShowcaseWrap,
+            { borderColor: cardBorder },
+          ]}
+        >
+          <ImageBackground
+            source={PROMISE_TODAY_BG}
+            resizeMode="cover"
+            imageStyle={styles.todayShowcaseImg}
+            style={styles.todayShowcaseGrad}
+          >
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0.18)', 'rgba(255, 255, 255, 0.0)', 'rgba(255, 255, 255, 0.0)']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 0.65, y: 0.5 }}
+              style={StyleSheet.absoluteFillObject}
+            />
+
+            <View style={{ zIndex: 2 }}>
+              <Text style={[styles.todayEyebrow, { color: '#1E293B' }]}>
+                Today
+              </Text>
+              <Text style={[styles.todayHeroMetric, { color: '#0F172A' }]} numberOfLines={1}>
+                {todayPromise?.verseReference || todayPromise?.reference || (todayPromise ? 'Scheduled' : 'Pending')}
+              </Text>
+              <Text style={[styles.todayDateSub, { color: '#1E293B' }]}>
+                {now.getDate()} {getMonthName(now.getMonth())} · {todayPromise?.status || 'Missing'}
+              </Text>
+            </View>
+          </ImageBackground>
+        </TouchableOpacity>
+
+        {/* ── Legend Row (Preserving Published, Draft, Missing, Today) ── */}
+        <View
+          style={[
+            styles.legendStrip,
+            {
+              backgroundColor: cardBg,
+              borderColor: cardBorder,
+            },
+          ]}
+        >
+          <LegendItem
+            dotBg="#22C55E"
+            label="Published"
+            textColor={isDark ? '#E4E4E7' : '#334155'}
+          />
+          <LegendItem
+            dotBg="#F59E0B"
+            label="Draft"
+            textColor={isDark ? '#E4E4E7' : '#334155'}
+          />
+          <LegendItem
+            dotBg="#F43F5E"
+            ringOnly
+            label="Missing"
+            textColor={isDark ? '#E4E4E7' : '#334155'}
+          />
+          <LegendItem
+            dotBg={selectedPillBg}
+            label="Today"
+            textColor={isDark ? '#E4E4E7' : '#334155'}
+          />
         </View>
 
-        {/* ── Legend ── */}
-        <View style={styles.legendRow}>
-          <LegendItem color="#EDF7F1" border="#A3D9B8" label="Published" />
-          <LegendItem color="#FEFBF0" border="#F5DFA0" label="Draft" />
-          <LegendItem color="#FEF3F3" border="#F5B8B8" label="Missing" />
-          <LegendItem color="#FFFBEB" border="#F59E0B" label="Today" />
-        </View>
+        {/* ── Soft Mist Bottom Action Bar (Matches Bottom Pill Bar in Image) ── */}
+        <LinearGradient
+          colors={
+            isDark
+              ? ['rgba(30, 41, 59, 0.75)', 'rgba(24, 24, 27, 0.92)', 'rgba(41, 37, 36, 0.80)']
+              : ['rgba(186, 214, 237, 0.65)', 'rgba(226, 232, 240, 0.60)', 'rgba(243, 232, 206, 0.75)']
+          }
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={[styles.bottomMistBar, { borderColor: cardBorder }]}
+        >
+          <TouchableOpacity
+            onPress={() => setActiveTab(0)}
+            style={[
+              styles.bottomCircleBtn,
+              { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.72)' },
+            ]}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ChevronLeft size={18} color={primaryText} strokeWidth={2.2} />
+          </TouchableOpacity>
 
+          <TouchableOpacity
+            onPress={() => openPromiseEditor(todayPromise || { date: todayStr })}
+            activeOpacity={0.75}
+            style={{ flex: 1, alignItems: 'center', paddingHorizontal: 8 }}
+          >
+            <Text style={[styles.bottomBarTitle, { color: isDark ? '#E4E4E7' : '#334155' }]} numberOfLines={1}>
+              {todayPromise ? 'Edit Today Promise' : 'Schedule Promise'}
+            </Text>
+          </TouchableOpacity>
 
-        <View style={{ height: 40 }} />
+          <TouchableOpacity
+            onPress={() => openPromiseEditor(todayPromise || { date: todayStr })}
+            style={[
+              styles.bottomCircleBtn,
+              { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(218, 214, 198, 0.80)' },
+            ]}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Plus size={18} color={primaryText} strokeWidth={2.2} />
+          </TouchableOpacity>
+        </LinearGradient>
+
+        <View style={{ height: 28 }} />
       </ScrollView>
     </View>
   );
 }
 
-function LegendItem({ color, border, label }: any) {
+function LegendItem({
+  dotBg,
+  ringOnly,
+  label,
+  textColor,
+}: {
+  dotBg: string;
+  ringOnly?: boolean;
+  label: string;
+  textColor: string;
+}) {
   return (
     <View style={styles.legendItem}>
-      <View style={[styles.legendBox, { backgroundColor: color, borderColor: border }]} />
-      <Text style={styles.legendTxt}>{label}</Text>
+      <View
+        style={[
+          styles.legendDot,
+          ringOnly
+            ? { borderWidth: 1.8, borderColor: dotBg, backgroundColor: 'transparent' }
+            : { backgroundColor: dotBg },
+        ]}
+      />
+      <Text style={[styles.legendTxt, { color: textColor }]}>{label}</Text>
     </View>
   );
 }
 
-// We use percentage-based flex layouts instead of fixed pixel widths to prevent flexWrap errors on different devices.
-
 const styles = createAdminThemedStyles(StyleSheet.create({
-  circularBackBtn: {
+  container: {
+    flex: 1,
+    backgroundColor: '#F4F5F7',
+  },
+  scrollContent: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 40,
+    gap: 10,
+  },
+
+  // ── Top On-Screen Header ──────────────────────────────────────────────────
+  topHeaderSection: {
+    paddingHorizontal: 6,
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
+  topHeaderMainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  yearHeroText: {
+    fontSize: 42,
+    fontWeight: 'normal',
+    lineHeight: 52,
+    textAlign: 'center',
+  },
+  monthBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+    marginTop: 6,
+    paddingHorizontal: 2,
+  },
+  monthHeroText: {
+    minWidth: 108,
+    textAlign: 'center',
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  miniNavBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backArrowBtn: {
     width: 40,
     height: 40,
+    alignItems: 'flex-start',
     justifyContent: 'center',
-    alignItems: 'center',
   },
-  headerTopRow: {
+  weekdayRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    width: '100%',
+    paddingBottom: 8,
+    marginBottom: 6,
+    borderBottomWidth: 1,
   },
-  headerTitleWrapper: {
-    flex: 1,
+  weekdayCell: {
+    width: '14.285%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
   },
-  // ─── Layout ──────────────────────────────────────────────────────────────
-  container: { flex: 1, backgroundColor: '#EDE8DC' },
-  scroll: { padding: 14, paddingBottom: 100 },
-
-  // ─── Hero ─────────────────────────────────────────────────────────────────
-  hero: {
-    width: '100%',
-  },
-  backBtn: { flexDirection: 'row', alignItems: 'center', marginBottom: 8, marginLeft: -6 },
-  backBtnTxt: { fontSize: 13, fontWeight: '700', color: '#fff', marginLeft: 4 },
-  heroTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 0 },
-  heroTitle: { 
-    color: '#1a2d5a', 
-    fontSize: 22, 
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif', 
-    fontWeight: '700', 
-    letterSpacing: -0.3,
-    textAlign: 'center',
-  },
-  heroSub: { 
-    color: '#64748b', 
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 2,
-    textAlign: 'center',
+  weekdayTxt: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
 
-  alertAmber: { backgroundColor: '#FFFBEB', borderRadius: 10, padding: 12, marginBottom: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8, borderWidth: 0.5, borderColor: '#FDE68A' },
-  alertIcon: { fontSize: 16 },
-  alertTxt: { fontSize: 11, color: '#78350F', lineHeight: 16 },
-
-  // ─── Calendar Card ────────────────────────────────────────────────────────
-  calCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 12,
+  // ── Main Calendar Grid Card ───────────────────────────────────────────────
+  calSurfaceCard: {
+    borderRadius: 28,
+    paddingHorizontal: 10,
+    paddingTop: 14,
+    paddingBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(26,45,90,0.08)',
-    shadowColor: '#1a2d5a',
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
-  calMonthRow: {
+  calSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(26,45,90,0.07)',
+    paddingHorizontal: 10,
+    marginBottom: 10,
   },
   calMonthLabel: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#1a2d5a',
-    letterSpacing: 0.5,
+    fontSize: 12.5,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   calMonthSub: {
     fontSize: 11,
-    color: '#9CA3AF',
     fontWeight: '500',
   },
-
-  // ─── Calendar Grid ────────────────────────────────────────────────────────
-  calGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 14, rowGap: 5 },
-  calHeader: { width: '13.5%', alignItems: 'center', paddingVertical: 5 },
-  calHeaderTxt: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#1a2d5a',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    opacity: 0.55,
-  },
-
-  // ─── Calendar Cells ───────────────────────────────────────────────────────
-  calDay: {
-    width: '13.5%',
-    height: 52,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#FAFAF9',
-    borderWidth: 1,
-    borderColor: '#E8E3DB',
-  },
-  calNum: { fontSize: 13, fontWeight: '700', color: '#1a2d5a' },
-  calStatus: { fontSize: 7, fontWeight: '700', marginTop: 2, letterSpacing: 0.3 },
-
-  // Published — green
-  cPub: { backgroundColor: '#EDF7F1', borderColor: '#A3D9B8' },
-  cPubNum: { color: '#1a5c38' },
-  cPubStatus: { color: '#2E7D52' },
-
-  // Draft — amber
-  cDft: { backgroundColor: '#FEFBF0', borderColor: '#F5DFA0' },
-  cDftNum: { color: '#7C4A00' },
-  cDftStatus: { color: '#B76E00' },
-
-  // Missing — rose
-  cMiss: { backgroundColor: '#FEF3F3', borderColor: '#F5B8B8' },
-  cMissNum: { color: '#991B1B' },
-  cMissStatus: { color: '#DC2626' },
-
-  // Today — gold highlight
-  cToday: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#F59E0B',
-    borderWidth: 2,
-    elevation: 4,
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-  },
-  cTodayNum: { color: '#B45309', fontWeight: '900', fontSize: 14 },
-  cTodayStatus: { color: '#B45309', fontWeight: '800' },
-
-  // ─── Legend ───────────────────────────────────────────────────────────────
-  legendRow: {
+  calGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(26,45,90,0.08)',
   },
-  legendItem: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  legendBox: { width: 14, height: 14, borderRadius: 4, borderWidth: 1 },
-  legendTxt: { fontSize: 11, fontWeight: '600', color: '#374151' },
+  dayCell: {
+    width: '14.285%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 3,
+  },
+  dayInnerCircle: {
+    width: 38,
+    minHeight: 54,
+    borderRadius: 19,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 5,
+    paddingHorizontal: 2,
+  },
+  overflowDayNum: {
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  dayNumTxt: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  statusIconWrap: {
+    marginTop: 2,
+    height: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusDotBadge: {
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusRingMissing: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1.5,
+  },
+  dayStatusLabel: {
+    fontSize: 7,
+    lineHeight: 9,
+    fontWeight: '700',
+    marginTop: 1,
+    letterSpacing: 0.1,
+  },
 
-  // ─── Import Card ──────────────────────────────────────────────────────────
-  importWrap: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+  // ── Atmospheric Today Showcase Card ───────────────────────────────────────
+  todayShowcaseWrap: {
+    borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(26,45,90,0.08)',
-    shadowColor: '#1a2d5a',
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
-  importHd: {
+  todayShowcaseGrad: {
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    minHeight: 112,
+    justifyContent: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  todayShowcaseImg: {
+    borderRadius: 24,
+  },
+  todayEyebrow: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  todayHeroMetric: {
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+  },
+  todayDateSub: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+
+  // ── Legend Strip ──────────────────────────────────────────────────────────
+  legendStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    borderRadius: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    gap: 10,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  legendTxt: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+
+  // ── Bottom Mist Action Bar ────────────────────────────────────────────────
+  bottomMistBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: '#1a2d5a', // Navy blue highlight for header
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
   },
-  importHdTXT: { color: '#fff', fontSize: 12, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
-  importBody: { padding: 14 },
-  importHint: { fontSize: 12, color: '#6B7280', marginBottom: 12, lineHeight: 18 },
-  uploadBox: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: '#C9B99A',
-    borderRadius: 12,
-    paddingVertical: 22,
-    paddingHorizontal: 16,
+  bottomCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
-    backgroundColor: '#F9F6F0',
+    justifyContent: 'center',
   },
-  uploadIcon: { fontSize: 28, marginBottom: 8 },
-  uploadTxt: { fontSize: 12, color: '#374151', fontWeight: '600', marginBottom: 4 },
-  uploadSubHint: { fontSize: 10, color: '#9CA3AF', textAlign: 'center', lineHeight: 15 },
-
-  progressBox: { alignItems: 'center', padding: 20 },
-  progressTxt: { fontSize: 12, fontWeight: '700', color: '#1a2d5a' },
-
-  statusMsg: { backgroundColor: '#DCFCE7', padding: 14, borderRadius: 10, marginTop: 12, alignItems: 'center' },
-  statusMsgTxt: { fontSize: 12, fontWeight: '700', color: '#166534' },
-
-  importTabs: { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#f3f4f6', padding: 4, gap: 4 },
-  importTab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 6 },
-  importTabActive: { backgroundColor: '#fff', elevation: 2, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3 },
-  importTabTxt: { fontSize: 11, fontWeight: '600', color: '#6B7280' },
-  importTabTxtActive: { color: '#1a2d5a' },
-
-  manualEntry: { gap: 10 },
-  manualInput: { backgroundColor: '#F9F6F0', borderWidth: 1, borderColor: '#E2DDD5', borderRadius: 10, padding: 12, fontSize: 12, color: '#1a2d5a', height: 120, textAlignVertical: 'top', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
-  processBtn: { backgroundColor: '#1a2d5a', borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginTop: 5 },
-  processBtnTxt: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  bottomBarTitle: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    letterSpacing: 0.1,
+  },
 }));

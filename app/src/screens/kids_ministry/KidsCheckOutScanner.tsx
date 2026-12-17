@@ -24,6 +24,7 @@ import {
 import {
   ArrowLeft,
   QrCode,
+  Camera,
   ShieldCheck,
   AlertTriangle,
   UserCheck,
@@ -41,7 +42,8 @@ import { useAdminTheme } from '../../utils/adminThemeHelper';
 import KidsMinistryService from '../../services/KidsMinistryService';
 import { ChildRecord, AuthorizedGuardian, resolveChildConsentInfo } from '../../types/KidsMinistryTypes';
 
-const { width } = Dimensions.get('window');
+const { width, height } = Dimensions.get('window');
+const QR_GUIDE_SIZE = Math.min(width * 0.48, 190);
 const BARCODE_SETTINGS: { barcodeTypes: BarcodeType[] } = { barcodeTypes: ['qr'] };
 
 export default function KidsCheckOutScanner({ route, navigation }: any) {
@@ -56,13 +58,14 @@ export default function KidsCheckOutScanner({ route, navigation }: any) {
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
   const churchId = member?.churchId || 'rhema';
 
   // Camera permissions
   const [permission, requestPermission] = useCameraPermissions();
+  const [cameraActive, setCameraActive] = useState(false);
   const [isTorchOn, setIsTorchOn] = useState(false);
 
   // Tab mode: 'scan' | 'manual_code' | 'roster'
@@ -309,6 +312,14 @@ export default function KidsCheckOutScanner({ route, navigation }: any) {
   const activePillText = isDark ? '#000000' : '#FFFFFF';
   const iconButtonBg = isDark ? '#18181B' : secondarySurface;
 
+  const handleOpenScannerCamera = async () => {
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res?.granted) return;
+    }
+    setCameraActive(true);
+  };
+
   return (
     <View style={[styles.container, { paddingTop: insets.top, backgroundColor: screenBg }]}>
       <StatusBar barStyle={barStyle} backgroundColor={screenBg} />
@@ -316,160 +327,365 @@ export default function KidsCheckOutScanner({ route, navigation }: any) {
       {/* ── TOP HEADER ── */}
       <View style={[styles.headerRow, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
         <TouchableOpacity
-          style={[styles.iconBtn, { backgroundColor: iconButtonBg, borderWidth: isDark ? 0 : 1, borderColor }]}
+          style={styles.backBtnBare}
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ArrowLeft size={20} color={primaryText} strokeWidth={2.4} />
+          <ArrowLeft size={22} color={primaryText} strokeWidth={2.4} />
         </TouchableOpacity>
 
         <View style={styles.headerCenter}>
           <Text style={[styles.headerTitleSerif, { color: primaryText }]} numberOfLines={1}>
             {sessionTitle ? `${sessionTitle} Dismissal` : 'Kids Ministry Dismissal'}
           </Text>
-          <Text style={[styles.headerSubtitle, { color: secondaryText }]}>
+          <Text style={[styles.headerSubtitle, { color: secondaryText }]} numberOfLines={1}>
             Safeguarding Exit & Guardian Match Verification
           </Text>
         </View>
 
-        <View style={styles.headcountBadge}>
-          <Users size={12} color="#10B981" />
-          <Text style={styles.headcountText}>{activeSessions.length} in class</Text>
+        <View
+          style={[
+            styles.headcountBadge,
+            {
+              backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
+              borderColor: isDark ? 'rgba(52, 211, 153, 0.3)' : '#A7F3D0',
+            },
+          ]}
+        >
+          <Users size={12} color={isDark ? '#34D399' : '#059669'} />
+          <Text style={[styles.headcountText, { color: isDark ? '#34D399' : '#047857' }]}>
+            {activeSessions.length} in class
+          </Text>
         </View>
       </View>
 
-      {/* ── MODE TABS (RHEMA PILLS) ── */}
-      <View style={[styles.modeTabsRow, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
-        <TouchableOpacity
-          style={[
-            styles.modeTab,
-            { backgroundColor: secondarySurface, borderColor },
-            activeMode === 'scan' && { backgroundColor: activePillBg, borderColor: activePillBg },
-          ]}
-          onPress={() => {
-            setActiveMode('scan');
-            setMatchedCandidate(null);
-          }}
-        >
-          <QrCode size={14} color={activeMode === 'scan' ? activePillText : secondaryText} />
-          <Text
+      {/* ── MODE TABS (CAPSULE SEGMENTED CONTROL) ── */}
+      <View style={[styles.modeTabsWrapper, { backgroundColor: screenBg, borderBottomColor: borderColor }]}>
+        <View style={[styles.modeTabsRow, { backgroundColor: secondarySurface, borderColor }]}>
+          <TouchableOpacity
             style={[
-              styles.modeTabText,
-              { color: secondaryText },
-              activeMode === 'scan' && { color: activePillText, fontWeight: '800' },
+              styles.modeTab,
+              activeMode === 'scan' && [
+                styles.modeTabActive,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#0F172A',
+                },
+              ],
             ]}
+            onPress={() => {
+              setActiveMode('scan');
+              setMatchedCandidate(null);
+            }}
+            activeOpacity={0.82}
           >
-            Scan Pass QR
-          </Text>
-        </TouchableOpacity>
+            <QrCode size={14} color={activeMode === 'scan' ? primaryText : secondaryText} />
+            <Text
+              style={[
+                styles.modeTabText,
+                { color: secondaryText },
+                activeMode === 'scan' && { color: primaryText, fontWeight: '800' },
+              ]}
+            >
+              Scan Pass QR
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[
-            styles.modeTab,
-            { backgroundColor: secondarySurface, borderColor },
-            activeMode === 'manual_code' && { backgroundColor: activePillBg, borderColor: activePillBg },
-          ]}
-          onPress={() => {
-            setActiveMode('manual_code');
-            setMatchedCandidate(null);
-          }}
-        >
-          <KeyRound size={14} color={activeMode === 'manual_code' ? activePillText : secondaryText} />
-          <Text
+          <TouchableOpacity
             style={[
-              styles.modeTabText,
-              { color: secondaryText },
-              activeMode === 'manual_code' && { color: activePillText, fontWeight: '800' },
+              styles.modeTab,
+              activeMode === 'manual_code' && [
+                styles.modeTabActive,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#0F172A',
+                },
+              ],
             ]}
+            onPress={() => {
+              setActiveMode('manual_code');
+              setCameraActive(false);
+              setIsTorchOn(false);
+              setMatchedCandidate(null);
+            }}
+            activeOpacity={0.82}
           >
-            Enter Code
-          </Text>
-        </TouchableOpacity>
+            <KeyRound size={14} color={activeMode === 'manual_code' ? primaryText : secondaryText} />
+            <Text
+              style={[
+                styles.modeTabText,
+                { color: secondaryText },
+                activeMode === 'manual_code' && { color: primaryText, fontWeight: '800' },
+              ]}
+            >
+              Enter Code
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[
-            styles.modeTab,
-            { backgroundColor: secondarySurface, borderColor },
-            activeMode === 'roster' && { backgroundColor: activePillBg, borderColor: activePillBg },
-          ]}
-          onPress={() => {
-            setActiveMode('roster');
-            setMatchedCandidate(null);
-          }}
-        >
-          <Users size={14} color={activeMode === 'roster' ? activePillText : secondaryText} />
-          <Text
+          <TouchableOpacity
             style={[
-              styles.modeTabText,
-              { color: secondaryText },
-              activeMode === 'roster' && { color: activePillText, fontWeight: '800' },
+              styles.modeTab,
+              activeMode === 'roster' && [
+                styles.modeTabActive,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#0F172A',
+                },
+              ],
             ]}
+            onPress={() => {
+              setActiveMode('roster');
+              setCameraActive(false);
+              setIsTorchOn(false);
+              setMatchedCandidate(null);
+            }}
+            activeOpacity={0.82}
           >
-            Live Roster ({activeSessions.length})
-          </Text>
-        </TouchableOpacity>
+            <Users size={14} color={activeMode === 'roster' ? primaryText : secondaryText} />
+            <Text
+              style={[
+                styles.modeTabText,
+                { color: secondaryText },
+                activeMode === 'roster' && { color: primaryText, fontWeight: '800' },
+              ]}
+            >
+              Live Roster ({activeSessions.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* ── MODE 1: CAMERA BARCODE SCANNER ── */}
+      {/* ── MODE 1: FRAMED GUARDIAN PASS QR CONSOLE ── */}
       {activeMode === 'scan' && (
-        <View style={[styles.scannerContainer, { backgroundColor: screenBg }]}>
-          {!permission?.granted ? (
-            <View style={[styles.permissionBox, { backgroundColor: screenBg }]}>
-              <QrCode size={40} color="#D97706" />
-              <Text style={[styles.permissionTitle, { color: primaryText }]}>Camera Access Needed</Text>
-              <Text style={[styles.permissionSub, { color: secondaryText }]}>
-                Allow camera permission to scan parent custody pass QR codes at exit.
-              </Text>
-              <TouchableOpacity
-                style={[styles.permissionBtn, { backgroundColor: activePillBg }]}
-                onPress={requestPermission}
-              >
-                <Text style={[styles.permissionBtnText, { color: activePillText }]}>Enable Camera</Text>
-              </TouchableOpacity>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.scannerScrollContent,
+            { paddingBottom: Math.max(28, insets.bottom + 18) },
+          ]}
+        >
+          {/* Quick Dismissal Overview / Context Card */}
+          <View style={[styles.contextStationCard, { backgroundColor: cardSurface, borderColor }]}>
+            <View
+              style={[
+                styles.contextStationIconCircle,
+                {
+                  backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
+                  borderColor: isDark ? 'rgba(52, 211, 153, 0.32)' : '#A7F3D0',
+                },
+              ]}
+            >
+              <ShieldCheck size={19} color="#10B981" />
             </View>
-          ) : (
-            <View style={styles.viewfinder}>
-              <CameraView
-                style={StyleSheet.absoluteFillObject}
-                facing="back"
-                enableTorch={isTorchOn}
-                barcodeScannerSettings={BARCODE_SETTINGS}
-                onBarcodeScanned={handleBarcodeScanned}
-              />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.contextStationTitle, { color: primaryText }]}>
+                Scan Pass QR
+              </Text>
+              <Text style={[styles.contextStationSub, { color: secondaryText }]}>
+                Scan Parent Custody Pass QR from exit doorway
+              </Text>
+            </View>
+          </View>
 
-              {/* RETICLE OVERLAY */}
-              <View style={styles.reticleOverlay}>
-                <View style={styles.reticleFrame}>
-                  <View style={[styles.cornerMarker, styles.cornerTL]} />
-                  <View style={[styles.cornerMarker, styles.cornerTR]} />
-                  <View style={[styles.cornerMarker, styles.cornerBL]} />
-                  <View style={[styles.cornerMarker, styles.cornerBR]} />
+          {/* Framed QR Scanner Console Card (Does not expose live camera on screen launch) */}
+          <View style={[styles.scannerConsoleCard, { backgroundColor: cardSurface, borderColor }]}>
+            <View style={styles.scannerConsoleHeader}>
+              <View style={[styles.statusBadgeChip, { backgroundColor: secondarySurface, borderColor }]}>
+                {searching ? (
+                  <ActivityIndicator size="small" color="#10B981" />
+                ) : (
+                  <View
+                    style={[
+                      styles.statusBadgeDot,
+                      { backgroundColor: cameraActive ? '#10B981' : '#3B82F6' },
+                    ]}
+                  />
+                )}
+                <Text style={[styles.statusBadgeText, { color: primaryText }]} numberOfLines={1}>
+                  {searching ? 'Verifying Pass...' : cameraActive ? 'Scanner Active' : 'Safeguarding Exit Station'}
+                </Text>
+              </View>
 
-                  {searching && (
-                    <View style={styles.searchingOverlay}>
-                      <ActivityIndicator size="small" color="#FBBF24" />
-                      <Text style={styles.searchingText}>Verifying Pass...</Text>
-                    </View>
-                  )}
+              {cameraActive && permission?.granted && (
+                <View style={styles.consoleToolsRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.torchCompactBtn,
+                      {
+                        backgroundColor: isTorchOn
+                          ? isDark
+                            ? 'rgba(251, 191, 36, 0.18)'
+                            : '#FEF3C7'
+                          : secondarySurface,
+                        borderColor: isTorchOn ? '#F59E0B' : borderColor,
+                      },
+                    ]}
+                    onPress={() => setIsTorchOn(!isTorchOn)}
+                    activeOpacity={0.82}
+                  >
+                    <Text
+                      style={[
+                        styles.torchToggleText,
+                        { color: isTorchOn ? (isDark ? '#FBBF24' : '#B45309') : primaryText },
+                      ]}
+                    >
+                      {isTorchOn ? '🔦 Torch On' : '🔦 Torch Off'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.consoleCloseBtn, { backgroundColor: secondarySurface, borderColor }]}
+                    onPress={() => {
+                      setCameraActive(false);
+                      setIsTorchOn(false);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <X size={15} color={secondaryText} strokeWidth={2.2} />
+                  </TouchableOpacity>
                 </View>
+              )}
+            </View>
 
-                <View style={styles.instructionPill}>
-                  <Text style={styles.instructionText}>
-                    Scan Parent Custody Pass QR from exit doorway
+            <View style={[styles.cameraFrameBox, { borderColor }]}>
+              {!permission?.granted ? (
+                <View style={[styles.permissionBox, { backgroundColor: secondarySurface }]}>
+                  <View
+                    style={[
+                      styles.standbyIconBadge,
+                      {
+                        backgroundColor: isDark ? 'rgba(245, 158, 11, 0.14)' : '#FEF3C7',
+                        borderColor: isDark ? 'rgba(251, 191, 36, 0.3)' : '#FDE68A',
+                      },
+                    ]}
+                  >
+                    <QrCode size={26} color="#D97706" />
+                  </View>
+                  <Text style={[styles.permissionTitle, { color: primaryText }]}>Camera Access Needed</Text>
+                  <Text style={[styles.permissionSub, { color: secondaryText }]}>
+                    Allow camera permission to scan parent custody pass QR codes at exit.
                   </Text>
+                  <TouchableOpacity
+                    style={[styles.permissionBtn, { backgroundColor: activePillBg }]}
+                    onPress={handleOpenScannerCamera}
+                    activeOpacity={0.86}
+                  >
+                    <Text style={[styles.permissionBtnText, { color: activePillText }]}>Enable Camera</Text>
+                  </TouchableOpacity>
                 </View>
+              ) : !cameraActive ? (
+                <View style={[styles.standbyStage, { backgroundColor: isDark ? '#0B0F17' : '#F8FAFC' }]}>
+                  <View
+                    style={[
+                      styles.qrStandbyGuide,
+                      { borderColor: isDark ? 'rgba(148, 163, 184, 0.35)' : '#CBD5E1' },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.standbyIconCircle,
+                        {
+                          backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#FFFFFF',
+                          borderColor,
+                        },
+                      ]}
+                    >
+                      <QrCode size={28} color="#10B981" strokeWidth={2} />
+                    </View>
 
-                {/* Torch Toggle */}
+                    <TouchableOpacity
+                      style={[styles.openCameraPill, { backgroundColor: cardSurface, borderColor }]}
+                      onPress={handleOpenScannerCamera}
+                      activeOpacity={0.84}
+                    >
+                      <Camera size={14} color={primaryText} strokeWidth={2.2} />
+                      <Text style={[styles.openCameraPillText, { color: primaryText }]}>Open QR Camera</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.viewfinder}>
+                  <CameraView
+                    style={StyleSheet.absoluteFillObject}
+                    facing="back"
+                    enableTorch={isTorchOn}
+                    barcodeScannerSettings={BARCODE_SETTINGS}
+                    onBarcodeScanned={handleBarcodeScanned}
+                  />
+
+                  {/* RETICLE OVERLAY */}
+                  <View style={styles.reticleOverlay} pointerEvents="none">
+                    <View style={styles.reticleFrame}>
+                      <View style={[styles.cornerMarker, styles.cornerTL]} />
+                      <View style={[styles.cornerMarker, styles.cornerTR]} />
+                      <View style={[styles.cornerMarker, styles.cornerBL]} />
+                      <View style={[styles.cornerMarker, styles.cornerBR]} />
+
+                      {searching && (
+                        <View style={styles.searchingOverlay}>
+                          <ActivityIndicator size="small" color="#34D399" />
+                          <Text style={styles.searchingText}>Verifying Pass...</Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {/* Caption & Quick Alternative Actions */}
+            <View style={[styles.instructionFooterBox, { backgroundColor: secondarySurface, borderColor }]}>
+              <Text style={[styles.instructionFooterText, { color: secondaryText }]}>
+                Scan Parent Custody Pass QR from exit doorway
+              </Text>
+            </View>
+
+            <View style={styles.consoleQuickActions}>
+              {permission?.granted && !cameraActive ? (
                 <TouchableOpacity
-                  style={styles.torchToggleBtn}
-                  onPress={() => setIsTorchOn(!isTorchOn)}
+                  style={[styles.primaryConsoleBtn, { backgroundColor: activePillBg }]}
+                  onPress={handleOpenScannerCamera}
+                  activeOpacity={0.88}
                 >
-                  <Text style={styles.torchToggleText}>{isTorchOn ? '🔦 Torch On' : '🔦 Torch Off'}</Text>
+                  <QrCode size={17} color={activePillText} />
+                  <Text style={[styles.primaryConsoleBtnText, { color: activePillText }]}>
+                    Open QR Scanner
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+
+              <View style={styles.altStationRow}>
+                <TouchableOpacity
+                  style={[styles.altStationBtn, { backgroundColor: secondarySurface, borderColor }]}
+                  onPress={() => {
+                    setCameraActive(false);
+                    setIsTorchOn(false);
+                    setActiveMode('manual_code');
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <KeyRound size={14} color={primaryText} />
+                  <Text style={[styles.altStationBtnText, { color: primaryText }]}>Enter Code</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.altStationBtn, { backgroundColor: secondarySurface, borderColor }]}
+                  onPress={() => {
+                    setCameraActive(false);
+                    setIsTorchOn(false);
+                    setActiveMode('roster');
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Users size={14} color={primaryText} />
+                  <Text style={[styles.altStationBtnText, { color: primaryText }]}>
+                    Live Roster ({activeSessions.length})
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
-          )}
-        </View>
+          </View>
+        </ScrollView>
       )}
 
       {/* ── MODE 2: MANUAL PICKUP CODE ENTRY ── */}
@@ -884,8 +1100,6 @@ export default function KidsCheckOutScanner({ route, navigation }: any) {
   );
 }
 
-const { height } = Dimensions.get('window');
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -895,54 +1109,55 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#18181B',
   },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#18181B',
+  backBtnBare: {
+    padding: 6,
+    marginRight: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerCenter: {
-    alignItems: 'center',
+    flex: 1,
+    paddingHorizontal: 8,
   },
   headerTitleSerif: {
     fontSize: 17,
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     fontWeight: '800',
-    color: '#FFFFFF',
+    letterSpacing: -0.3,
   },
   headerSubtitle: {
-    fontSize: 10,
-    color: '#9CA3AF',
-    marginTop: 2,
+    fontSize: 11.5,
+    fontWeight: '500',
+    marginTop: 1,
   },
   headcountBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#064E3B',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   headcountText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#34D399',
+  },
+  modeTabsWrapper: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
   },
   modeTabsRow: {
     flexDirection: 'row',
-    backgroundColor: '#18181B',
-    marginHorizontal: 16,
-    marginVertical: 12,
-    borderRadius: 10,
-    padding: 3,
+    padding: 4,
+    gap: 4,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   modeTab: {
     flex: 1,
@@ -950,58 +1165,185 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 8,
-    borderRadius: 8,
-    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    gap: 5,
   },
   modeTabActive: {
-    backgroundColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
   },
   modeTabText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#9CA3AF',
-  },
-  modeTabTextActive: {
-    color: '#000000',
     fontWeight: '700',
   },
-  scannerContainer: {
+  scannerScrollContent: {
+    padding: 16,
+    gap: 14,
+  },
+  contextStationCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1.2,
+  },
+  contextStationIconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contextStationTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  contextStationSub: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  scannerConsoleCard: {
+    borderRadius: 22,
+    borderWidth: 1.2,
+    padding: 14,
+    gap: 12,
+  },
+  scannerConsoleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  statusBadgeChip: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  statusBadgeDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  statusBadgeText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  consoleToolsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  torchCompactBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  consoleCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cameraFrameBox: {
+    height: 290,
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  standbyStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  qrStandbyGuide: {
+    width: QR_GUIDE_SIZE,
+    height: QR_GUIDE_SIZE,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  standbyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  standbyIconBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  openCameraPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  openCameraPillText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   permissionBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 32,
+    padding: 24,
+    gap: 10,
   },
   permissionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    marginTop: 16,
+    fontSize: 16,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   permissionSub: {
-    fontSize: 13,
-    color: '#9CA3AF',
+    fontSize: 12.5,
     textAlign: 'center',
-    marginTop: 8,
     lineHeight: 18,
   },
   permissionBtn: {
-    marginTop: 24,
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
+    marginTop: 4,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 999,
   },
   permissionBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#000000',
+    fontSize: 13,
+    fontWeight: '800',
   },
   viewfinder: {
     flex: 1,
     position: 'relative',
+    backgroundColor: '#000000',
   },
   reticleOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -1009,85 +1351,109 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   reticleFrame: {
-    width: width * 0.72,
-    height: width * 0.72,
+    width: QR_GUIDE_SIZE,
+    height: QR_GUIDE_SIZE,
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
   },
   cornerMarker: {
     position: 'absolute',
-    width: 28,
-    height: 28,
-    borderColor: '#FBBF24',
+    width: 26,
+    height: 26,
+    borderColor: '#10B981',
   },
   cornerTL: {
     top: 0,
     left: 0,
     borderTopWidth: 3,
     borderLeftWidth: 3,
+    borderTopLeftRadius: 8,
   },
   cornerTR: {
     top: 0,
     right: 0,
     borderTopWidth: 3,
     borderRightWidth: 3,
+    borderTopRightRadius: 8,
   },
   cornerBL: {
     bottom: 0,
     left: 0,
     borderBottomWidth: 3,
     borderLeftWidth: 3,
+    borderBottomLeftRadius: 8,
   },
   cornerBR: {
     bottom: 0,
     right: 0,
     borderBottomWidth: 3,
     borderRightWidth: 3,
+    borderBottomRightRadius: 8,
   },
   searchingOverlay: {
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
+    backgroundColor: 'rgba(15, 23, 42, 0.86)',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   searchingText: {
     fontSize: 12,
-    color: '#FBBF24',
-    fontWeight: '600',
+    color: '#34D399',
+    fontWeight: '700',
   },
-  instructionPill: {
-    position: 'absolute',
-    bottom: 90,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderRadius: 20,
+  instructionFooterBox: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#27272A',
   },
-  instructionText: {
+  instructionFooterText: {
     fontSize: 12,
-    color: '#E4E4E7',
-    fontWeight: '500',
+    fontWeight: '600',
+    lineHeight: 17,
+    textAlign: 'center',
   },
-  torchToggleBtn: {
-    position: 'absolute',
-    bottom: 30,
-    backgroundColor: '#18181B',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
+  consoleQuickActions: {
+    gap: 10,
+  },
+  primaryConsoleBtn: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 999,
+  },
+  primaryConsoleBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  altStationRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  altStationBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#27272A',
+  },
+  altStationBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   torchToggleText: {
-    fontSize: 12,
-    color: '#FFFFFF',
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   manualEntryContainer: {
     padding: 24,

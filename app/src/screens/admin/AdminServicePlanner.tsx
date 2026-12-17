@@ -13,7 +13,9 @@ import {
   Dimensions,
   Platform,
   RefreshControl,
-  KeyboardAvoidingView
+  KeyboardAvoidingView,
+  InteractionManager,
+  StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
@@ -159,7 +161,7 @@ const getSafeDateParts = (dateStr: string) => {
 
 export default function AdminServicePlanner({ navigation, routeParams }: any) {
   const insets = useSafeAreaInsets();
-  const { isDark, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, borderColor, appFontFamily } = useAdminTheme();
+  const { isDark, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, borderColor, appFontFamily, barStyle } = useAdminTheme();
   const inputBg = isDark ? '#27272A' : '#FAFAF9';
   const inputBorder = isDark ? 'rgba(255, 255, 255, 0.15)' : '#CBD5E1';
   const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : '#CBD5E1';
@@ -174,6 +176,14 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
   const dangerBtnBg = isDark ? '#27272A' : '#F8FAFC';
   const dangerBtnBorder = isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA';
   const dangerBtnText = isDark ? '#F87171' : '#DC2626';
+
+  // Warm palette tokens for top planner navigation tabs
+  const warmTabActiveBg = isDark ? '#D4A373' : '#5C3D2E';
+  const warmTabActiveBorder = isDark ? '#E6C29F' : '#5C3D2E';
+  const warmTabActiveText = isDark ? '#1C130D' : '#FAF5EE';
+  const warmTabInactiveBg = isDark ? '#261E18' : '#F3EBE0';
+  const warmTabInactiveBorder = isDark ? '#4A392C' : '#DDD0BE';
+  const warmTabInactiveText = isDark ? '#C8B4A0' : '#6B5644';
 
   const { activeChurch } = useChurch();
   const { member } = useAuth();
@@ -208,8 +218,9 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
     initialCachedPlans && initialCachedPlans.length > 0 ? initialCachedPlans[0] : null
   );
 
-  // Church Members state
-  const [churchMembers, setChurchMembers] = useState<any[]>([]);
+  // Church Members state (reuse warm sync cache if available)
+  const [churchMembers, setChurchMembers] = useState<any[]>(() => FirestoreService.getCachedMembersSync(churchId) || []);
+  const [visiblePlansLimit, setVisiblePlansLimit] = useState(10);
 
   // Church Songs Library state (Phase 3)
   const [churchSongs, setChurchSongs] = useState<WorshipSong[]>([]);
@@ -556,6 +567,16 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
       setLoading(false);
     } else if (!mem && plans.length === 0) {
       setLoading(true);
+      // Fast local Firestore SQLite cache lookup (~5ms) while network syncs
+      ServiceRosterService.getServicePlans(churchId, { source: 'cache' })
+        .then((cachedPlans) => {
+          if (mountedRef.current && Array.isArray(cachedPlans) && cachedPlans.length > 0) {
+            setPlans((prev) => (prev.length === 0 ? cachedPlans : prev));
+            setSelectedPlan((prev) => prev || cachedPlans[0]);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
     }
     try {
       const data = await loadWithInstantCache<ServicePlan[]>(
@@ -656,12 +677,27 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
 
   useEffect(() => {
     fetchPlans();
-    fetchTemplates();
-    fetchChurchMembers();
-    fetchChurchSongs();
-    fetchMinistryTeams();
-    fetchMemberSkills();
-    fetchCustomCategories();
+    let cancelled = false;
+    let secondaryTimer: ReturnType<typeof setTimeout> | null = null;
+    // Defer secondary collections until after screen transition completes
+    const task = InteractionManager.runAfterInteractions(() => {
+      secondaryTimer = setTimeout(() => {
+        if (cancelled || !mountedRef.current) return;
+        fetchTemplates();
+        if (!FirestoreService.getCachedMembersSync(churchId)?.length) {
+          fetchChurchMembers();
+        }
+        fetchMinistryTeams();
+        fetchMemberSkills();
+        fetchCustomCategories();
+        fetchChurchSongs();
+      }, 150);
+    });
+    return () => {
+      cancelled = true;
+      task.cancel();
+      if (secondaryTimer) clearTimeout(secondaryTimer);
+    };
   }, [churchId]);
 
   useEffect(() => {
@@ -680,16 +716,22 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
       setAssignmentQueues([]);
       return;
     }
-    setLoadingQueues(true);
-    const unsubscribe = ServiceRosterService.listenAssignmentQueues(
-      churchId,
-      selectedPlan.id,
-      (queues) => {
-        setAssignmentQueues(queues);
-        setLoadingQueues(false);
-      }
-    );
-    return () => unsubscribe();
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      setLoadingQueues(true);
+      unsub = ServiceRosterService.listenAssignmentQueues(
+        churchId,
+        selectedPlan.id,
+        (queues) => {
+          setAssignmentQueues(queues);
+          setLoadingQueues(false);
+        }
+      );
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      if (unsub) unsub();
+    };
   }, [selectedPlan?.id, churchId]);
 
   // Realtime subscription for Volunteer Attendance on selected service (Phase 9)
@@ -698,16 +740,22 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
       setAttendanceRecords([]);
       return;
     }
-    setLoadingAttendance(true);
-    const unsubscribe = ServiceRosterService.listenVolunteerAttendance(
-      churchId,
-      selectedPlan.id,
-      (records) => {
-        setAttendanceRecords(records);
-        setLoadingAttendance(false);
-      }
-    );
-    return () => unsubscribe();
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      setLoadingAttendance(true);
+      unsub = ServiceRosterService.listenVolunteerAttendance(
+        churchId,
+        selectedPlan.id,
+        (records) => {
+          setAttendanceRecords(records);
+          setLoadingAttendance(false);
+        }
+      );
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      if (unsub) unsub();
+    };
   }, [selectedPlan?.id, churchId]);
 
   const fetchAnalytics = async () => {
@@ -3684,8 +3732,9 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
 
   return (
     <View style={[styles.container, { backgroundColor: screenBg }]}>
+      <StatusBar barStyle={barStyle} backgroundColor={cardSurface} />
       {/* ─── Top Header (Matching Daily Promises, Events, Sermons) ─── */}
-      <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: cardSurface, borderBottomColor: borderColor }]}>
+      <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? 8 : 6, backgroundColor: cardSurface, borderBottomColor: borderColor }]}>
         <View style={styles.headerRow}>
           {/* Back Button */}
           <TouchableOpacity
@@ -3748,25 +3797,25 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
           </TouchableOpacity>
         </View>
 
-        {/* ─── Navigation Tabs (Black active in light, white active in dark - NO BLUE) ─── */}
+        {/* ─── Navigation Tabs (Warm Colors) ─── */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll}>
           <TouchableOpacity
             style={[
               styles.tabBtn,
               activePlannerTab === 'calendar' ? {
-                backgroundColor: primaryBtnBg,
-                borderColor: primaryBtnBg,
+                backgroundColor: warmTabActiveBg,
+                borderColor: warmTabActiveBorder,
               } : {
-                backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                borderColor: cardBorder,
+                backgroundColor: warmTabInactiveBg,
+                borderColor: warmTabInactiveBorder,
               }
             ]}
             onPress={() => setActivePlannerTab('calendar')}
           >
-            <CalendarDays size={14} color={activePlannerTab === 'calendar' ? primaryBtnText : secondaryText} />
+            <CalendarDays size={14} color={activePlannerTab === 'calendar' ? warmTabActiveText : warmTabInactiveText} />
             <Text style={[
               styles.tabBtnTxt,
-              activePlannerTab === 'calendar' ? { color: primaryBtnText, fontWeight: '800' } : { color: secondaryText }
+              activePlannerTab === 'calendar' ? { color: warmTabActiveText, fontWeight: '800' } : { color: warmTabInactiveText }
             ]}>
               Services ({plans.length})
             </Text>
@@ -3776,20 +3825,20 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
             style={[
               styles.tabBtn,
               activePlannerTab === 'builder' ? {
-                backgroundColor: primaryBtnBg,
-                borderColor: primaryBtnBg,
+                backgroundColor: warmTabActiveBg,
+                borderColor: warmTabActiveBorder,
               } : {
-                backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                borderColor: cardBorder,
+                backgroundColor: warmTabInactiveBg,
+                borderColor: warmTabInactiveBorder,
               }
             ]}
             onPress={() => setActivePlannerTab('builder')}
             disabled={!selectedPlan}
           >
-            <Layers size={14} color={activePlannerTab === 'builder' ? primaryBtnText : secondaryText} />
+            <Layers size={14} color={activePlannerTab === 'builder' ? warmTabActiveText : warmTabInactiveText} />
             <Text style={[
               styles.tabBtnTxt,
-              activePlannerTab === 'builder' ? { color: primaryBtnText, fontWeight: '800' } : { color: secondaryText }
+              activePlannerTab === 'builder' ? { color: warmTabActiveText, fontWeight: '800' } : { color: warmTabInactiveText }
             ]}>
               Order Builder {selectedPlan ? `(${selectedPlan.runSheet?.length || 0})` : ''}
             </Text>
@@ -3799,20 +3848,20 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
             style={[
               styles.tabBtn,
               activePlannerTab === 'setlist' ? {
-                backgroundColor: primaryBtnBg,
-                borderColor: primaryBtnBg,
+                backgroundColor: warmTabActiveBg,
+                borderColor: warmTabActiveBorder,
               } : {
-                backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                borderColor: cardBorder,
+                backgroundColor: warmTabInactiveBg,
+                borderColor: warmTabInactiveBorder,
               }
             ]}
             onPress={() => setActivePlannerTab('setlist')}
             disabled={!selectedPlan}
           >
-            <Music size={14} color={activePlannerTab === 'setlist' ? primaryBtnText : secondaryText} />
+            <Music size={14} color={activePlannerTab === 'setlist' ? warmTabActiveText : warmTabInactiveText} />
             <Text style={[
               styles.tabBtnTxt,
-              activePlannerTab === 'setlist' ? { color: primaryBtnText, fontWeight: '800' } : { color: secondaryText }
+              activePlannerTab === 'setlist' ? { color: warmTabActiveText, fontWeight: '800' } : { color: warmTabInactiveText }
             ]}>
               Worship Setlist {selectedPlan ? `(${selectedPlan.setlist?.length || 0})` : ''}
             </Text>
@@ -3822,20 +3871,20 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
             style={[
               styles.tabBtn,
               activePlannerTab === 'queue' ? {
-                backgroundColor: primaryBtnBg,
-                borderColor: primaryBtnBg,
+                backgroundColor: warmTabActiveBg,
+                borderColor: warmTabActiveBorder,
               } : {
-                backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                borderColor: cardBorder,
+                backgroundColor: warmTabInactiveBg,
+                borderColor: warmTabInactiveBorder,
               }
             ]}
             onPress={() => setActivePlannerTab('queue')}
             disabled={!selectedPlan}
           >
-            <ListOrdered size={14} color={activePlannerTab === 'queue' ? primaryBtnText : secondaryText} />
+            <ListOrdered size={14} color={activePlannerTab === 'queue' ? warmTabActiveText : warmTabInactiveText} />
             <Text style={[
               styles.tabBtnTxt,
-              activePlannerTab === 'queue' ? { color: primaryBtnText, fontWeight: '800' } : { color: secondaryText }
+              activePlannerTab === 'queue' ? { color: warmTabActiveText, fontWeight: '800' } : { color: warmTabInactiveText }
             ]}>
               Assignments {selectedPlan ? `(${assignmentQueues.length})` : ''}
             </Text>
@@ -3845,19 +3894,19 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
             style={[
               styles.tabBtn,
               activePlannerTab === 'teams' ? {
-                backgroundColor: primaryBtnBg,
-                borderColor: primaryBtnBg,
+                backgroundColor: warmTabActiveBg,
+                borderColor: warmTabActiveBorder,
               } : {
-                backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                borderColor: cardBorder,
+                backgroundColor: warmTabInactiveBg,
+                borderColor: warmTabInactiveBorder,
               }
             ]}
             onPress={() => setActivePlannerTab('teams')}
           >
-            <Users size={14} color={activePlannerTab === 'teams' ? primaryBtnText : secondaryText} />
+            <Users size={14} color={activePlannerTab === 'teams' ? warmTabActiveText : warmTabInactiveText} />
             <Text style={[
               styles.tabBtnTxt,
-              activePlannerTab === 'teams' ? { color: primaryBtnText, fontWeight: '800' } : { color: secondaryText }
+              activePlannerTab === 'teams' ? { color: warmTabActiveText, fontWeight: '800' } : { color: warmTabInactiveText }
             ]}>
               Ministry Teams ({ministryTeams.length})
             </Text>
@@ -3867,19 +3916,19 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
             style={[
               styles.tabBtn,
               activePlannerTab === 'skills' ? {
-                backgroundColor: primaryBtnBg,
-                borderColor: primaryBtnBg,
+                backgroundColor: warmTabActiveBg,
+                borderColor: warmTabActiveBorder,
               } : {
-                backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                borderColor: cardBorder,
+                backgroundColor: warmTabInactiveBg,
+                borderColor: warmTabInactiveBorder,
               }
             ]}
             onPress={() => setActivePlannerTab('skills')}
           >
-            <Award size={14} color={activePlannerTab === 'skills' ? primaryBtnText : secondaryText} />
+            <Award size={14} color={activePlannerTab === 'skills' ? warmTabActiveText : warmTabInactiveText} />
             <Text style={[
               styles.tabBtnTxt,
-              activePlannerTab === 'skills' ? { color: primaryBtnText, fontWeight: '800' } : { color: secondaryText }
+              activePlannerTab === 'skills' ? { color: warmTabActiveText, fontWeight: '800' } : { color: warmTabInactiveText }
             ]}>
               Verified Skills {pendingSkillsCount > 0 ? `(${pendingSkillsCount} ⚠️)` : `(${memberSkills.length})`}
             </Text>
@@ -3889,19 +3938,19 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
             style={[
               styles.tabBtn,
               activePlannerTab === 'templates' ? {
-                backgroundColor: primaryBtnBg,
-                borderColor: primaryBtnBg,
+                backgroundColor: warmTabActiveBg,
+                borderColor: warmTabActiveBorder,
               } : {
-                backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                borderColor: cardBorder,
+                backgroundColor: warmTabInactiveBg,
+                borderColor: warmTabInactiveBorder,
               }
             ]}
             onPress={() => setActivePlannerTab('templates')}
           >
-            <BookOpen size={14} color={activePlannerTab === 'templates' ? primaryBtnText : secondaryText} />
+            <BookOpen size={14} color={activePlannerTab === 'templates' ? warmTabActiveText : warmTabInactiveText} />
             <Text style={[
               styles.tabBtnTxt,
-              activePlannerTab === 'templates' ? { color: primaryBtnText, fontWeight: '800' } : { color: secondaryText }
+              activePlannerTab === 'templates' ? { color: warmTabActiveText, fontWeight: '800' } : { color: warmTabInactiveText }
             ]}>
               Templates ({templates.length})
             </Text>
@@ -3979,17 +4028,38 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
           {activePlannerTab === 'calendar' && (
             <View style={styles.tabContent}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
-                {['all', 'draft', 'published', 'completed', 'cancelled'].map(st => (
-                  <TouchableOpacity
-                    key={st}
-                    style={[styles.filterChip, statusFilter === st && styles.filterChipActive]}
-                    onPress={() => setStatusFilter(st)}
-                  >
-                    <Text style={[styles.filterChipTxt, statusFilter === st && styles.filterChipTxtActive]}>
-                      {st.toUpperCase()}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                {['all', 'draft', 'published', 'completed', 'cancelled'].map(st => {
+                  const isActive = statusFilter === st;
+                  return (
+                    <TouchableOpacity
+                      key={st}
+                      style={[
+                        styles.filterChip,
+                        {
+                          backgroundColor: 'transparent',
+                          borderColor: isActive
+                            ? (isDark ? '#FFFFFF' : '#000000')
+                            : (isDark ? '#3F3F46' : '#CBD5E1'),
+                          borderWidth: isActive ? 1.8 : 1,
+                        },
+                      ]}
+                      onPress={() => setStatusFilter(st)}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipTxt,
+                          {
+                            color: isActive ? (isDark ? '#FFFFFF' : '#000000') : secondaryText,
+                            fontWeight: isActive ? '800' : '600',
+                          },
+                        ]}
+                      >
+                        {st.toUpperCase()}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </ScrollView>
 
 
@@ -4010,9 +4080,9 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                   </TouchableOpacity>
                 </View>
               ) : (
-                filteredPlans.map((plan, planIdx) => {
+                <>
+                {filteredPlans.slice(0, visiblePlansLimit).map((plan, planIdx) => {
                   const isSelected = selectedPlan?.id === plan.id;
-                  const typeLabel = SERVICE_TYPE_LABELS[plan.serviceType] || plan.serviceType;
                   const { day, month } = getSafeDateParts(plan.date);
                   return (
                     <TouchableOpacity
@@ -4034,17 +4104,6 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                           <Text style={styles.dateBadgeMonth}>{month}</Text>
                         </View>
                         <View style={{ flex: 1, paddingHorizontal: 10 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <Text style={styles.planTypeTag}>{typeLabel.toUpperCase()}</Text>
-                            <View style={[
-                              styles.miniStatusPill,
-                              plan.status === 'published' ? styles.statusPillPublished :
-                                plan.status === 'completed' ? styles.statusPillCompleted :
-                                  styles.statusPillDraft
-                            ]}>
-                              <Text style={styles.miniStatusPillTxt}>{plan.status.toUpperCase()}</Text>
-                            </View>
-                          </View>
                           <Text style={[styles.planTitle, { color: primaryText }]} numberOfLines={1}>
                             {plan.serviceTitle}
                           </Text>
@@ -4100,19 +4159,31 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                             <Text style={[styles.cardManageBtnTxt, { color: secondaryBtnText }]}>Order Builder</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
-                            style={[styles.cardDeleteBtn, { backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2', borderColor: isDark ? 'rgba(220, 38, 38, 0.35)' : '#FECACA' }]}
+                            style={[styles.cardDeleteBtn, { backgroundColor: dangerBtnBg, borderColor: dangerBtnBorder }]}
                             onPress={() => handleDeleteServicePlan(plan.id, plan.serviceTitle, plan.date)}
                             activeOpacity={0.8}
                             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                           >
-                            <Trash2 size={13} color="#DC2626" />
-                            <Text style={styles.cardDeleteBtnTxt}>Delete</Text>
+                            <Trash2 size={13} color={dangerBtnText} />
+                            <Text style={[styles.cardDeleteBtnTxt, { color: dangerBtnText }]}>Delete</Text>
                           </TouchableOpacity>
                         </View>
                       </View>
                     </TouchableOpacity>
                   );
-                })
+                })}
+                {filteredPlans.length > visiblePlansLimit && (
+                  <TouchableOpacity
+                    style={[styles.cardManageBtn, { alignSelf: 'center', marginTop: 6, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: cardSurface, borderColor: cardBorder }]}
+                    onPress={() => setVisiblePlansLimit(prev => prev + 12)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.cardManageBtnTxt, { color: primaryText }]}>
+                      {`Show More Services (+${filteredPlans.length - visiblePlansLimit})`}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                </>
               )}
             </View>
           )}
@@ -4186,10 +4257,10 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                       <Copy size={14} color={secondaryBtnText} />
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.bannerActionBtn, { backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2', borderColor: isDark ? 'rgba(220, 38, 38, 0.35)' : '#FCA5A5' }]}
+                      style={[styles.bannerActionBtn, { backgroundColor: dangerBtnBg, borderColor: dangerBtnBorder }]}
                       onPress={handleDeleteService}
                     >
-                      <Trash2 size={14} color="#DC2626" />
+                      <Trash2 size={14} color={dangerBtnText} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -4387,8 +4458,8 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                           style={[
                             styles.itemDeleteBtn,
                             {
-                              backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2',
-                              borderColor: isDark ? 'rgba(239, 68, 68, 0.4)' : '#FECACA',
+                              backgroundColor: dangerBtnBg,
+                              borderColor: dangerBtnBorder,
                             }
                           ]}
                           onPress={() => handleDeleteActivity(item.id, item.program)}
@@ -4396,7 +4467,7 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           accessibilityLabel="Delete activity"
                         >
-                          <Trash2 size={15} color={isDark ? '#F87171' : '#DC2626'} />
+                          <Trash2 size={15} color={dangerBtnText} />
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -4678,12 +4749,12 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2', borderWidth: 1, borderColor: isDark ? 'rgba(220, 38, 38, 0.3)' : '#FECACA' }}
+                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: dangerBtnBg, borderWidth: 1, borderColor: dangerBtnBorder }}
                           onPress={() => handleRemoveSetlistSong(item.id)}
                           activeOpacity={0.7}
                         >
-                          <Trash2 size={13} color="#DC2626" />
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#DC2626' }}>Delete</Text>
+                          <Trash2 size={13} color={dangerBtnText} />
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: dangerBtnText }}>Delete</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -4716,10 +4787,10 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                       <Edit3 size={14} color={secondaryBtnText} />
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.bannerActionBtn, { backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2', borderColor: isDark ? 'rgba(220, 38, 38, 0.35)' : '#FCA5A5' }]}
+                      style={[styles.bannerActionBtn, { backgroundColor: dangerBtnBg, borderColor: dangerBtnBorder }]}
                       onPress={handleDeleteService}
                     >
-                      <Trash2 size={14} color="#DC2626" />
+                      <Trash2 size={14} color={dangerBtnText} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -5150,15 +5221,15 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                               alignItems: 'center',
                               justifyContent: 'center',
                               gap: 5,
-                              backgroundColor: isDark ? 'rgba(220, 38, 38, 0.15)' : '#FEF2F2',
-                              borderColor: isDark ? 'rgba(220, 38, 38, 0.35)' : '#FECACA'
+                              backgroundColor: dangerBtnBg,
+                              borderColor: dangerBtnBorder
                             }
                           ]}
                           onPress={() => handleDeleteQueue(role.roleId, role.roleTitle)}
                           activeOpacity={0.8}
                         >
-                          <Trash2 size={12} color={isDark ? '#F87171' : '#DC2626'} />
-                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: isDark ? '#F87171' : '#DC2626' }} numberOfLines={1}>
+                          <Trash2 size={12} color={dangerBtnText} />
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: dangerBtnText }} numberOfLines={1}>
                             Reset
                           </Text>
                         </TouchableOpacity>
@@ -5680,9 +5751,9 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                                   borderRadius: 7,
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2',
+                                  backgroundColor: dangerBtnBg,
                                   borderWidth: 1,
-                                  borderColor: isDark ? 'rgba(239, 68, 68, 0.35)' : '#FECACA',
+                                  borderColor: dangerBtnBorder,
                                 }
                               ]}
                               onPress={(e) => {
@@ -5692,7 +5763,7 @@ export default function AdminServicePlanner({ navigation, routeParams }: any) {
                               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                               accessibilityLabel={`Delete ${team.name}`}
                             >
-                              <Trash2 size={13} color={isDark ? '#F87171' : '#DC2626'} />
+                              <Trash2 size={13} color={dangerBtnText} />
                             </TouchableOpacity>
                           </View>
                         </View>
@@ -8933,7 +9004,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   headerBadge: {
     flexDirection: 'row',
@@ -8987,7 +9058,7 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: '800',
     letterSpacing: -0.4,
-    marginTop: 4,
+    marginTop: 0,
   },
   headerSubtitle: {
     fontSize: 12,
@@ -9089,13 +9160,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   filterChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 14,
+    paddingVertical: 6.5,
+    borderRadius: 999,
+    backgroundColor: 'transparent',
     marginRight: 8,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   filterChipActive: {
     backgroundColor: '#000000',
@@ -9224,7 +9295,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     letterSpacing: -0.2,
-    marginTop: 4,
+    marginTop: 0,
   },
   planMeta: {
     fontSize: 11.5,

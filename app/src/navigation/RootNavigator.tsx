@@ -189,6 +189,7 @@ const getTabConfig = (routeName: string, t?: (k: string) => string) => {
 
 function CustomTabBar({ state, descriptors, navigation }: any) {
   const { activeChurch } = useChurch();
+  const { user, member } = useAuth();
   const { language, t } = useLanguage();
   const { colors, isDark, navBarStyle } = useTheme();
   const insets = useSafeAreaInsets();
@@ -202,8 +203,9 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
   const currentRoute = state.routes[state.index];
   const activeConfig = getTabConfig(currentRoute.name, t);
 
-  const [publicPrayerCount, setPublicPrayerCount] = useState(0);
-  const [lastSeenPrayerCount, setLastSeenPrayerCount] = useState(0);
+  const [publicPrayerDocs, setPublicPrayerDocs] = useState<
+    Array<{ id: string; prayedBy?: string[]; isClosed?: boolean }>
+  >([]);
   const [loadingTabKey, setLoadingTabKey] = useState<string | null>(null);
   const loadingTabTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const navigatingTabRef = React.useRef<string | null>(null);
@@ -236,14 +238,6 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
   }, [navigation, clearTabLoader]);
 
   useEffect(() => {
-    AsyncStorage.getItem('@LastSeenPrayerCount').then((val) => {
-      if (val) {
-        setLastSeenPrayerCount(parseInt(val, 10));
-      }
-    });
-  }, []);
-
-  useEffect(() => {
     if (!activeChurch?.id) return;
     const unsubscribe = firestore()
       .collection('Rhema Church')
@@ -253,7 +247,16 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
       .where('isAnswered', '==', true)
       .onSnapshot((snapshot) => {
         if (snapshot) {
-          setPublicPrayerCount(snapshot.docs.length);
+          setPublicPrayerDocs(
+            snapshot.docs.map((doc) => {
+              const d = doc.data() || {};
+              return {
+                id: doc.id,
+                prayedBy: Array.isArray(d.prayedBy) ? d.prayedBy : [],
+                isClosed: Boolean(d.isClosed),
+              };
+            })
+          );
         }
       }, (error) => {
         // Gracefully suppress permission denied / listener warning if user is not authorized or during auth transition
@@ -264,21 +267,29 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
     return () => unsubscribe();
   }, [activeChurch?.id]);
 
-  const unseenPrayers = Math.max(0, publicPrayerCount - lastSeenPrayerCount);
-  const showPrayerBadge = unseenPrayers > 0;
+  const unprayedPrayerCount = React.useMemo(() => {
+    const uid = user?.uid;
+    const phone = user?.phoneNumber;
+    const memberId = member?.id;
+    return publicPrayerDocs.filter((p) => {
+      if (p.isClosed) return false;
+      const list = p.prayedBy || [];
+      const hasPrayed =
+        Boolean(uid && list.includes(uid)) ||
+        Boolean(phone && list.includes(phone)) ||
+        Boolean(memberId && list.includes(memberId));
+      return !hasPrayed;
+    }).length;
+  }, [publicPrayerDocs, user?.uid, user?.phoneNumber, member?.id]);
+  const showPrayerBadge = unprayedPrayerCount > 0;
 
   const handleTabPress = React.useCallback(
     (route: any, isFocused: boolean, config: ReturnType<typeof getTabConfig>) => {
       if (navigatingTabRef.current === config.key) {
         return;
       }
-      if (isFocused && !(config.key === 'Prayer' && showPrayerBadge)) {
+      if (isFocused) {
         return;
-      }
-
-      if (config.key === 'Prayer' && showPrayerBadge) {
-        setLastSeenPrayerCount(publicPrayerCount);
-        AsyncStorage.setItem('@LastSeenPrayerCount', publicPrayerCount.toString());
       }
 
       const event = navigation.emit({
@@ -292,9 +303,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
 
       const performNavigate = () => {
         markTabRouteLoaded(config.key);
-        if (config.key === 'Prayer' && showPrayerBadge) {
-          navigation.navigate(route.name, { tab: 'public_requests' });
-        } else if (!isFocused) {
+        if (!isFocused) {
           navigation.navigate(route.name);
         }
       };
@@ -317,7 +326,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
         requestAnimationFrame(clearTabLoader);
       });
     },
-    [navigation, showPrayerBadge, publicPrayerCount, clearTabLoader]
+    [navigation, clearTabLoader]
   );
 
   useEffect(() => {
@@ -417,7 +426,9 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                         />
                       )}
                       {config.key === 'Prayer' && showPrayerBadge && (
-                        <View style={[styles.capsuleRedDot, { borderColor: activeBg }]} />
+                        <View style={[styles.capsuleCountBadge, { borderColor: activeBg }]}>
+                          <Text style={styles.badgeText}>{unprayedPrayerCount}</Text>
+                        </View>
                       )}
                     </View>
                     <Text
@@ -441,7 +452,9 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                         />
                       )}
                       {config.key === 'Prayer' && showPrayerBadge && (
-                        <View style={[styles.capsuleRedDot, { borderColor: isDark ? '#09090B' : '#FFFFFF' }]} />
+                        <View style={[styles.capsuleCountBadge, { borderColor: isDark ? '#09090B' : '#FFFFFF' }]}>
+                          <Text style={styles.badgeText}>{unprayedPrayerCount}</Text>
+                        </View>
                       )}
                     </View>
                     <Text
@@ -541,7 +554,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                   )}
                   {config.key === 'Prayer' && showPrayerBadge && (
                     <View style={styles.badgeActive}>
-                      <Text style={styles.badgeText}>{unseenPrayers}</Text>
+                      <Text style={styles.badgeText}>{unprayedPrayerCount}</Text>
                     </View>
                   )}
                 </View>
@@ -569,7 +582,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                   )}
                   {config.key === 'Prayer' && showPrayerBadge && (
                     <View style={styles.badgeInactive}>
-                      <Text style={styles.badgeText}>{unseenPrayers}</Text>
+                      <Text style={styles.badgeText}>{unprayedPrayerCount}</Text>
                     </View>
                   )}
                 </View>
@@ -1875,15 +1888,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     letterSpacing: 0,
   },
-  capsuleRedDot: {
+  capsuleCountBadge: {
     position: 'absolute',
-    top: -2,
-    right: -4,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    top: -6,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
     backgroundColor: '#EF4444',
     borderWidth: 1.5,
+    paddingHorizontal: 3.5,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   capsuleMatrimonySlot: {
     flex: 1.38,

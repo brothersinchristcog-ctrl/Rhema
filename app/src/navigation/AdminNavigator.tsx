@@ -54,10 +54,13 @@ import { AdminTabContext } from '../context/AdminTabContext';
 import { CustomAlert } from '../components/CustomAlert';
 import AdminDashboard from '../screens/admin/AdminDashboard';
 import ChurchService from '../services/ChurchService';
+import FirestoreService from '../services/FirestoreService';
+import AttendanceService from '../services/AttendanceService';
 import { RHEMA_CHURCH_ID } from '../constants/ChurchConfig';
 import { isSuperAdminMember } from '../utils/roleUtils';
 import { perfMonitor } from '../utils/perfMonitor';
 import { getModuleKeyForAdminTab } from '../constants/AdminModules';
+import { getInstantMemory, makeScopedCacheKey, writeInstantCache } from '../utils/instantCache';
 
 const { width } = Dimensions.get('window');
 
@@ -97,6 +100,72 @@ export default function AdminNavigator({ navigation, route }: any) {
   const tabHistoryRef = useRef<number[]>([]);
   activeTabRef.current = activeTab;
   tabHistoryRef.current = tabHistory;
+
+  useEffect(() => {
+    const cid = activeChurch?.id || RHEMA_CHURCH_ID;
+    const cacheKey = makeScopedCacheKey('admin_members_v1', cid, 'admin');
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (!getInstantMemory<any[]>(cacheKey)?.length) {
+        FirestoreService.getAllMembers(false)
+          .then(list => {
+            if (!cancelled && Array.isArray(list) && list.length > 0) {
+              writeInstantCache(cacheKey, list).catch(() => {});
+              FirestoreService.getAllCelebrations(cid).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      } else {
+        FirestoreService.getAllCelebrations(cid).catch(() => {});
+      }
+      // Pre-warm attendance, prayers & servicePlans collections into Firestore local SQLite cache & member cache
+      AttendanceService.getChurchMembers(cid).catch(() => {});
+      firestore().collection('Rhema Church').doc(cid).collection('events').limit(150).get().catch(() => {});
+      firestore().collection('Rhema Church').doc(cid).collection('attendanceRecords').limit(250).get().catch(() => {});
+      firestore().collection('Rhema Church').doc(cid).collection('prayerRequests').orderBy('createdAt', 'desc').limit(120).get().catch(() => {});
+      firestore().collection('Rhema Church').doc(cid).collection('servicePlans').orderBy('date', 'desc').limit(80).get()
+        .then(snap => {
+          if (!cancelled && snap && !snap.empty) {
+            const plansKey = makeScopedCacheKey('admin_service_plans_v1', cid, 'admin');
+            if (!getInstantMemory<any[]>(plansKey)?.length) {
+              const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+              writeInstantCache(plansKey, list).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+      firestore().collection('Rhema Church').doc(cid).collection('pastorEvents').get()
+        .then(snap => {
+          if (!cancelled && snap && !snap.empty) {
+            const peKey = makeScopedCacheKey('admin_pastor_events_v1', cid, 'admin');
+            if (!getInstantMemory<any[]>(peKey)?.length) {
+              const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+              writeInstantCache(peKey, list).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }, 350);
+    // Warm heavy AdminServicePlanner, PastorEventDashboard & AdminCelebrations modules in idle background so tapping opens instantly
+    const preloadTimer = setTimeout(() => {
+      if (cancelled) return;
+      try {
+        require('../screens/admin/AdminServicePlanner');
+      } catch {}
+      try {
+        require('../screens/admin/pastor_events/PastorEventDashboard');
+      } catch {}
+      try {
+        require('../screens/admin/AdminCelebrations');
+        require('../screens/admin/AdminCelebrationsList');
+      } catch {}
+    }, 900);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      clearTimeout(preloadTimer);
+    };
+  }, [activeChurch?.id]);
 
   const [hasCareCellAccess, setHasCareCellAccess] = useState(false);
 
@@ -439,6 +508,7 @@ export default function AdminNavigator({ navigation, route }: any) {
   }
 
   const isSuperAdminTab = tabs[activeTab]?.name === 'App Admin';
+  const isServiceRosterActive = tabs[safeActiveTab]?.name === 'Service Roster';
 
   const tabContextValue = useMemo(
     () => ({
@@ -458,9 +528,18 @@ export default function AdminNavigator({ navigation, route }: any) {
   // We provide handleSetTab via setActiveTab so child components can push to history
   return (
     <AdminTabContext.Provider value={tabContextValue}>
-      <View style={[styles.container, { backgroundColor: isSuperAdminTab ? '#0a0f1e' : screenBg }]}>
+      <View style={[styles.container, { backgroundColor: screenBg }]}>
         {!isSuperAdminTab && (
-          <SafeAreaView edges={['top']} style={{ backgroundColor: isSuperAdminTab ? '#0a0f1e' : (isHomeActive ? (isDark ? '#0B0C10' : '#FFFFFF') : screenBg) }} />
+          <SafeAreaView
+            edges={['top']}
+            style={{
+              backgroundColor: isServiceRosterActive
+                ? cardSurface
+                : isHomeActive
+                  ? (isDark ? '#0B0C10' : '#FFFFFF')
+                  : screenBg,
+            }}
+          />
         )}
         
         {isImpersonating && (
@@ -560,9 +639,13 @@ export default function AdminNavigator({ navigation, route }: any) {
         )}
 
         <View style={[styles.content, { backgroundColor: screenBg }]}>
-          {activeTab === 0 ? (
-            <AdminDashboard navigation={navigation} allTabs={tabs} />
-          ) : (
+          <View
+            style={{ flex: 1, display: activeTab === 0 ? 'flex' : 'none' }}
+            pointerEvents={activeTab === 0 ? 'auto' : 'none'}
+          >
+            <AdminDashboard navigation={navigation} allTabs={tabs} isActive={activeTab === 0} />
+          </View>
+          {activeTab !== 0 && (
             <ActiveComponent navigation={navigation} routeParams={route?.params} />
           )}
         </View>

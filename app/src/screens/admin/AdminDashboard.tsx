@@ -124,7 +124,7 @@ const EXCLUDED_TAB_NAMES = [
 
 const padTwo = (n: number) => (n < 10 ? `0${n}` : `${n}`);
 
-export default function AdminDashboard({ navigation, allTabs = [] }: any) {
+export default function AdminDashboard({ navigation, allTabs = [], isActive = true }: any) {
   const { setActiveTab, dashboardScrollY, getDashboardScrollY, setDashboardScrollY } = useContext(AdminTabContext);
   const { member, user, signOut, setViewMode, isSuperAdminUser, canAccessAdminModule } = useAuth();
   const canAccessMatrimony = canAccessAdminModule('matrimony');
@@ -366,10 +366,12 @@ export default function AdminDashboard({ navigation, allTabs = [] }: any) {
 
   return (
     <View style={[styles.container, { backgroundColor: screenBg }]}>
-      <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={screenBg}
-      />
+      {isActive && (
+        <StatusBar
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+          backgroundColor={screenBg}
+        />
+      )}
 
       {/* ── Compact church bar: fades in smoothly on scroll (matches HomeScreen) ── */}
       <Animated.View

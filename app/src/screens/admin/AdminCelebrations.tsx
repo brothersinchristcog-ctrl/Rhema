@@ -1,18 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Linking, Platform, BackHandler } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Linking, Platform, BackHandler } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Share from 'react-native-share';
-import * as Clipboard from 'expo-clipboard';
-import * as MediaLibrary from 'expo-media-library';
-import * as Sharing from 'expo-sharing';
-import * as FileSystem from 'expo-file-system/legacy';
 import { Gift, Heart, PlusCircle, ChevronLeft, ArrowLeft } from 'lucide-react-native';
+import AdminCelebrationsList from './AdminCelebrationsList';
 import FirestoreService from '../../services/FirestoreService';
 import Theme from '../../theme/Theme';
 import ChurchService from '../../services/ChurchService';
 import { AdminTabContext } from '../../context/AdminTabContext';
 import { useChurch } from '../../context/ChurchContext';
 import { functions } from '../../services/firebaseConfig';
+import { RHEMA_CHURCH_ID } from '../../constants/ChurchConfig';
 import { useAdminTheme, createAdminThemedStyles } from '../../utils/adminThemeHelper';
 import {
   formatWhatsAppPhoneNumber,
@@ -27,29 +24,117 @@ import {
   writeInstantCache,
 } from '../../utils/instantCache';
 
+const computeCelebrationStats = (data: any[]) => {
+  let total = 0;
+  let today = 0;
+  let thisWeek = 0;
+  let bTotal = 0, bWeek = 0;
+  let aTotal = 0, aWeek = 0;
+  let baptTotal = 0, baptWeek = 0;
+
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentDate = now.getDate();
+  const currentYear = now.getFullYear();
+  const todayUtc = Date.UTC(currentYear, now.getMonth(), currentDate);
+
+  const isThisWeek = (m: number, d: number) => {
+    if (!m || !d) return false;
+    let diffDays = Math.round((Date.UTC(currentYear, m - 1, d) - todayUtc) / 86400000);
+    if (diffDays < 0) {
+      diffDays = Math.round((Date.UTC(currentYear + 1, m - 1, d) - todayUtc) / 86400000);
+    }
+    return diffDays >= 0 && diffDays <= 7;
+  };
+
+  const isToday = (m: number, d: number) => m === currentMonth && d === currentDate;
+
+  (data || []).forEach(rec => {
+    if (rec.Birthdate) {
+      total++;
+      bTotal++;
+      const parts = rec.Birthdate.split('-');
+      const m = parseInt(parts[1], 10);
+      const d = parseInt(parts[2], 10);
+      if (isToday(m, d)) today++;
+      if (isThisWeek(m, d)) {
+        thisWeek++;
+        bWeek++;
+      }
+    }
+    if (rec.Baptism_Date__c) {
+      total++;
+      baptTotal++;
+      const parts = rec.Baptism_Date__c.split('-');
+      const m = parseInt(parts[1], 10);
+      const d = parseInt(parts[2], 10);
+      if (isToday(m, d)) today++;
+      if (isThisWeek(m, d)) {
+        thisWeek++;
+        baptWeek++;
+      }
+    }
+  });
+
+  const accountGroups: { [accountId: string]: any[] } = {};
+  (data || []).forEach(rec => {
+    if (rec.Anniversary_Date__c) {
+      const accId = rec.AccountId || rec.Id;
+      if (!accountGroups[accId]) accountGroups[accId] = [];
+      accountGroups[accId].push(rec);
+    }
+  });
+
+  Object.values(accountGroups).forEach(group => {
+    if (group.length > 0) {
+      const husband = group.find((m: any) => m.Gender__c === 'Male') || group[0];
+      total++;
+      aTotal++;
+      const parts = husband.Anniversary_Date__c.split('-');
+      const m = parseInt(parts[1], 10);
+      const d = parseInt(parts[2], 10);
+      if (isToday(m, d)) today++;
+      if (isThisWeek(m, d)) {
+        thisWeek++;
+        aWeek++;
+      }
+    }
+  });
+
+  return {
+    total,
+    today,
+    thisWeek,
+    birthdays: { total: bTotal, thisWeek: bWeek },
+    anniversaries: { total: aTotal, thisWeek: aWeek },
+    baptisms: { total: baptTotal, thisWeek: baptWeek },
+  };
+};
+
 type ViewMode = 'dashboard' | 'list' | 'details' | 'personalize' | 'themePicker' | 'customTheme' | 'versePicker' | 'photoPicker' | 'preview' | 'whatsapp' | 'confirm';
 
 export default function AdminCelebrations({ navigation }: any) {
   const { isDark, colors: adminColors, screenBg, cardSurface, secondarySurface, primaryText, secondaryText, borderColor: adminBorderColor, appFontFamily, barStyle, scaleFont } = useAdminTheme();
   const { activeChurch, setActiveChurch } = useChurch();
   const { setActiveTab } = React.useContext(AdminTabContext);
+  const resolvedChurchId = activeChurch?.id || RHEMA_CHURCH_ID;
   const celebStatsCacheKey = React.useMemo(
-    () => makeScopedCacheKey('admin_celebrations_stats_v1', activeChurch?.id, 'admin'),
-    [activeChurch?.id]
+    () => makeScopedCacheKey('admin_celebrations_stats_v1', resolvedChurchId, 'admin'),
+    [resolvedChurchId]
   );
-  const initialStatsCache = React.useMemo(
-    () =>
-      getInstantMemory<{
-        total: number;
-        today: number;
-        thisWeek: number;
-        birthdays: { total: number; thisWeek: number };
-        anniversaries: { total: number; thisWeek: number };
-        baptisms: { total: number; thisWeek: number };
-      }>(celebStatsCacheKey),
-    [celebStatsCacheKey]
-  );
-  const [loading, setLoading] = useState(!initialStatsCache);
+  const initialStatsCache = React.useMemo(() => {
+    const memStats = getInstantMemory<{
+      total: number;
+      today: number;
+      thisWeek: number;
+      birthdays: { total: number; thisWeek: number };
+      anniversaries: { total: number; thisWeek: number };
+      baptisms: { total: number; thisWeek: number };
+    }>(celebStatsCacheKey);
+    if (memStats) return memStats;
+    const syncRaw = FirestoreService.getCachedCelebrationsSync(resolvedChurchId);
+    return syncRaw ? computeCelebrationStats(syncRaw) : null;
+  }, [celebStatsCacheKey, resolvedChurchId]);
   const [viewMode, setViewMode] = useState<ViewMode>('dashboard');
   const [activeDateFilter, setActiveDateFilter] = useState('Today');
   const [activeCategoryFilter, setActiveCategoryFilter] = useState('All');
@@ -101,7 +186,7 @@ export default function AdminCelebrations({ navigation }: any) {
     return () => sub.remove();
   }, [viewMode]);
 
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useState(() => initialStatsCache || {
     total: 0,
     today: 0,
     thisWeek: 0,
@@ -121,126 +206,37 @@ export default function AdminCelebrations({ navigation }: any) {
     const mem = getInstantMemory<typeof stats>(celebStatsCacheKey);
     if (mem) {
       setStats(mem);
-      setLoading(false);
+    } else if (initialStatsCache) {
+      setStats(initialStatsCache);
     } else {
       readInstantCache<typeof stats>(celebStatsCacheKey).then((cached) => {
         if (active && cached?.data) {
           setStats(cached.data);
-          setLoading(false);
         }
       });
     }
 
     const loadData = async () => {
       try {
-        const data = await FirestoreService.getAllCelebrations();
-
-        let total = 0;
-        let today = 0;
-        let thisWeek = 0;
-        let bTotal = 0, bWeek = 0;
-        let aTotal = 0, aWeek = 0;
-        let baptTotal = 0, baptWeek = 0;
-
-        const now = new Date();
-        const currentMonth = now.getMonth() + 1;
-        const currentDate = now.getDate();
-        const currentYear = now.getFullYear();
-        const todayUtc = Date.UTC(currentYear, now.getMonth(), currentDate);
-
-        // Accurate UTC calendar-day week check (handles today + Dec -> Jan wraparound)
-        const isThisWeek = (m: number, d: number) => {
-          if (!m || !d) return false;
-          let diffDays = Math.round((Date.UTC(currentYear, m - 1, d) - todayUtc) / 86400000);
-          if (diffDays < 0) {
-            diffDays = Math.round((Date.UTC(currentYear + 1, m - 1, d) - todayUtc) / 86400000);
+        if (!initialStatsCache) {
+          const cachedDocs = await FirestoreService.getAllCelebrations(resolvedChurchId, { source: 'cache' });
+          if (active && cachedDocs.length > 0) {
+            setStats(computeCelebrationStats(cachedDocs));
           }
-          return diffDays >= 0 && diffDays <= 7;
-        };
-
-        const isToday = (m: number, d: number) => {
-          return m === currentMonth && d === currentDate;
-        };
-
-        data.forEach(rec => {
-          if (rec.Birthdate) {
-            total++;
-            bTotal++;
-            const parts = rec.Birthdate.split('-');
-            const m = parseInt(parts[1], 10);
-            const d = parseInt(parts[2], 10);
-            if (isToday(m, d)) today++;
-            if (isThisWeek(m, d)) {
-              thisWeek++;
-              bWeek++;
-            }
-          }
-          if (rec.Baptism_Date__c) {
-            total++;
-            baptTotal++;
-            const parts = rec.Baptism_Date__c.split('-');
-            const m = parseInt(parts[1], 10);
-            const d = parseInt(parts[2], 10);
-            if (isToday(m, d)) today++;
-            if (isThisWeek(m, d)) {
-              thisWeek++;
-              baptWeek++;
-            }
-          }
-        });
-
-        const accountGroups: { [accountId: string]: any[] } = {};
-        data.forEach(rec => {
-          if (rec.Anniversary_Date__c) {
-            const accId = rec.AccountId || rec.Id;
-            if (!accountGroups[accId]) accountGroups[accId] = [];
-            accountGroups[accId].push(rec);
-          }
-        });
-
-        Object.values(accountGroups).forEach(group => {
-          if (group.length > 0) {
-            const husband = group.find((m: any) => m.Gender__c === 'Male') || group[0];
-            total++;
-            aTotal++;
-            const parts = husband.Anniversary_Date__c.split('-');
-            const m = parseInt(parts[1], 10);
-            const d = parseInt(parts[2], 10);
-            if (isToday(m, d)) today++;
-            if (isThisWeek(m, d)) {
-              thisWeek++;
-              aWeek++;
-            }
-          }
-        });
-
-        const nextStats = {
-          total,
-          today,
-          thisWeek,
-          birthdays: { total: bTotal, thisWeek: bWeek },
-          anniversaries: { total: aTotal, thisWeek: aWeek },
-          baptisms: { total: baptTotal, thisWeek: baptWeek },
-        };
+        }
+        const data = await FirestoreService.getAllCelebrations(resolvedChurchId);
+        if (!active) return;
+        const nextStats = computeCelebrationStats(data);
         setStats(nextStats);
-        writeInstantCache(celebStatsCacheKey, nextStats).catch(() => { });
+        writeInstantCache(celebStatsCacheKey, nextStats).catch(() => {});
       } catch (err) {
         console.error("Error loading stats:", err);
-      } finally {
-        setLoading(false);
       }
     };
 
     loadData();
-  }, [celebStatsCacheKey]);
-
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#BE9A3A" />
-      </View>
-    );
-  }
+    return () => { active = false; };
+  }, [celebStatsCacheKey, resolvedChurchId]);
 
   if (viewMode === 'list') {
     return null;
@@ -249,6 +245,7 @@ export default function AdminCelebrations({ navigation }: any) {
   const saveCardToGallerySafe = async (imageUri?: string) => {
     if (!imageUri) return;
     try {
+      const MediaLibrary = require('expo-media-library');
       const existingPerm = await MediaLibrary.getPermissionsAsync(true);
       let finalStatus = existingPerm?.status;
       if (finalStatus !== 'granted' && existingPerm?.canAskAgain !== false) {
@@ -268,6 +265,7 @@ export default function AdminCelebrations({ navigation }: any) {
     if (!normalizedUri.startsWith('file://') && !normalizedUri.startsWith('content://') && !normalizedUri.startsWith('data:')) {
       normalizedUri = `file://${normalizedUri}`;
     }
+    const FileSystem = require('expo-file-system/legacy');
     if (Platform.OS !== 'android' || !FileSystem.cacheDirectory) {
       return normalizedUri;
     }
@@ -313,6 +311,7 @@ export default function AdminCelebrations({ navigation }: any) {
 
       // Copy full message text to clipboard as guaranteed backup
       try {
+        const Clipboard = require('expo-clipboard');
         await Clipboard.setStringAsync(text);
       } catch (clipErr) {
         console.log('Clipboard copy failed:', clipErr);
@@ -332,6 +331,7 @@ export default function AdminCelebrations({ navigation }: any) {
         const shareUri = await ensureShareableInternalCacheImage(localImageUri, memberCleanName);
 
         try {
+          const Share = require('react-native-share').default;
           const openRes = await Share.open({
             title: `${selectedMember?.name || 'Member'}'s Celebration Card`,
             message: text,
@@ -351,6 +351,7 @@ export default function AdminCelebrations({ navigation }: any) {
         }
 
         try {
+          const Sharing = require('expo-sharing');
           const isSharingAvailable = await Sharing.isAvailableAsync();
           if (isSharingAvailable) {
             await Sharing.shareAsync(shareUri, {
@@ -668,8 +669,6 @@ export default function AdminCelebrations({ navigation }: any) {
     }
   }
 
-
-  const AdminCelebrationsList = require('./AdminCelebrationsList').default;
 
   const dashboardHeader = (
     <>

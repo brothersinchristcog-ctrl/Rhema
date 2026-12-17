@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,13 +11,16 @@ import {
   RefreshControl,
   StatusBar,
   TextInput,
-  Platform
+  Platform,
+  InteractionManager,
+  Image,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { spacing, radius, typography, shadow } from '../../../theme/Theme';
 import { useTheme } from '../../../context/ThemeContext';
+import { useChurch } from '../../../context/ChurchContext';
 import { PastorEvent } from '../../../types/event';
 import FirestoreService from '../../../services/FirestoreService';
 import EventTypeBadge from '../../../components/EventTypeBadge';
@@ -29,64 +32,117 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openInMaps } from '../../../utils/maps';
 import LiveJourneyTracker from '../../../components/LiveJourneyTracker';
 import { AdminTabContext } from '../../../context/AdminTabContext';
+import { getInstantMemory, loadWithInstantCache, makeScopedCacheKey } from '../../../utils/instantCache';
+
+const PASTOR_EVENTS_EMPTY_IMAGE = require('../../../../assets/pastor_events_empty.png');
+
+const categorizePastorEvents = (sfEvents: any[]): PastorEvent[] => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const todayStr = `${y}-${m}-${d}`;
+  return (sfEvents || []).map(evt => {
+    let section: 'today' | 'upcoming' | 'past' = 'upcoming';
+    if (evt.date === todayStr) {
+      section = 'today';
+    } else if (evt.date < todayStr) {
+      section = 'past';
+    }
+    return { ...evt, section };
+  });
+};
+
+const fetchJsonWithTimeout = async (url: string, timeoutMs = 3000): Promise<any | null> => {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const resp = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    return await resp.json();
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
 
 export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
+  const { activeChurch } = useChurch();
   const adminTab = React.useContext(AdminTabContext) as any;
-  const handleBack = () => {
-    if (adminTab?.setActiveTab) {
-      adminTab.setActiveTab(0);
-    } else if (adminTab?.goBack) {
+  const handleBack = useCallback(() => {
+    if (adminTab?.goBack) {
       adminTab.goBack();
+    } else if (adminTab?.setActiveTab) {
+      adminTab.setActiveTab(0);
     } else if (navigation?.canGoBack?.()) {
       navigation.goBack();
     }
-  };
+  }, [adminTab, navigation]);
   const { colors, isDark } = useTheme();
-  const styles = getStyles(colors, isDark);
-  const [events, setEvents] = useState<PastorEvent[]>([]);
+  const styles = useMemo(() => getStyles(colors, isDark), [colors, isDark]);
+  const eventsCacheKey = useMemo(
+    () => makeScopedCacheKey('admin_pastor_events_v1', activeChurch?.id || 'rhema', 'admin'),
+    [activeChurch?.id]
+  );
+  const initialCachedEvents = useMemo(() => {
+    const raw = getInstantMemory<any[]>(eventsCacheKey);
+    return raw ? categorizePastorEvents(raw) : null;
+  }, [eventsCacheKey]);
+  const [events, setEvents] = useState<PastorEvent[]>(() => initialCachedEvents || []);
   const [activeTab, setActiveTab] = useState<'today' | 'upcoming' | 'past'>('today');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCachedEvents);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [tempPickerDate, setTempPickerDate] = useState(new Date());
   const [enrichedEvents, setEnrichedEvents] = useState<PastorEvent[]>([]);
+  const mountedRef = useRef(true);
+  const hasEventsRef = useRef(Boolean(initialCachedEvents && initialCachedEvents.length > 0));
+  hasEventsRef.current = events.length > 0;
 
-  const fetchEvents = async (silent = false) => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchEvents = useCallback(async (silent = false, forceRefresh = false) => {
     try {
-      if (!silent) setLoading(true);
-      const sfEvents = await FirestoreService.getPastorEvents();
-      if (sfEvents && sfEvents.length > 0) {
-        // Categorize into today, upcoming, past
-        const now = new Date();
-        const y = now.getFullYear();
-        const m = String(now.getMonth() + 1).padStart(2, '0');
-        const d = String(now.getDate()).padStart(2, '0');
-        const todayStr = `${y}-${m}-${d}`;
-
-        const categorized = sfEvents.map(evt => {
-          let section: 'today' | 'upcoming' | 'past' = 'upcoming';
-          if (evt.date === todayStr) {
-            section = 'today';
-          } else if (evt.date < todayStr) {
-            section = 'past';
+      if (!silent && !hasEventsRef.current) setLoading(true);
+      const applyRawList = (rawList: any[]) => {
+        if (!mountedRef.current) return;
+        setEvents(categorizePastorEvents(rawList));
+        setLoading(false);
+      };
+      await loadWithInstantCache<any[]>({
+        key: eventsCacheKey,
+        forceRefresh,
+        onCached: applyRawList,
+        onFresh: applyRawList,
+        fetcher: async () => {
+          // Check local Firestore SQLite cache first so warm launches avoid waiting on network
+          if (!hasEventsRef.current && !forceRefresh) {
+            const localDocs = await FirestoreService.getPastorEvents({ source: 'cache' });
+            if (mountedRef.current && localDocs.length > 0) {
+              setEvents(categorizePastorEvents(localDocs));
+              setLoading(false);
+            }
           }
-          return { ...evt, section };
-        });
-        setEvents(categorized);
-      } else {
-        setEvents([]);
-      }
+          return await FirestoreService.getPastorEvents();
+        },
+      });
     } catch (e) {
       console.warn('Error querying Firestore events:', e);
-      setEvents([]);
     } finally {
-      if (!silent) setLoading(false);
-      setRefreshing(false);
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  };
+  }, [eventsCacheKey]);
 
   const lastFetchedAtRef = React.useRef<number>(0);
 
@@ -96,9 +152,9 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
       const isStale = Date.now() - lastFetchedAtRef.current > 45_000;
       if (lastFetchedAtRef.current === 0 || hasOptimistic || isStale) {
         lastFetchedAtRef.current = Date.now();
-        fetchEvents(lastFetchedAtRef.current > 0 && events.length > 0);
+        fetchEvents(hasEventsRef.current);
       }
-    }, [route.params?.optimisticEvent, events.length])
+    }, [route.params?.optimisticEvent, fetchEvents])
   );
 
   useEffect(() => {
@@ -132,8 +188,8 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchEvents();
-  }, []);
+    fetchEvents(true, true);
+  }, [fetchEvents]);
 
   // Helper to convert "9:00 AM" or "1:00 PM" into a sortable minutes-since-midnight integer
   const timeToMins = (timeStr: string) => {
@@ -169,30 +225,43 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
 
   useEffect(() => {
     let isMounted = true;
-    const initLocation = async () => {
-      try {
-        const saved = await getStartingLocation();
-        if (saved && saved.name) {
-          if (isMounted) setCurrentLocName(saved.name);
-        } else {
-          const ipResp = await fetch('http://ip-api.com/json/');
-          const ipData = await ipResp.json();
-          if (ipData && ipData.city) {
-            if (isMounted) setCurrentLocName(ipData.city);
+    const task = InteractionManager.runAfterInteractions(() => {
+      const initLocation = async () => {
+        try {
+          const saved = await getStartingLocation();
+          if (saved && saved.name) {
+            if (isMounted) setCurrentLocName(saved.name);
+          } else {
+            const ipData = await fetchJsonWithTimeout('http://ip-api.com/json/', 3000);
+            if (ipData && ipData.city && isMounted) {
+              setCurrentLocName(ipData.city);
+            }
           }
-        }
-      } catch (e) {}
+        } catch {}
+      };
+      initLocation();
+    });
+    return () => {
+      isMounted = false;
+      task.cancel?.();
     };
-    initLocation();
-    return () => { isMounted = false; };
   }, []);
 
   useEffect(() => {
     let isActive = true;
 
+    if (filteredEvents.length === 0) {
+      setDynamicStats({ km: 0, mins: 0, loading: false });
+      setEnrichedEvents([]);
+      return () => { isActive = false; };
+    }
+
+    // Immediately show filteredEvents while distance enrichment runs asynchronously
+    setEnrichedEvents(filteredEvents);
+
     const calcStats = async () => {
-      setDynamicStats({ km: 0, mins: 0, loading: true });
-      
+      setDynamicStats(prev => ({ ...prev, loading: true }));
+
       let prevLat = 16.3067; // Fallback
       let prevLng = 80.4365;
 
@@ -202,16 +271,15 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
           prevLat = saved.lat;
           prevLng = saved.lng;
         } else {
-          const ipResp = await fetch('http://ip-api.com/json/');
-          const ipData = await ipResp.json();
+          const ipData = await fetchJsonWithTimeout('http://ip-api.com/json/', 3000);
           if (ipData && ipData.lat && ipData.lon) {
             prevLat = ipData.lat;
             prevLng = ipData.lon;
           }
         }
-      } catch (e) {
-        // Fallback to Guntur if location fails
-      }
+      } catch {}
+
+      if (!isActive) return;
 
       const GOOGLE_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY || '';
       if (!GOOGLE_KEY || filteredEvents.length === 0) {
@@ -221,59 +289,56 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
         }
         return;
       }
-      
+
       try {
         let totalKm = 0;
         let totalMins = 0;
 
-
         let currentOriginLat = prevLat;
         let currentOriginLng = prevLng;
         let currentOriginName = currentLocName || 'Home';
-        
+
         const homeLat = prevLat;
         const homeLng = prevLng;
         const homeName = currentOriginName;
-        
+
         let isFirstValidEvent = true;
         let currentDayStr = '';
 
         const newEnrichedEvents = [...filteredEvents];
         for (let i = 0; i < newEnrichedEvents.length; i++) {
-          const evt = newEnrichedEvents[i];
+          if (!isActive) return;
+          const evt = { ...newEnrichedEvents[i] };
           if (!evt.lat || !evt.lng) {
             const geocodeQuery = evt.city ? `${evt.address?.trim() || ''}, ${evt.city?.trim() || ''}` : (evt.address?.trim() || evt.venue?.trim() || '');
             let geocodeSuccess = false;
-            
-            const GOOGLE_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY || '';
-            if (GOOGLE_KEY) {
-              try {
-                const geoResp = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(geocodeQuery)}&key=${GOOGLE_KEY}`);
-                const geoData = await geoResp.json();
-                if (geoData.status === 'OK' && geoData.results.length > 0) {
-                  evt.lat = geoData.results[0].geometry.location.lat;
-                  evt.lng = geoData.results[0].geometry.location.lng;
-                  geocodeSuccess = true;
-                }
-              } catch (e: any) {
+
+            if (GOOGLE_KEY && geocodeQuery) {
+              const geoData = await fetchJsonWithTimeout(
+                `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(geocodeQuery)}&key=${GOOGLE_KEY}`,
+                3000
+              );
+              if (geoData && geoData.status === 'OK' && geoData.results?.length > 0) {
+                evt.lat = geoData.results[0].geometry.location.lat;
+                evt.lng = geoData.results[0].geometry.location.lng;
+                geocodeSuccess = true;
               }
             }
-            
-            // Fallback to free OpenStreetMap Nominatim API if Google Maps fails (e.g., due to billing issues)
-            if (!geocodeSuccess) {
-              try {
-                const fallbackQuery = evt.city ? `${evt.venue?.trim() || ''}, ${evt.city?.trim() || ''}` : geocodeQuery;
-                const osmResp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(fallbackQuery)}`);
-                const osmData = await osmResp.json();
-                if (osmData && osmData.length > 0) {
-                  evt.lat = parseFloat(osmData[0].lat);
-                  evt.lng = parseFloat(osmData[0].lon);
-                  geocodeSuccess = true;
-                }
-              } catch (e: any) {
+
+            if (!geocodeSuccess && geocodeQuery) {
+              const fallbackQuery = evt.city ? `${evt.venue?.trim() || ''}, ${evt.city?.trim() || ''}` : geocodeQuery;
+              const osmData = await fetchJsonWithTimeout(
+                `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(fallbackQuery)}`,
+                3000
+              );
+              if (osmData && osmData.length > 0) {
+                evt.lat = parseFloat(osmData[0].lat);
+                evt.lng = parseFloat(osmData[0].lon);
               }
             }
           }
+
+          if (!isActive) return;
 
           if (evt.lat && evt.lng) {
             if (evt.date !== currentDayStr) {
@@ -283,57 +348,60 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
               currentOriginLng = homeLng;
               currentOriginName = homeName;
             }
-            
-            // Calculate distance from last valid location to current event
+
             const originStr = `${currentOriginLat},${currentOriginLng}`;
             const destStr = `${evt.lat},${evt.lng}`;
-            
+
             const fetchDist = async (orig: string, dest: string) => {
               const cacheKey = `dist_${orig}_${dest}`;
               try {
                 const cached = await AsyncStorage.getItem(cacheKey);
                 if (cached) return JSON.parse(cached);
-              } catch (e) {}
-              
-              try {
-                const distResp = await fetch(`https://maps.googleapis.com/maps/api/distancematrix/json?origins=${orig}&destinations=${dest}&key=${GOOGLE_KEY}`);
-                const distData = await distResp.json();
-                if (distData.status === 'OK' && distData.rows[0].elements[0].status === 'OK') {
-                  const el = distData.rows[0].elements[0];
-                  const res = { distance: el.distance.value, duration: el.duration.value };
-                  AsyncStorage.setItem(cacheKey, JSON.stringify(res)).catch(()=>{});
-                  return res;
-                }
-              } catch (e) {}
-              
-              // Fallback to OSRM (Open Source Routing Machine) if Google Maps fails
-              try {
-                const [origLat, origLng] = orig.split(',');
-                const [destLat, destLng] = dest.split(',');
-                const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origLng},${origLat};${destLng},${destLat}?overview=false`;
-                const osrmResp = await fetch(osrmUrl);
-                const osrmData = await osrmResp.json();
-                if (osrmData.code === 'Ok' && osrmData.routes.length > 0) {
-                  const r = osrmData.routes[0];
-                  const res = { distance: r.distance, duration: r.duration };
-                  AsyncStorage.setItem(cacheKey, JSON.stringify(res)).catch(()=>{});
-                  return res;
-                }
-              } catch (e) {}
-              
+              } catch {}
+
+              if (!isActive) return { distance: 0, duration: 0 };
+
+              const distData = await fetchJsonWithTimeout(
+                `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${orig}&destinations=${dest}&key=${GOOGLE_KEY}`,
+                3000
+              );
+              if (distData && distData.status === 'OK' && distData.rows?.[0]?.elements?.[0]?.status === 'OK') {
+                const el = distData.rows[0].elements[0];
+                const res = { distance: el.distance.value, duration: el.duration.value };
+                AsyncStorage.setItem(cacheKey, JSON.stringify(res)).catch(() => {});
+                return res;
+              }
+
+              if (!isActive) return { distance: 0, duration: 0 };
+
+              const [origLat, origLng] = orig.split(',');
+              const [destLat, destLng] = dest.split(',');
+              const osrmData = await fetchJsonWithTimeout(
+                `https://router.project-osrm.org/route/v1/driving/${origLng},${origLat};${destLng},${destLat}?overview=false`,
+                3000
+              );
+              if (osrmData && osrmData.code === 'Ok' && osrmData.routes?.length > 0) {
+                const r = osrmData.routes[0];
+                const res = { distance: r.distance, duration: r.duration };
+                AsyncStorage.setItem(cacheKey, JSON.stringify(res)).catch(() => {});
+                return res;
+              }
+
               return { distance: 0, duration: 0 };
             };
-            
+
             const routeResult = await fetchDist(originStr, destStr);
+            if (!isActive) return;
             let distanceValue = routeResult.distance;
             let durationValue = routeResult.duration;
-            
+
             let homeDistanceValue = 0;
             let homeDurationValue = 0;
-            
+
             if (!isFirstValidEvent) {
               const homeOriginStr = `${homeLat},${homeLng}`;
               const homeRouteResult = await fetchDist(homeOriginStr, destStr);
+              if (!isActive) return;
               homeDistanceValue = homeRouteResult.distance;
               homeDurationValue = homeRouteResult.duration;
             }
@@ -348,7 +416,7 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
                 originLng: currentOriginLng,
                 originName: currentOriginName
               };
-              
+
               if (!isFirstValidEvent && homeDistanceValue >= 0) {
                 travelData.homeDistKm = homeDistanceValue / 1000;
                 travelData.homeCar = Math.round(homeDurationValue / 60);
@@ -356,7 +424,7 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
                 travelData.homeLng = homeLng;
                 travelData.homeName = homeName;
               }
-              
+
               newEnrichedEvents[i] = {
                 ...evt,
                 travel: travelData
@@ -366,17 +434,17 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
               currentOriginLng = evt.lng;
               currentOriginName = evt.city || evt.venue || evt.title || 'Previous Location';
             }
-            
+
             totalKm += distanceValue / 1000;
             totalMins += Math.round(durationValue / 60);
           }
         }
-        
+
         if (isActive) {
           setEnrichedEvents(newEnrichedEvents);
           setDynamicStats({ km: totalKm, mins: totalMins, loading: false });
         }
-      } catch(e) {
+      } catch (e) {
         console.warn('Dashboard stats calc failed', e);
         if (isActive) {
           setDynamicStats(prev => ({ ...prev, loading: false }));
@@ -384,9 +452,16 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
       }
     };
 
-    calcStats();
-    
-    return () => { isActive = false; };
+    const timer = setTimeout(() => {
+      InteractionManager.runAfterInteractions(() => {
+        if (isActive) calcStats();
+      });
+    }, 100);
+
+    return () => {
+      isActive = false;
+      clearTimeout(timer);
+    };
   }, [activeTab, selectedDateFilter, events]);
 
   const handleAddressSubmit = async (newAddress: string) => {
@@ -735,18 +810,22 @@ export const PastorEventDashboard = ({ navigation }: { navigation: any }) => {
       </View>
 
       {/* List */}
-      {loading ? (
+      {loading && filteredEvents.length === 0 ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
-      ) : enrichedEvents.length === 0 ? (
+      ) : filteredEvents.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Ionicons name="calendar-outline" size={64} color={colors.textSecondary} />
+          <Image
+            source={PASTOR_EVENTS_EMPTY_IMAGE}
+            style={styles.emptyImage}
+            resizeMode="contain"
+          />
           <Text style={styles.emptyText}>No events found for {activeTab}</Text>
         </View>
       ) : (
         <View style={{ padding: spacing.lg, paddingBottom: 40 }}>
-          {enrichedEvents.map((item, index) => renderEventCard({ item, index }))}
+          {(enrichedEvents.length === filteredEvents.length ? enrichedEvents : filteredEvents).map((item, index) => renderEventCard({ item, index }))}
         </View>
       )}
       </ScrollView>
@@ -979,12 +1058,20 @@ function getStyles(colors: any, isDark: boolean) { return StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing.xl
+    paddingHorizontal: spacing.xl,
+    paddingTop: 6,
+    paddingBottom: spacing.xl,
+  },
+  emptyImage: {
+    width: 250,
+    height: 250,
+    marginTop: -4,
+    marginBottom: spacing.xs,
   },
   emptyText: {
     ...typography.h3,
     color: colors.textSecondary,
-    marginTop: spacing.md
+    marginTop: spacing.xs
   },
   emptySubtext: {
     ...typography.caption,

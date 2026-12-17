@@ -6,6 +6,7 @@ import {
   Modal,
   TouchableOpacity,
   ScrollView,
+  FlatList,
   Share,
   Alert,
   Platform,
@@ -158,9 +159,12 @@ export default function AdminCurriculumModal({
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
+
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
+  const activePillBg = isDark ? '#FFFFFF' : '#0F172A';
+  const activePillText = isDark ? '#000000' : '#FFFFFF';
 
   const insets = useSafeAreaInsets();
   const safeTop = Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44) + 6;
@@ -169,7 +173,7 @@ export default function AdminCurriculumModal({
   const [curriculumConfig, setCurriculumConfig] = useState<KidsCurriculumConfig | null>(null);
   const [activeViewTab, setActiveViewTab] = useState<CurriculumMode>('52_week');
   const [hasInitializedTab, setHasInitializedTab] = useState(false);
-  const [loadingCurriculum, setLoadingCurriculum] = useState(true);
+  const [loadingCurriculum, setLoadingCurriculum] = useState(() => curriculum.length === 0);
   const [biblePickerTarget, setBiblePickerTarget] = useState<null | 'lesson_scripture' | 'memory_verse'>(null);
 
   // CMS Content State (for linking stories, quizzes, songs)
@@ -227,25 +231,22 @@ export default function AdminCurriculumModal({
   useEffect(() => {
     if (!visible) {
       setHasInitializedTab(false);
-      setLoadingCurriculum(true);
       return;
     }
 
-    setLoadingCurriculum(true);
+    const hasExistingData = curriculum.length > 0;
+    setLoadingCurriculum(!hasExistingData);
     let mounted = true;
-    let readyTimer: ReturnType<typeof setTimeout> | null = null;
 
     const ensureLoaded = async () => {
       try {
-        if (curriculum.length === 0) {
+        if (!hasExistingData) {
           await KidsMinistryService.getOrInitCurriculum(churchId);
         }
       } catch {
         // Realtime listener will update if offline cache exists
       } finally {
-        readyTimer = setTimeout(() => {
-          if (mounted) setLoadingCurriculum(false);
-        }, 180);
+        if (mounted) setLoadingCurriculum(false);
       }
     };
 
@@ -264,7 +265,6 @@ export default function AdminCurriculumModal({
 
     return () => {
       mounted = false;
-      if (readyTimer) clearTimeout(readyTimer);
       unsub();
     };
   }, [visible, churchId]);
@@ -998,8 +998,8 @@ export default function AdminCurriculumModal({
                         key={t.id}
                         style={[
                           styles.tierPill,
-                          { backgroundColor: secondarySurface },
-                          isTierActive && styles.tierPillActive,
+                          { backgroundColor: secondarySurface, borderColor },
+                          isTierActive && { backgroundColor: activePillBg, borderColor: activePillBg },
                         ]}
                         onPress={() => setSelectedTierTab(t.id)}
                       >
@@ -1007,7 +1007,7 @@ export default function AdminCurriculumModal({
                           style={[
                             styles.tierPillText,
                             { color: secondaryText },
-                            isTierActive && styles.tierPillTextActive,
+                            isTierActive && { color: activePillText },
                           ]}
                         >
                           {t.label}
@@ -1089,12 +1089,12 @@ export default function AdminCurriculumModal({
           </View>
           {/* Fixed Duplicate '+' Issue: single Plus icon + "Lesson" text */}
           <TouchableOpacity
-            style={styles.addLessonHeaderBtn}
+            style={[styles.addLessonHeaderBtn, { backgroundColor: activePillBg }]}
             onPress={() => handleOpenCreate(activeViewTab)}
             activeOpacity={0.85}
           >
-            <Plus size={14} color="#000000" strokeWidth={3} />
-            <Text style={styles.addLessonHeaderBtnText}>Lesson</Text>
+            <Plus size={14} color={activePillText} strokeWidth={3} />
+            <Text style={[styles.addLessonHeaderBtnText, { color: activePillText }]}>Lesson</Text>
           </TouchableOpacity>
         </View>
 
@@ -1126,17 +1126,20 @@ export default function AdminCurriculumModal({
               style={[
                 styles.modeTabBtn,
                 { backgroundColor: secondarySurface, borderColor },
-                activeViewTab === '52_week' && styles.modeTabBtnActive,
+                activeViewTab === '52_week' && {
+                  backgroundColor: activePillBg,
+                  borderColor: activePillBg,
+                },
               ]}
               onPress={() => setActiveViewTab('52_week')}
               activeOpacity={0.85}
             >
-              <Layers size={14} color={activeViewTab === '52_week' ? '#000000' : secondaryText} />
+              <Layers size={14} color={activeViewTab === '52_week' ? activePillText : secondaryText} />
               <Text
                 style={[
                   styles.modeTabText,
                   { color: secondaryText },
-                  activeViewTab === '52_week' && styles.modeTabTextActive,
+                  activeViewTab === '52_week' && { color: activePillText, fontWeight: '800' },
                 ]}
               >
                 52-Week Plan ({fiftyTwoWeekLessons.length})
@@ -1148,17 +1151,20 @@ export default function AdminCurriculumModal({
               style={[
                 styles.modeTabBtn,
                 { backgroundColor: secondarySurface, borderColor },
-                activeViewTab === 'custom' && styles.modeTabBtnActive,
+                activeViewTab === 'custom' && {
+                  backgroundColor: activePillBg,
+                  borderColor: activePillBg,
+                },
               ]}
               onPress={() => setActiveViewTab('custom')}
               activeOpacity={0.85}
             >
-              <Sparkles size={14} color={activeViewTab === 'custom' ? '#000000' : secondaryText} />
+              <Sparkles size={14} color={activeViewTab === 'custom' ? activePillText : secondaryText} />
               <Text
                 style={[
                   styles.modeTabText,
                   { color: secondaryText },
-                  activeViewTab === 'custom' && styles.modeTabTextActive,
+                  activeViewTab === 'custom' && { color: activePillText, fontWeight: '800' },
                 ]}
               >
                 Custom Weekly ({customLessons.length})
@@ -1171,7 +1177,7 @@ export default function AdminCurriculumModal({
         {/* LOADING INDICATOR WHILE PREPARING 52-WEEK CURRICULUM */}
         {loadingCurriculum ? (
           <View style={styles.centerLoading}>
-            <ActivityIndicator size="large" color="#FBBF24" />
+            <ActivityIndicator size="large" color={primaryText} />
             <Text style={[styles.loadingTitle, { color: primaryText }]}>
               Loading 52-Week Curriculum...
             </Text>
@@ -1195,7 +1201,10 @@ export default function AdminCurriculumModal({
                       style={[
                         styles.quarterChip,
                         { backgroundColor: cardSurface, borderColor },
-                        active && styles.quarterChipActive,
+                        active && {
+                          backgroundColor: activePillBg,
+                          borderColor: activePillBg,
+                        },
                       ]}
                       onPress={() => setSelectedQuarter(q.id)}
                     >
@@ -1203,7 +1212,7 @@ export default function AdminCurriculumModal({
                         style={[
                           styles.quarterChipText,
                           { color: primaryText },
-                          active && styles.quarterChipTextActive,
+                          active && { color: activePillText },
                         ]}
                       >
                         {q.label}
@@ -1212,7 +1221,7 @@ export default function AdminCurriculumModal({
                         style={[
                           styles.quarterChipSub,
                           { color: secondaryText },
-                          active && styles.quarterChipSubActive,
+                          active && { color: activePillText, opacity: 0.8 },
                         ]}
                       >
                         {q.sub}
@@ -1223,97 +1232,108 @@ export default function AdminCurriculumModal({
               </ScrollView>
             </View>
 
-            <ScrollView contentContainerStyle={styles.scrollList} showsVerticalScrollIndicator={false}>
-              {!is52WeekEnabled && (
-                <View style={[styles.standbyNoticeCard, { backgroundColor: cardSurface, borderColor: '#F59E0B' }]}>
-                  <Text style={[styles.standbyNoticeTitle, { color: primaryText }]}>
-                    52-Week Curriculum is Currently Paused
-                  </Text>
-                  <Text style={[styles.standbyNoticeSub, { color: secondaryText }]}>
-                    Turn ON the toggle above to activate the 52-Week Curriculum Plan for members and teachers.
-                  </Text>
-                </View>
-              )}
+            <FlatList
+              data={filtered52WeekLessons}
+              keyExtractor={item => item.id}
+              renderItem={({ item, index }) => renderLessonCard(item, index)}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollList}
+              initialNumToRender={5}
+              maxToRenderPerBatch={6}
+              windowSize={5}
+              removeClippedSubviews={Platform.OS === 'android'}
+              ListHeaderComponent={
+                <View style={{ gap: 14 }}>
+                  {!is52WeekEnabled && (
+                    <View style={[styles.standbyNoticeCard, { backgroundColor: cardSurface, borderColor: '#F59E0B' }]}>
+                      <Text style={[styles.standbyNoticeTitle, { color: primaryText }]}>
+                        52-Week Curriculum is Currently Paused
+                      </Text>
+                      <Text style={[styles.standbyNoticeSub, { color: secondaryText }]}>
+                        Turn ON the toggle above to activate the 52-Week Curriculum Plan for members and teachers.
+                      </Text>
+                    </View>
+                  )}
 
-              {/* Start Date Confirmation & Auto-Calculated Schedule Card */}
-              <View style={[styles.launchCard, { backgroundColor: cardSurface }]}>
-                <View style={styles.launchCardTop}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
-                    <Calendar size={14} color="#F59E0B" />
-                    <Text style={styles.launchHeading} numberOfLines={1} ellipsizeMode="tail">
-                      START DATE & SCHEDULE
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.launchStatusBadge,
-                      curriculumConfig?.isLaunched && startDateStr ? styles.launchActiveBadge : styles.launchPendingBadge,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.launchStatusText,
-                        curriculumConfig?.isLaunched && startDateStr ? { color: '#10B981' } : { color: '#F59E0B' },
-                      ]}
-                    >
-                      {curriculumConfig?.isLaunched && startDateStr ? 'CONFIRMED' : 'NEEDS START DATE'}
-                    </Text>
-                  </View>
-                </View>
-
-                {curriculumConfig?.isLaunched && startDateStr ? (
-                  <View style={{ gap: 6 }}>
-                    <View style={[styles.dateSummaryGrid, { backgroundColor: secondarySurface, borderColor }]}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.dateSummaryLabel, { color: secondaryText }]}>WEEK 1 START DATE</Text>
-                        <Text style={[styles.dateSummaryValue, { color: primaryText }]}>
-                          {formatCurriculumDateDisplay(startDateStr)}
+                  {/* Start Date Confirmation & Auto-Calculated Schedule Card */}
+                  <View style={[styles.launchCard, { backgroundColor: cardSurface, borderColor }]}>
+                    <View style={styles.launchCardTop}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+                        <Calendar size={14} color="#F59E0B" />
+                        <Text style={styles.launchHeading} numberOfLines={1} ellipsizeMode="tail">
+                          START DATE & SCHEDULE
                         </Text>
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.dateSummaryLabel, { color: secondaryText }]}>WEEK 52 END DATE</Text>
-                        <Text style={[styles.dateSummaryValue, { color: primaryText }]}>
-                          {formatCurriculumDateDisplay(week52EndDate)}
+                      <View
+                        style={[
+                          styles.launchStatusBadge,
+                          curriculumConfig?.isLaunched && startDateStr ? styles.launchActiveBadge : styles.launchPendingBadge,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.launchStatusText,
+                            curriculumConfig?.isLaunched && startDateStr ? { color: '#10B981' } : { color: '#F59E0B' },
+                          ]}
+                        >
+                          {curriculumConfig?.isLaunched && startDateStr ? 'CONFIRMED' : 'NEEDS START DATE'}
                         </Text>
                       </View>
                     </View>
-                    <Text style={[styles.launchDescription, { color: secondaryText }]}>
-                      All 52 weekly dates are automatically calculated every 7 days. Active lesson is Week {currentActiveWeek}.
-                    </Text>
+
+                    {curriculumConfig?.isLaunched && startDateStr ? (
+                      <View style={{ gap: 6 }}>
+                        <View style={[styles.dateSummaryGrid, { backgroundColor: secondarySurface, borderColor }]}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.dateSummaryLabel, { color: secondaryText }]}>WEEK 1 START DATE</Text>
+                            <Text style={[styles.dateSummaryValue, { color: primaryText }]}>
+                              {formatCurriculumDateDisplay(startDateStr)}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.dateSummaryLabel, { color: secondaryText }]}>WEEK 52 END DATE</Text>
+                            <Text style={[styles.dateSummaryValue, { color: primaryText }]}>
+                              {formatCurriculumDateDisplay(week52EndDate)}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={[styles.launchDescription, { color: secondaryText }]}>
+                          All 52 weekly dates are automatically calculated every 7 days. Active lesson is Week {currentActiveWeek}.
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text style={[styles.launchDescription, { color: secondaryText }]}>
+                        Confirm your Week 1 Start Date below. Once confirmed, all 52 weekly Sunday lesson dates will be calculated automatically and progress week by week!
+                      </Text>
+                    )}
+
+                    <View style={styles.launchActionRow}>
+                      <TouchableOpacity
+                        style={[styles.setLaunchDateBtn, { backgroundColor: activePillBg }]}
+                        onPress={() => setShowStartDatePicker(true)}
+                        activeOpacity={0.85}
+                      >
+                        <Calendar size={14} color={activePillText} />
+                        <Text style={[styles.setLaunchDateBtnText, { color: activePillText }]}>
+                          {startDateStr ? 'Change Start Date' : 'Confirm Start Date'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      {curriculumConfig?.isLaunched && (
+                        <TouchableOpacity
+                          style={[styles.resetLaunchBtn, { backgroundColor: secondarySurface, borderColor, borderWidth: 1 }]}
+                          onPress={handleResetLaunchDate}
+                          activeOpacity={0.8}
+                        >
+                          <RotateCcw size={12} color={primaryText} />
+                          <Text style={[styles.resetLaunchBtnText, { color: primaryText }]}>Reset</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   </View>
-                ) : (
-                  <Text style={[styles.launchDescription, { color: secondaryText }]}>
-                    Confirm your Week 1 Start Date below. Once confirmed, all 52 weekly Sunday lesson dates will be calculated automatically and progress week by week!
-                  </Text>
-                )}
-
-                <View style={styles.launchActionRow}>
-                  <TouchableOpacity
-                    style={styles.setLaunchDateBtn}
-                    onPress={() => setShowStartDatePicker(true)}
-                    activeOpacity={0.85}
-                  >
-                    <Calendar size={14} color="#000000" />
-                    <Text style={styles.setLaunchDateBtnText}>
-                      {startDateStr ? 'Change Start Date' : 'Confirm Start Date'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  {curriculumConfig?.isLaunched && (
-                    <TouchableOpacity
-                      style={[styles.resetLaunchBtn, { backgroundColor: secondarySurface }]}
-                      onPress={handleResetLaunchDate}
-                      activeOpacity={0.8}
-                    >
-                      <RotateCcw size={12} color={primaryText} />
-                      <Text style={[styles.resetLaunchBtnText, { color: primaryText }]}>Reset</Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
-              </View>
-
-              {filtered52WeekLessons.map((lesson, idx) => renderLessonCard(lesson, idx))}
-            </ScrollView>
+              }
+            />
           </>
         )}
 
@@ -1346,19 +1366,19 @@ export default function AdminCurriculumModal({
 
               <View style={styles.launchActionRow}>
                 <TouchableOpacity
-                  style={[styles.setLaunchDateBtn, { backgroundColor: '#10B981' }]}
+                  style={[styles.setLaunchDateBtn, { backgroundColor: activePillBg }]}
                   onPress={() => handleOpenCreate('custom')}
                   activeOpacity={0.85}
                 >
-                  <Plus size={15} color="#FFFFFF" strokeWidth={2.8} />
-                  <Text style={[styles.setLaunchDateBtnText, { color: '#FFFFFF' }]}>
+                  <Plus size={15} color={activePillText} strokeWidth={2.8} />
+                  <Text style={[styles.setLaunchDateBtnText, { color: activePillText }]}>
                     Create Custom Lesson
                   </Text>
                 </TouchableOpacity>
 
                 {is52WeekEnabled && (
                   <TouchableOpacity
-                    style={[styles.resetLaunchBtn, { backgroundColor: secondarySurface }]}
+                    style={[styles.resetLaunchBtn, { backgroundColor: secondarySurface, borderColor, borderWidth: 1 }]}
                     onPress={() => handleToggle52WeekPlan(false)}
                     activeOpacity={0.85}
                   >
@@ -1472,7 +1492,10 @@ export default function AdminCurriculumModal({
                           style={[
                             styles.quarterMiniChip,
                             { backgroundColor: cardSurface, borderColor },
-                            editQuarter === q && styles.quarterMiniChipActive,
+                            editQuarter === q && {
+                              backgroundColor: activePillBg,
+                              borderColor: activePillBg,
+                            },
                           ]}
                           onPress={() => setEditQuarter(q)}
                         >
@@ -1480,7 +1503,7 @@ export default function AdminCurriculumModal({
                             style={[
                               styles.quarterMiniChipText,
                               { color: secondaryText },
-                              editQuarter === q && styles.quarterMiniChipTextActive,
+                              editQuarter === q && { color: activePillText },
                             ]}
                           >
                             {q}
@@ -1642,11 +1665,11 @@ export default function AdminCurriculumModal({
                       style={[
                         styles.pickerChip,
                         { backgroundColor: secondarySurface, borderColor },
-                        !editStoryId && styles.pickerChipActive,
+                        !editStoryId && { backgroundColor: activePillBg, borderColor: activePillBg },
                       ]}
                       onPress={() => setEditStoryId('')}
                     >
-                      <Text style={[styles.pickerChipText, { color: !editStoryId ? '#000000' : secondaryText }]}>
+                      <Text style={[styles.pickerChipText, { color: !editStoryId ? activePillText : secondaryText }]}>
                         None
                       </Text>
                     </TouchableOpacity>
@@ -1658,12 +1681,12 @@ export default function AdminCurriculumModal({
                           style={[
                             styles.pickerChip,
                             { backgroundColor: secondarySurface, borderColor },
-                            selected && styles.pickerChipActive,
+                            selected && { backgroundColor: activePillBg, borderColor: activePillBg },
                           ]}
                           onPress={() => setEditStoryId(st.id)}
                         >
-                          {selected && <Check size={12} color="#000000" />}
-                          <Text style={[styles.pickerChipText, { color: selected ? '#000000' : primaryText }]}>
+                          {selected && <Check size={12} color={activePillText} />}
+                          <Text style={[styles.pickerChipText, { color: selected ? activePillText : primaryText }]}>
                             {st.coverEmoji || '📖'} {st.title}
                           </Text>
                         </TouchableOpacity>
@@ -1695,11 +1718,11 @@ export default function AdminCurriculumModal({
                       style={[
                         styles.pickerChip,
                         { backgroundColor: secondarySurface, borderColor },
-                        !editQuizId && styles.pickerChipActive,
+                        !editQuizId && { backgroundColor: activePillBg, borderColor: activePillBg },
                       ]}
                       onPress={() => setEditQuizId('')}
                     >
-                      <Text style={[styles.pickerChipText, { color: !editQuizId ? '#000000' : secondaryText }]}>
+                      <Text style={[styles.pickerChipText, { color: !editQuizId ? activePillText : secondaryText }]}>
                         None
                       </Text>
                     </TouchableOpacity>
@@ -1711,12 +1734,12 @@ export default function AdminCurriculumModal({
                           style={[
                             styles.pickerChip,
                             { backgroundColor: secondarySurface, borderColor },
-                            selected && styles.pickerChipActive,
+                            selected && { backgroundColor: activePillBg, borderColor: activePillBg },
                           ]}
                           onPress={() => setEditQuizId(qz.id)}
                         >
-                          {selected && <Check size={12} color="#000000" />}
-                          <Text style={[styles.pickerChipText, { color: selected ? '#000000' : primaryText }]}>
+                          {selected && <Check size={12} color={activePillText} />}
+                          <Text style={[styles.pickerChipText, { color: selected ? activePillText : primaryText }]}>
                             {qz.coverEmoji || '🏆'} {qz.title}
                           </Text>
                         </TouchableOpacity>
@@ -1733,11 +1756,11 @@ export default function AdminCurriculumModal({
                       style={[
                         styles.pickerChip,
                         { backgroundColor: secondarySurface, borderColor },
-                        !editSongId && styles.pickerChipActive,
+                        !editSongId && { backgroundColor: activePillBg, borderColor: activePillBg },
                       ]}
                       onPress={() => setEditSongId('')}
                     >
-                      <Text style={[styles.pickerChipText, { color: !editSongId ? '#000000' : secondaryText }]}>
+                      <Text style={[styles.pickerChipText, { color: !editSongId ? activePillText : secondaryText }]}>
                         None
                       </Text>
                     </TouchableOpacity>
@@ -1749,12 +1772,12 @@ export default function AdminCurriculumModal({
                           style={[
                             styles.pickerChip,
                             { backgroundColor: secondarySurface, borderColor },
-                            selected && styles.pickerChipActive,
+                            selected && { backgroundColor: activePillBg, borderColor: activePillBg },
                           ]}
                           onPress={() => setEditSongId(sg.id)}
                         >
-                          {selected && <Check size={12} color="#000000" />}
-                          <Text style={[styles.pickerChipText, { color: selected ? '#000000' : primaryText }]}>
+                          {selected && <Check size={12} color={activePillText} />}
+                          <Text style={[styles.pickerChipText, { color: selected ? activePillText : primaryText }]}>
                             {sg.coverEmoji || '🎵'} {sg.title}
                           </Text>
                         </TouchableOpacity>
@@ -1817,8 +1840,8 @@ export default function AdminCurriculumModal({
                         key={t.id}
                         style={[
                           styles.tierPill,
-                          { backgroundColor: secondarySurface },
-                          isTierActive && styles.tierPillActive,
+                          { backgroundColor: secondarySurface, borderColor },
+                          isTierActive && { backgroundColor: activePillBg, borderColor: activePillBg },
                         ]}
                         onPress={() => setEditorTierTab(t.id)}
                       >
@@ -1826,7 +1849,7 @@ export default function AdminCurriculumModal({
                           style={[
                             styles.tierPillText,
                             { color: secondaryText },
-                            isTierActive && styles.tierPillTextActive,
+                            isTierActive && { color: activePillText },
                           ]}
                         >
                           {t.label}
@@ -1877,17 +1900,17 @@ export default function AdminCurriculumModal({
               </View>
 
               <TouchableOpacity
-                style={styles.saveLessonBtn}
+                style={[styles.saveLessonBtn, { backgroundColor: activePillBg }]}
                 onPress={handleSaveLesson}
                 disabled={savingLesson}
                 activeOpacity={0.85}
               >
                 {savingLesson ? (
-                  <ActivityIndicator size="small" color="#000000" />
+                  <ActivityIndicator size="small" color={activePillText} />
                 ) : (
                   <>
-                    <Save size={16} color="#000000" />
-                    <Text style={styles.saveLessonBtnText}>
+                    <Save size={16} color={activePillText} />
+                    <Text style={[styles.saveLessonBtnText, { color: activePillText }]}>
                       {editingLesson ? 'Save Changes' : editorMode === 'custom' ? 'Create Custom Lesson' : 'Create & Add Lesson'}
                     </Text>
                   </>
@@ -1990,13 +2013,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FBBF24',
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
   addLessonHeaderBtnText: {
-    color: '#000000',
     fontSize: 12,
     fontWeight: '800',
   },
@@ -2036,7 +2057,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 9,
     paddingHorizontal: 10,
-    borderRadius: 10,
+    borderRadius: 999,
     borderWidth: 1,
   },
   modeTabBtnActive: {
@@ -2177,9 +2198,8 @@ const styles = StyleSheet.create({
   },
   setLaunchDateBtn: {
     flex: 1,
-    backgroundColor: '#FBBF24',
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 11,
+    borderRadius: 999,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2535,7 +2555,8 @@ const styles = StyleSheet.create({
   tierPill: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   tierPillActive: {
     backgroundColor: '#FBBF24',
@@ -2686,9 +2707,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#FBBF24',
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 999,
     marginTop: 6,
   },
   saveLessonBtnText: {

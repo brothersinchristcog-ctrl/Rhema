@@ -64,9 +64,12 @@ export default function AdminAICopilotModal({
     secondarySurface,
     primaryText,
     secondaryText,
-    borderColor,
     barStyle,
   } = useAdminTheme();
+
+  const borderColor = isDark ? '#3F3F46' : '#CBD5E1';
+  const activePillBg = isDark ? '#FFFFFF' : '#0F172A';
+  const activePillText = isDark ? '#000000' : '#FFFFFF';
 
   const insets = useSafeAreaInsets();
   const safeTop = Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44) + 6;
@@ -292,17 +295,17 @@ export default function AdminAICopilotModal({
                   style={[
                     styles.modeTab,
                     { backgroundColor: secondarySurface, borderColor },
-                    active && styles.modeTabActive,
+                    active && { backgroundColor: activePillBg, borderColor: activePillBg },
                   ]}
                   onPress={() => setMode(tab.id)}
                   activeOpacity={0.85}
                 >
-                  <IconComp size={15} color={active ? '#000000' : secondaryText} />
+                  <IconComp size={15} color={active ? activePillText : secondaryText} />
                   <Text
                     style={[
                       styles.modeTabText,
                       { color: secondaryText },
-                      active && styles.modeTabTextActive,
+                      active && { color: activePillText, fontWeight: '800' },
                     ]}
                     numberOfLines={1}
                   >
@@ -316,14 +319,14 @@ export default function AdminAICopilotModal({
           {/* Topic Input Box */}
           <View style={[styles.inputCard, { backgroundColor: cardSurface, borderColor }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <Text style={styles.inputLabel}>SCRIPTURE PASSAGE OR BIBLE TOPIC</Text>
+              <Text style={[styles.inputLabel, { color: secondaryText }]}>SCRIPTURE PASSAGE OR BIBLE TOPIC</Text>
               <TouchableOpacity
-                style={[styles.bibleSelectBtn, { backgroundColor: 'rgba(245, 158, 11, 0.14)', borderColor: 'rgba(245, 158, 11, 0.4)' }]}
+                style={[styles.bibleSelectBtn, { backgroundColor: secondarySurface, borderColor }]}
                 onPress={() => setShowBiblePicker(true)}
                 activeOpacity={0.85}
               >
-                <BookOpen size={13} color="#D97706" />
-                <Text style={styles.bibleSelectBtnText}>Select from Bible</Text>
+                <BookOpen size={13} color={primaryText} />
+                <Text style={[styles.bibleSelectBtnText, { color: primaryText }]}>Select from Bible</Text>
               </TouchableOpacity>
             </View>
             <View style={styles.inputRow}>
@@ -335,17 +338,17 @@ export default function AdminAICopilotModal({
                 onChangeText={setTopicInput}
               />
               <TouchableOpacity
-                style={styles.generateBtn}
+                style={[styles.generateBtn, { backgroundColor: activePillBg }]}
                 onPress={handleGenerate}
                 disabled={loading}
                 activeOpacity={0.85}
               >
                 {loading ? (
-                  <ActivityIndicator size="small" color="#000000" />
+                  <ActivityIndicator size="small" color={activePillText} />
                 ) : (
                   <>
-                    <Zap size={16} color="#000000" />
-                    <Text style={styles.generateBtnText}>Create</Text>
+                    <Zap size={16} color={activePillText} />
+                    <Text style={[styles.generateBtnText, { color: activePillText }]}>Create</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -459,12 +462,12 @@ export default function AdminAICopilotModal({
                   <Text style={[styles.resultRef, { color: secondaryText }]}>📖 {generatedQuiz.scriptureRef}</Text>
                 </View>
                 <TouchableOpacity
-                  style={styles.saveActionBtn}
+                  style={[styles.saveActionBtn, { backgroundColor: activePillBg }]}
                   onPress={handleSaveQuizToDB}
                   disabled={saving}
                 >
-                  <Save size={16} color="#000000" />
-                  <Text style={styles.saveActionBtnText}>{saving ? 'Saving...' : 'Save to LMS'}</Text>
+                  <Save size={16} color={activePillText} />
+                  <Text style={[styles.saveActionBtnText, { color: activePillText }]}>{saving ? 'Saving...' : 'Save to LMS'}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -517,12 +520,12 @@ export default function AdminAICopilotModal({
                   </Text>
                 </View>
                 <TouchableOpacity
-                  style={styles.saveActionBtn}
+                  style={[styles.saveActionBtn, { backgroundColor: activePillBg }]}
                   onPress={handleSaveStoryToDB}
                   disabled={saving}
                 >
-                  <Save size={16} color="#000000" />
-                  <Text style={styles.saveActionBtnText}>{saving ? 'Saving...' : 'Save Story'}</Text>
+                  <Save size={16} color={activePillText} />
+                  <Text style={[styles.saveActionBtnText, { color: activePillText }]}>{saving ? 'Saving...' : 'Save Story'}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -726,15 +729,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FBBF24',
     paddingHorizontal: 16,
     paddingVertical: 11,
-    borderRadius: 10,
+    borderRadius: 999,
   },
   generateBtnText: {
     fontSize: 13,
-    fontWeight: 'bold',
-    color: '#000000',
+    fontWeight: '800',
   },
   chipsLabel: {
     fontSize: 10,
@@ -823,15 +824,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FBBF24',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 999,
   },
   saveActionBtnText: {
     fontSize: 12,
-    fontWeight: 'bold',
-    color: '#000000',
+    fontWeight: '800',
   },
   highlightBox: {
     backgroundColor: 'rgba(251, 191, 36, 0.1)',
