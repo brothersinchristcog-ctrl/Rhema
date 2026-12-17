@@ -502,14 +502,6 @@ export default function SermonVideoScreen({ navigation, route }: any) {
     }
   };
 
-  const isLandscapeTheater = isLandscape && hasValidVideo;
-
-  useEffect(() => {
-    if (isLandscapeTheater) {
-      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-    }
-  }, [isLandscapeTheater]);
-
   if (loading && !activeVideo) {
     return (
       <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
