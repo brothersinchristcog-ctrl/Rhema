@@ -1045,7 +1045,7 @@ service cloud.firestore {
 
       match /support_tickets/{ticketId} {
         allow read, create: if isAuthenticated();
-        allow update, delete: if hasModulePermission('support_team') || (
+        allow update, delete: if isChurchAdmin() || (
           isAuthenticated() && request.auth != null && (
             resource.data.get('memberId', '') == request.auth.uid ||
             resource.data.get('uid', '') == request.auth.uid

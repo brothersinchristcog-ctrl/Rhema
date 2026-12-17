@@ -28,7 +28,6 @@ export const DELEGABLE_MODULE_KEYS = [
   'bible_quiz',
   'baptism',
   'matrimony',
-  'support_team',
   'church_settings',
 ] as const;
 

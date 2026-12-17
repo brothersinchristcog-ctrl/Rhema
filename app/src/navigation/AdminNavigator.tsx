@@ -44,8 +44,7 @@ import {
   Award,
   UserCheck,
   Shield,
-  Video as VideoIcon,
-  Headset
+  Video as VideoIcon
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { useChurch } from '../context/ChurchContext';
@@ -187,7 +186,6 @@ export default function AdminNavigator({ navigation, route }: any) {
       ...(hasWhatsAppTabRole
         ? [{ name: 'WhatsApp', icon: MessageCircle, getComponent: () => require('../screens/admin/AdminWhatsAppInbox').default }]
         : []),
-      { name: 'Support Team', icon: Headset, getComponent: () => require('../screens/admin/AdminSupportTeam').default },
       { name: 'Church Settings', icon: Sliders, getComponent: () => require('../screens/admin/AdminChurchSettings').default },
       ...(isSuperAdminUser
         ? [

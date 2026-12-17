@@ -1,5 +1,5 @@
 import './globalConfig.js';
-export declare const DELEGABLE_MODULE_KEYS: readonly ["promises", "sermons", "songs", "events", "pastor_events", "prayer_wall", "testimonies", "attendance", "kids_ministry", "service_roster", "job_circle", "volunteers", "members", "approvals", "celebrations", "gallery", "notifications", "whatsapp", "online_meetings", "bible_quiz", "baptism", "matrimony", "support_team", "church_settings"];
+export declare const DELEGABLE_MODULE_KEYS: readonly ["promises", "sermons", "songs", "events", "pastor_events", "prayer_wall", "testimonies", "attendance", "kids_ministry", "service_roster", "job_circle", "volunteers", "members", "approvals", "celebrations", "gallery", "notifications", "whatsapp", "online_meetings", "bible_quiz", "baptism", "matrimony", "church_settings"];
 export declare const PROTECTED_SUPER_ADMIN_MODULE_KEYS: Set<string>;
 export declare const ALL_MODULE_KEYS: Set<string>;
 export declare function normalizeChurchId(raw: unknown): string;
