@@ -1,4 +1,3 @@
-import nativeAuth from '@react-native-firebase/auth';
 import { AppState } from 'react-native';
 import type { Database } from 'firebase/database';
 import {
@@ -17,7 +16,7 @@ import {
   set,
   update,
 } from 'firebase/database';
-import { webApp } from '../../../services/firebaseWebConfig';
+import { getChatRtdb } from '../../church_chat/services/rtdbClient';
 import { e2eeService } from '../../../services/e2eeService';
 import { roomKeyManager } from '../../../services/roomKeyManager';
 import {
@@ -28,9 +27,6 @@ import {
 } from '../types/matrimony';
 import { matrimonyApi } from './matrimonyApi';
 
-const RTDB_URL = 'https://rhema-global-ministries-default-rtdb.firebaseio.com';
-
-let _rtdbInstance: Database | null = null;
 let _presenceCleanup: (() => void) | null = null;
 let _presenceUid: string | null = null;
 const _inFlightMatrimonyDeliveryKeys = new Set<string>();
@@ -49,7 +45,8 @@ function ackMatrimonyInboxDeliveries(
       !r.lastMessageSenderUid ||
       r.lastMessageSenderUid === uid ||
       !msgId ||
-      r.lastMessageDeliveredToPeer
+      r.lastMessageDeliveredToPeer ||
+      r.deletedForMe === true
     ) {
       return;
     }
@@ -96,63 +93,7 @@ function ackMatrimonyInboxDeliveries(
 }
 
 function getMatrimonyRtdb(): Database {
-  if (_rtdbInstance) return _rtdbInstance;
-
-  const rtdbSdk = require('firebase/database') as typeof import('firebase/database') & {
-    _initStandalone?: (opts: any) => Database;
-  };
-  try {
-    rtdbSdk.forceWebSockets();
-  } catch {
-    // Ignore if already initialized
-  }
-
-  const tokenListeners = new Map<(token: string | null) => void, () => void>();
-  const customAuthImpl = {
-    getUid: () => nativeAuth().currentUser?.uid || null,
-    getToken: async (forceRefresh?: boolean) => {
-      const user = nativeAuth().currentUser;
-      if (!user) return null;
-      const accessToken = await user.getIdToken(Boolean(forceRefresh));
-      return { accessToken };
-    },
-    addAuthTokenListener: (listener: (token: string | null) => void) => {
-      const unsub = nativeAuth().onIdTokenChanged(async (user) => {
-        if (!user) {
-          listener(null);
-          return;
-        }
-        try {
-          const token = await user.getIdToken(false);
-          listener(token);
-        } catch {
-          listener(null);
-        }
-      });
-      tokenListeners.set(listener, unsub);
-    },
-    removeAuthTokenListener: (listener: (token: string | null) => void) => {
-      const unsub = tokenListeners.get(listener);
-      if (unsub) {
-        unsub();
-        tokenListeners.delete(listener);
-      }
-    },
-  };
-
-  if (typeof rtdbSdk._initStandalone === 'function') {
-    _rtdbInstance = rtdbSdk._initStandalone({
-      app: webApp,
-      url: RTDB_URL,
-      version: '12.18.0',
-      customAuthImpl,
-      nodeAdmin: false,
-    });
-  } else {
-    _rtdbInstance = rtdbSdk.getDatabase(webApp, RTDB_URL);
-  }
-
-  return _rtdbInstance;
+  return getChatRtdb();
 }
 
 export function getMatrimonyRoomId(uidA: string, uidB: string): string {
@@ -162,7 +103,8 @@ export function getMatrimonyRoomId(uidA: string, uidB: string): string {
 async function decryptChatMessagesSnapshot(
   ctx: { scope: 'matrimony'; rtdb: ReturnType<typeof getMatrimonyRtdb>; roomId: string },
   val: Record<string, any> | null | undefined,
-  myUid: string
+  myUid: string,
+  clearedBeforeAt = 0
 ): Promise<{ list: MatrimonyChatMessage[]; hasLockedMessages: boolean }> {
   const obj = val || {};
   let hasLockedMessages = false;
@@ -170,7 +112,18 @@ async function decryptChatMessagesSnapshot(
   const list: MatrimonyChatMessage[] = (
     await Promise.all(
       Object.keys(obj)
-        .filter((key) => !obj[key]?.deletedFor?.[myUid])
+        .filter((key) => {
+          const item = obj[key];
+          if (item?.deletedFor?.[myUid]) return false;
+          if (
+            clearedBeforeAt > 0 &&
+            typeof item?.createdAt === 'number' &&
+            item.createdAt <= clearedBeforeAt
+          ) {
+            return false;
+          }
+          return true;
+        })
         .map(async (key) => {
           const m = obj[key] || {};
           const decText = m.deletedForEveryone
@@ -390,6 +343,8 @@ export const matrimonyChatService = {
             lastMessageReadByPeer: Boolean(r.lastMessageReadByPeer),
             lastMessageAt: typeof r.lastMessageAt === 'number' ? r.lastMessageAt : 0,
             unreadCount: typeof r.unreadCount === 'number' && r.unreadCount > 0 ? r.unreadCount : 0,
+            deletedForMe: r.deletedForMe === true,
+            clearedBeforeAt: typeof r.clearedBeforeAt === 'number' ? r.clearedBeforeAt : 0,
           };
         })
       );
@@ -440,19 +395,34 @@ export const matrimonyChatService = {
     let seq = 0;
     let latestRaw: Record<string, any> | null = null;
     let hasLockedMessages = false;
+    let clearedBeforeAt = 0;
 
     const processSnapshot = async (val: Record<string, any> | null) => {
       const currentSeq = ++seq;
       const { list, hasLockedMessages: foundLocked } = await decryptChatMessagesSnapshot(
         ctx,
         val,
-        myUid
+        myUid,
+        clearedBeforeAt
       );
 
       if (disposed || currentSeq !== seq) return;
       hasLockedMessages = foundLocked;
       onChange(list);
     };
+
+    const unsubCleared = onValue(
+      ref(db, `matrimony_inbox/${myUid}/${roomId}/clearedBeforeAt`),
+      (snap) => {
+        const nextVal = typeof snap.val() === 'number' ? snap.val() : 0;
+        if (nextVal !== clearedBeforeAt) {
+          clearedBeforeAt = nextVal;
+          if (latestRaw !== null) {
+            processSnapshot(latestRaw);
+          }
+        }
+      }
+    );
 
     const unsubMsgs = onValue(msgsQuery, (snap) => {
       latestRaw = snap.val() || {};
@@ -484,6 +454,7 @@ export const matrimonyChatService = {
 
     return () => {
       disposed = true;
+      unsubCleared();
       unsubMsgs();
       unsubKeys();
       unsubReqs();
@@ -508,11 +479,15 @@ export const matrimonyChatService = {
       endAt(beforeCreatedAt - 1),
       limitToLast(pageLimit + 1)
     );
-    const snap = await get(msgsQuery);
+    const [snap, clearedSnap] = await Promise.all([
+      get(msgsQuery),
+      get(ref(db, `matrimony_inbox/${myUid}/${roomId}/clearedBeforeAt`)).catch(() => null),
+    ]);
+    const clearedBeforeAt = typeof clearedSnap?.val() === 'number' ? clearedSnap.val() : 0;
     const raw = snap.val() || {};
     const rawCount = Object.keys(raw).length;
-    const { list: allSorted } = await decryptChatMessagesSnapshot(ctx, raw, myUid);
-    const hasMore = rawCount > pageLimit;
+    const { list: allSorted } = await decryptChatMessagesSnapshot(ctx, raw, myUid, clearedBeforeAt);
+    const hasMore = rawCount > pageLimit && allSorted.length > 0;
     const messages =
       hasMore && allSorted.length > pageLimit
         ? allSorted.slice(allSorted.length - pageLimit)
@@ -583,6 +558,23 @@ export const matrimonyChatService = {
     await update(ref(db), updates).catch(() => {});
   },
 
+  subscribeRoomBlocked(roomId: string, onChange: (isBlocked: boolean) => void): () => void {
+    const db = getMatrimonyRtdb();
+    const blockedRef = ref(db, `matrimony_chats/${roomId}/blockedBy`);
+    const unsub = onValue(
+      blockedRef,
+      (snap) => {
+        const val = snap.val();
+        const blocked = Boolean(val && typeof val === 'object' && Object.values(val).some(Boolean));
+        onChange(blocked);
+      },
+      () => {
+        onChange(false);
+      }
+    );
+    return () => unsub();
+  },
+
   async sendMessage(params: {
     roomId: string;
     myUid: string;
@@ -598,6 +590,17 @@ export const matrimonyChatService = {
     replyTo?: MatrimonyChatMessageReply | null;
   }): Promise<void> {
     const db = getMatrimonyRtdb();
+    const blockedSnap = await get(ref(db, `matrimony_chats/${params.roomId}/blockedBy`)).catch(
+      () => null
+    );
+    const blockedVal = blockedSnap?.val();
+    if (
+      blockedVal &&
+      typeof blockedVal === 'object' &&
+      Object.values(blockedVal).some(Boolean)
+    ) {
+      throw new Error('Chat is unavailable for this profile.');
+    }
     const msgRef = push(ref(db, `matrimony_chats/${params.roomId}/messages`));
     const msgId = msgRef.key || `${Date.now()}`;
     const cleanText = params.text.trim();
@@ -672,6 +675,7 @@ export const matrimonyChatService = {
       [`matrimony_inbox/${params.myUid}/${params.roomId}/lastMessageReadByPeer`]: false,
       [`matrimony_inbox/${params.myUid}/${params.roomId}/lastMessageAt`]: serverTimestamp(),
       [`matrimony_inbox/${params.myUid}/${params.roomId}/unreadCount`]: 0,
+      [`matrimony_inbox/${params.myUid}/${params.roomId}/deletedForMe`]: null,
 
       [`matrimony_inbox/${params.peerUid}/${params.roomId}/roomId`]: params.roomId,
       [`matrimony_inbox/${params.peerUid}/${params.roomId}/peerUid`]: params.myUid,
@@ -685,6 +689,7 @@ export const matrimonyChatService = {
       [`matrimony_inbox/${params.peerUid}/${params.roomId}/lastMessageReadByPeer`]: false,
       [`matrimony_inbox/${params.peerUid}/${params.roomId}/lastMessageAt`]: serverTimestamp(),
       [`matrimony_inbox/${params.peerUid}/${params.roomId}/unreadCount`]: increment(1),
+      [`matrimony_inbox/${params.peerUid}/${params.roomId}/deletedForMe`]: null,
     };
 
     await update(ref(db), updates);
@@ -737,6 +742,7 @@ export const matrimonyChatService = {
       await update(ref(db, `matrimony_inbox/${myUid}/${roomId}`), {
         lastMessageText: '',
         unreadCount: 0,
+        clearedBeforeAt: serverTimestamp(),
       });
       return;
     }
@@ -744,10 +750,42 @@ export const matrimonyChatService = {
     const updates: Record<string, any> = {
       [`matrimony_inbox/${myUid}/${roomId}/lastMessageText`]: '',
       [`matrimony_inbox/${myUid}/${roomId}/unreadCount`]: 0,
+      [`matrimony_inbox/${myUid}/${roomId}/clearedBeforeAt`]: serverTimestamp(),
     };
     messageIds.forEach((id) => {
       updates[`matrimony_chats/${roomId}/messages/${id}/deletedFor/${myUid}`] = true;
     });
+    await update(ref(db), updates);
+  },
+
+  async deleteChatForMe(
+    roomId: string,
+    myUid: string,
+    peerUid: string,
+    messageIds: string[]
+  ): Promise<void> {
+    if (!roomId || !myUid) return;
+    const db = getMatrimonyRtdb();
+    const partSnap =
+      messageIds.length > 0
+        ? await get(ref(db, `matrimony_chats/${roomId}/participants/${myUid}`)).catch(() => null)
+        : null;
+
+    const updates: Record<string, any> = {
+      [`matrimony_inbox/${myUid}/${roomId}/roomId`]: roomId,
+      ...(peerUid ? { [`matrimony_inbox/${myUid}/${roomId}/peerUid`]: peerUid } : {}),
+      [`matrimony_inbox/${myUid}/${roomId}/deletedForMe`]: true,
+      [`matrimony_inbox/${myUid}/${roomId}/clearedBeforeAt`]: serverTimestamp(),
+      [`matrimony_inbox/${myUid}/${roomId}/lastMessageText`]: '',
+      [`matrimony_inbox/${myUid}/${roomId}/lastMessageAt`]: 0,
+      [`matrimony_inbox/${myUid}/${roomId}/unreadCount`]: 0,
+    };
+
+    if (partSnap?.val() === true) {
+      messageIds.forEach((id) => {
+        updates[`matrimony_chats/${roomId}/messages/${id}/deletedFor/${myUid}`] = true;
+      });
+    }
     await update(ref(db), updates);
   },
 };

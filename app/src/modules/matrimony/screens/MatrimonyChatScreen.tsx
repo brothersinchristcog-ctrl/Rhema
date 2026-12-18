@@ -23,6 +23,7 @@ import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   BadgeCheck,
+  Ban,
   Camera,
   Check,
   CheckCheck,
@@ -36,6 +37,7 @@ import {
   Trash2,
   User,
   X,
+  XCircle,
 } from 'lucide-react-native';
 import { useAuth } from '../../../context/AuthContext';
 import { FONT_STYLE_OPTIONS, useTheme } from '../../../context/ThemeContext';
@@ -323,11 +325,17 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
     );
     const unsubPresence = matrimonyChatService.subscribePresence(targetUid, setPresence);
     const unsubTyping = matrimonyChatService.subscribeTyping(roomId, targetUid, setPeerTyping);
+    const unsubBlocked = matrimonyChatService.subscribeRoomBlocked(roomId, (isBlocked) => {
+      if (isBlocked) {
+        setRoomError('Chat is unavailable for this profile.');
+      }
+    });
 
     return () => {
       unsubMsgs();
       unsubPresence();
       unsubTyping();
+      unsubBlocked();
       matrimonyChatService.setTyping(roomId, myUid, false);
       matrimonyChatService.setActiveChatRoom(myUid, null);
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
@@ -634,12 +642,45 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
     Alert.alert('Phone Unavailable', 'Phone number is not listed or unlocked on this profile.');
   };
 
-  const isLockedEmptyState = !canMessage && timeline.length === 0;
-  const canvasBg = isDark ? '#0B141A' : isLockedEmptyState ? '#FFFFFF' : '#EFEAE2';
-  const myBubbleBg = isDark ? '#005C4B' : '#DCF8C6';
-  const peerBubbleBg = isDark ? '#202C33' : '#FFFFFF';
-  const headerSurface = isDark ? '#1F2C34' : '#FFFFFF';
-  const dividerColor = isDark ? 'rgba(255,255,255,0.08)' : '#E5E7EB';
+  const handleBlockPeer = () => {
+    if (!peer) return;
+    Alert.alert(
+      'Block Profile',
+      `Are you sure you want to block ${peer.displayName}? They will no longer appear in your matches or be able to contact you.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Block',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await matrimonyApi.dismissMatch(peer.uid, 'blocked', {
+                uid: peer.uid,
+                displayName: peer.displayName,
+                profileCode: peer.profileCode,
+                age: peer.age ?? null,
+                heightCm: peer.heightCm ?? null,
+                occupation: peer.occupation || '',
+                city: peer.city || '',
+                signedProfilePhoto: peer.signedProfilePhoto || null,
+              });
+              navigation.goBack();
+            } catch (err: any) {
+              Alert.alert('Error', err?.message || 'Could not block this profile.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const canvasBg = isDark ? colors.bg : '#FFFFFF';
+  const myBubbleBg = isDark ? '#27272A' : '#18181B';
+  const peerBubbleBg = isDark ? colors.surface : '#F4F4F5';
+  const headerSurface = isDark ? colors.surface : '#FFFFFF';
+  const inputSurface = isDark ? '#1C1C1E' : '#FFFFFF';
+  const pillSurface = isDark ? colors.surface : '#F4F4F5';
+  const dividerColor = isDark ? colors.border : '#E5E7EB';
 
   const peerSummaryLine = useMemo(() => {
     if (!peer) return '';
@@ -676,7 +717,11 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
           <View
             style={[
               styles.datePill,
-              { backgroundColor: isDark ? '#182229' : 'rgba(255,255,255,0.92)' },
+              {
+                backgroundColor: pillSurface,
+                borderWidth: isDark ? StyleSheet.hairlineWidth : 0,
+                borderColor: dividerColor,
+              },
             ]}
           >
             <Text style={[styles.datePillText, { color: colors.textSecondary, fontFamily }]}>
@@ -701,14 +746,21 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
           style={[
             styles.bubble,
             isMe ? styles.bubbleMine : styles.bubblePeer,
-            { backgroundColor: isMe ? myBubbleBg : peerBubbleBg },
+            {
+              backgroundColor: isMe ? myBubbleBg : peerBubbleBg,
+              borderWidth: !isMe && isDark ? StyleSheet.hairlineWidth : 0,
+              borderColor: dividerColor,
+            },
           ]}
         >
           {m.deletedForEveryone ? (
             <Text
               style={[
                 styles.deletedText,
-                { color: isDark ? '#94A3B8' : '#64748B', fontFamily },
+                {
+                  color: isDark ? '#A1A1AA' : isMe ? 'rgba(255,255,255,0.75)' : '#6B7280',
+                  fontFamily,
+                },
               ]}
             >
               🚫 This message was deleted
@@ -720,8 +772,17 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                   style={[
                     styles.replyQuoteBox,
                     {
-                      backgroundColor: isDark ? 'rgba(0,0,0,0.25)' : 'rgba(0,0,0,0.05)',
-                      borderLeftColor: m.replyTo.senderUid === myUid ? WHATSAPP_GREEN : '#8B5CF6',
+                      backgroundColor: isDark
+                        ? 'rgba(0,0,0,0.28)'
+                        : isMe
+                        ? 'rgba(255,255,255,0.12)'
+                        : 'rgba(0,0,0,0.05)',
+                      borderLeftColor:
+                        m.replyTo.senderUid === myUid
+                          ? isDark || isMe
+                            ? '#FFFFFF'
+                            : '#18181B'
+                          : '#8B5CF6',
                     },
                   ]}
                 >
@@ -729,7 +790,12 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                     style={[
                       styles.replyQuoteName,
                       {
-                        color: m.replyTo.senderUid === myUid ? WHATSAPP_GREEN : '#8B5CF6',
+                        color:
+                          m.replyTo.senderUid === myUid
+                            ? isDark || isMe
+                              ? '#FFFFFF'
+                              : '#18181B'
+                            : '#8B5CF6',
                         fontFamily,
                       },
                     ]}
@@ -740,7 +806,10 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                   <Text
                     style={[
                       styles.replyQuoteText,
-                      { color: isDark ? '#CBD5E1' : '#475569', fontFamily },
+                      {
+                        color: isDark ? '#D4D4D8' : isMe ? 'rgba(255,255,255,0.82)' : '#52525B',
+                        fontFamily,
+                      },
                     ]}
                     numberOfLines={2}
                   >
@@ -769,7 +838,7 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                   style={[
                     styles.msgText,
                     {
-                      color: isDark ? '#F1F5F9' : '#111B21',
+                      color: isDark || isMe ? '#FFFFFF' : '#111827',
                       fontFamily,
                       fontSize: scaleFont(15),
                     },
@@ -785,7 +854,14 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
             <Text
               style={[
                 styles.msgTime,
-                { color: isDark ? 'rgba(255,255,255,0.65)' : '#667781', fontFamily },
+                {
+                  color: isDark
+                    ? 'rgba(255,255,255,0.65)'
+                    : isMe
+                    ? 'rgba(255,255,255,0.72)'
+                    : '#6B7280',
+                  fontFamily,
+                },
               ]}
             >
               {formatMessageTime(m.createdAt)}
@@ -796,13 +872,25 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
               ) : isDelivered ? (
                 <CheckCheck
                   size={15}
-                  color={isDark ? 'rgba(255,255,255,0.65)' : '#667781'}
+                  color={
+                    isDark
+                      ? 'rgba(255,255,255,0.65)'
+                      : isMe
+                      ? 'rgba(255,255,255,0.72)'
+                      : '#6B7280'
+                  }
                   strokeWidth={2.1}
                 />
               ) : (
                 <Check
                   size={14}
-                  color={isDark ? 'rgba(255,255,255,0.65)' : '#667781'}
+                  color={
+                    isDark
+                      ? 'rgba(255,255,255,0.65)'
+                      : isMe
+                      ? 'rgba(255,255,255,0.72)'
+                      : '#6B7280'
+                  }
                   strokeWidth={2.1}
                 />
               )
@@ -815,7 +903,7 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: headerSurface }]} edges={['top']}>
-      <StatusBar barStyle={colors.barStyle} backgroundColor={headerSurface} />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={headerSurface} />
 
       {/* WhatsApp-Style Chat Header */}
       <View
@@ -849,10 +937,10 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
               <View
                 style={[
                   styles.headerAvatarPlaceholder,
-                  { backgroundColor: isDark ? '#334155' : '#E2E8F0' },
+                  { backgroundColor: isDark ? '#27272A' : '#E5E7EB' },
                 ]}
               >
-                <User size={19} color="#94A3B8" />
+                <User size={19} color={isDark ? '#A1A1AA' : '#6B7280'} />
               </View>
             )}
             {presence?.online && <View style={[styles.headerOnlineDot, { borderColor: headerSurface }]} />}
@@ -898,8 +986,8 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                   ? colors.text
                   : !canMessage
                   ? isDark
-                    ? '#475569'
-                    : '#CBD5E1'
+                    ? '#52525B'
+                    : '#D4D4D8'
                   : colors.text
               }
             />
@@ -911,7 +999,7 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
           >
             <MoreVertical
               size={20}
-              color={!canMessage ? (isDark ? '#94A3B8' : '#9CA3AF') : colors.text}
+              color={!canMessage ? (isDark ? '#A1A1AA' : '#9CA3AF') : colors.text}
             />
           </TouchableOpacity>
         </View>
@@ -928,13 +1016,26 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
         {roomError ? (
           <View style={styles.centerBox}>
             <Text style={[styles.errorText, { color: colors.text, fontFamily }]}>{roomError}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={() => navigation.goBack()}>
-              <Text style={styles.retryBtnText}>Go Back</Text>
+            <TouchableOpacity
+              style={[
+                styles.retryBtn,
+                { backgroundColor: isDark ? '#FFFFFF' : '#18181B' },
+              ]}
+              onPress={() => navigation.goBack()}
+            >
+              <Text
+                style={[
+                  styles.retryBtnText,
+                  { color: isDark ? '#000000' : '#FFFFFF' },
+                ]}
+              >
+                Go Back
+              </Text>
             </TouchableOpacity>
           </View>
         ) : !roomReady ? (
           <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color={WHATSAPP_GREEN} />
+            <ActivityIndicator size="large" color={isDark ? '#FFFFFF' : '#18181B'} />
           </View>
         ) : (
           <FlatList
@@ -961,7 +1062,9 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                       style={[
                         styles.datePill,
                         {
-                          backgroundColor: isDark ? '#182229' : 'rgba(255,255,255,0.95)',
+                          backgroundColor: pillSurface,
+                          borderWidth: isDark ? StyleSheet.hairlineWidth : 0,
+                          borderColor: dividerColor,
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 6,
@@ -969,12 +1072,12 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                       ]}
                     >
                       {loadingOlder ? (
-                        <ActivityIndicator size="small" color={WHATSAPP_GREEN} />
+                        <ActivityIndicator size="small" color={isDark ? '#FFFFFF' : '#18181B'} />
                       ) : null}
                       <Text
                         style={[
                           styles.datePillText,
-                          { color: WHATSAPP_GREEN, fontFamily },
+                          { color: colors.text, fontFamily },
                         ]}
                       >
                         {loadingOlder ? 'Loading earlier messages...' : 'Load earlier messages'}
@@ -993,7 +1096,11 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                       }
                       style={[
                         styles.privacyBanner,
-                        { backgroundColor: isDark ? '#182229' : '#FFF3CD' },
+                        {
+                          backgroundColor: isDark ? colors.surface : '#FFF3CD',
+                          borderWidth: isDark ? StyleSheet.hairlineWidth : 0,
+                          borderColor: dividerColor,
+                        },
                       ]}
                     >
                       <Lock size={12} color={isDark ? '#FBBF24' : '#856404'} />
@@ -1014,7 +1121,11 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                     <View
                       style={[
                         styles.privacyBanner,
-                        { backgroundColor: isDark ? '#182229' : '#FFF3CD' },
+                        {
+                          backgroundColor: isDark ? colors.surface : '#FFF3CD',
+                          borderWidth: isDark ? StyleSheet.hairlineWidth : 0,
+                          borderColor: dividerColor,
+                        },
                       ]}
                     >
                       <Lock size={12} color={isDark ? '#FBBF24' : '#856404'} />
@@ -1034,33 +1145,20 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
             ListEmptyComponent={
               !canMessage || !isMutualMatch ? (
                 <View style={styles.lockedEmptyBox}>
-                  <View
-                    style={
-                      isDark
-                        ? {
-                            backgroundColor: '#FFFFFF',
-                            borderRadius: 20,
-                            padding: 10,
-                            marginBottom: 6,
-                          }
-                        : undefined
+                  <Image
+                    source={
+                      isPeerMaleGender(
+                        peer?.gender,
+                        matrimonyApi.getCachedRegistration()?.profile?.gender ||
+                          matrimonyApi.getCachedStatus()?.profile?.gender ||
+                          matrimonyApi.getCachedMatches()?.viewerGender
+                      )
+                        ? CHAT_EMPTY_MEN_IMG
+                        : CHAT_EMPTY_WOMEN_IMG
                     }
-                  >
-                    <Image
-                      source={
-                        isPeerMaleGender(
-                          peer?.gender,
-                          matrimonyApi.getCachedRegistration()?.profile?.gender ||
-                            matrimonyApi.getCachedStatus()?.profile?.gender ||
-                            matrimonyApi.getCachedMatches()?.viewerGender
-                        )
-                          ? CHAT_EMPTY_MEN_IMG
-                          : CHAT_EMPTY_WOMEN_IMG
-                      }
-                      style={styles.lockedEmptyIllustrationImg}
-                      resizeMode="contain"
-                    />
-                  </View>
+                    style={styles.lockedEmptyIllustrationImg}
+                    resizeMode="contain"
+                  />
                   <Text
                     style={[
                       styles.lockedEmptySub,
@@ -1100,7 +1198,11 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                         key={phrase}
                         style={[
                           styles.starterChip,
-                          { backgroundColor: isDark ? '#202C33' : '#FFFFFF' },
+                          {
+                            backgroundColor: pillSurface,
+                            borderWidth: StyleSheet.hairlineWidth,
+                            borderColor: dividerColor,
+                          },
                         ]}
                         onPress={() => handleSendText(phrase)}
                       >
@@ -1137,7 +1239,7 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
             style={[
               styles.replyPreviewBar,
               {
-                backgroundColor: isDark ? '#1F2C34' : '#FFFFFF',
+                backgroundColor: headerSurface,
                 borderTopColor: dividerColor,
               },
             ]}
@@ -1145,7 +1247,14 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
             <View
               style={[
                 styles.replyBarAccent,
-                { backgroundColor: replyTo.senderUid === myUid ? WHATSAPP_GREEN : '#8B5CF6' },
+                {
+                  backgroundColor:
+                    replyTo.senderUid === myUid
+                      ? isDark
+                        ? '#FFFFFF'
+                        : '#18181B'
+                      : '#8B5CF6',
+                },
               ]}
             />
             <View style={{ flex: 1 }}>
@@ -1153,7 +1262,7 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                 style={[
                   styles.replyQuoteName,
                   {
-                    color: replyTo.senderUid === myUid ? WHATSAPP_GREEN : '#8B5CF6',
+                    color: replyTo.senderUid === myUid ? colors.text : '#8B5CF6',
                     fontFamily,
                   },
                 ]}
@@ -1211,10 +1320,10 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                   <View
                     style={[
                       styles.paywallAvatarPlaceholder,
-                      { backgroundColor: isDark ? '#334155' : '#E2E8F0' },
+                      { backgroundColor: isDark ? '#27272A' : '#E5E7EB' },
                     ]}
                   >
-                    <User size={24} color="#94A3B8" />
+                    <User size={24} color={isDark ? '#A1A1AA' : '#6B7280'} />
                   </View>
                 )}
               </View>
@@ -1289,8 +1398,9 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
             style={[
               canMessage ? styles.inputPill : styles.lockedInputBox,
               {
-                backgroundColor: isDark ? '#1F2C34' : '#FFFFFF',
-                borderColor: isDark ? 'rgba(255,255,255,0.14)' : '#CBD5E1',
+                backgroundColor: inputSurface,
+                borderColor: dividerColor,
+                borderWidth: 1,
               },
             ]}
           >
@@ -1311,7 +1421,7 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 {uploadingImage ? (
-                  <ActivityIndicator size="small" color={WHATSAPP_GREEN} />
+                  <ActivityIndicator size="small" color={isDark ? '#FFFFFF' : '#18181B'} />
                 ) : (
                   <Camera size={20} color={colors.textSecondary} />
                 )}
@@ -1326,17 +1436,32 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                 backgroundColor: !canMessage
                   ? CORAL_RED
                   : inputText.trim().length > 0
-                  ? WHATSAPP_GREEN
+                  ? isDark
+                    ? '#FFFFFF'
+                    : '#18181B'
                   : isDark
-                  ? '#334155'
-                  : '#94A3B8',
+                  ? '#27272A'
+                  : '#E4E4E7',
               },
             ]}
             disabled={canMessage ? !inputText.trim() || !roomReady : !roomReady}
             activeOpacity={0.85}
             onPress={() => handleSendText()}
           >
-            <Send size={19} color="#FFFFFF" />
+            <Send
+              size={19}
+              color={
+                !canMessage
+                  ? '#FFFFFF'
+                  : inputText.trim().length > 0
+                  ? isDark
+                    ? '#000000'
+                    : '#FFFFFF'
+                  : isDark
+                  ? '#71717A'
+                  : '#A1A1AA'
+              }
+            />
           </TouchableOpacity>
         </View>
         )}
@@ -1447,30 +1572,35 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
         animationType="fade"
         onRequestClose={() => setHeaderMenuOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <TouchableOpacity
-            style={{ flex: 1 }}
-            activeOpacity={1}
-            onPress={() => setHeaderMenuOpen(false)}
-          />
+        <TouchableOpacity
+          style={styles.headerMenuBackdrop}
+          activeOpacity={1}
+          onPress={() => setHeaderMenuOpen(false)}
+        >
           <View
             style={[
-              styles.msgSheetCard,
+              styles.headerMenuCard,
               {
+                top: insets.top + 54,
                 backgroundColor: headerSurface,
-                paddingBottom: Math.max(insets.bottom + 14, 22),
+                borderColor: dividerColor,
               },
             ]}
           >
-            <TouchableOpacity style={styles.msgSheetBtn} onPress={handleOpenPeerProfile}>
-              <User size={19} color={colors.text} />
-              <Text style={[styles.msgSheetBtnText, { color: colors.text, fontFamily }]}>
+            <TouchableOpacity
+              style={[styles.headerMenuItem, { borderBottomColor: dividerColor }]}
+              activeOpacity={0.75}
+              onPress={handleOpenPeerProfile}
+            >
+              <User size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
                 View Profile
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.msgSheetBtn}
+              style={[styles.headerMenuItem, { borderBottomColor: dividerColor }]}
+              activeOpacity={0.75}
               onPress={() => {
                 setHeaderMenuOpen(false);
                 setTimeout(
@@ -1482,27 +1612,43 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                 );
               }}
             >
-              <Lock size={19} color={WHATSAPP_GREEN} />
-              <Text style={[styles.msgSheetBtnText, { color: colors.text, fontFamily }]}>
-                Chat Encryption & PIN
+              <Lock size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
+                Chat Encryption &amp; PIN
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.msgSheetBtn}
+              style={[styles.headerMenuItem, { borderBottomColor: dividerColor }]}
+              activeOpacity={0.75}
+              onPress={() => {
+                setHeaderMenuOpen(false);
+                setTimeout(() => handleBlockPeer(), 140);
+              }}
+            >
+              <Ban size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
+                Block
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.headerMenuItem, { borderBottomColor: dividerColor }]}
+              activeOpacity={0.75}
               onPress={() => {
                 setHeaderMenuOpen(false);
                 setTimeout(() => setReportModalOpen(true), 120);
               }}
             >
-              <Flag size={19} color="#D97706" />
-              <Text style={[styles.msgSheetBtnText, { color: '#D97706', fontFamily }]}>
+              <Flag size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
                 Report Profile
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.msgSheetBtn}
+              style={[styles.headerMenuItem, { borderBottomColor: dividerColor }]}
+              activeOpacity={0.75}
               onPress={() => {
                 setHeaderMenuOpen(false);
                 Alert.alert('Clear Chat', 'Clear messages in this chat for your device?', [
@@ -1523,13 +1669,50 @@ export default function MatrimonyChatScreen({ navigation, route }: any) {
                 ]);
               }}
             >
-              <Trash2 size={19} color="#DC2626" />
-              <Text style={[styles.msgSheetBtnText, { color: '#DC2626', fontFamily }]}>
+              <Trash2 size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
                 Clear Chat
               </Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.headerMenuItem, { borderBottomWidth: 0 }]}
+              activeOpacity={0.75}
+              onPress={() => {
+                setHeaderMenuOpen(false);
+                Alert.alert(
+                  'Delete Chat',
+                  `Delete this chat with ${peer?.displayName || 'this member'}? Messages will be cleared on your device and hidden from Messages. You can still find them again via search or your matches.`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: async () => {
+                        try {
+                          await matrimonyChatService.deleteChatForMe(
+                            roomId,
+                            myUid,
+                            targetUid,
+                            messages.map((m) => m.id)
+                          );
+                          navigation.goBack();
+                        } catch {
+                          Alert.alert('Error', 'Unable to delete chat right now.');
+                        }
+                      },
+                    },
+                  ]
+                );
+              }}
+            >
+              <XCircle size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
+                Delete Chat
+              </Text>
+            </TouchableOpacity>
           </View>
-        </View>
+        </TouchableOpacity>
       </Modal>
 
       {/* Fullscreen Image Preview */}
@@ -1995,6 +2178,35 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'flex-end',
+  },
+  headerMenuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
+  headerMenuCard: {
+    position: 'absolute',
+    right: 12,
+    width: 228,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  headerMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerMenuItemText: {
+    fontSize: 15,
+    fontWeight: '600',
   },
   msgSheetCard: {
     borderTopLeftRadius: 20,

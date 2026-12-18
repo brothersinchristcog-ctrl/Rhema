@@ -36,10 +36,13 @@ export default function MatrimonyHiddenProfilesScreen({ navigation, route }: any
   const mode: 'ignored' | 'blocked' =
     route?.params?.mode === 'blocked' ? 'blocked' : 'ignored';
   const apiType = mode === 'blocked' ? 'blocked' : 'dont_show';
-  const title = mode === 'blocked' ? 'Blocked Profiles' : 'Ignored Profiles';
+  const title =
+    route?.params?.title || (mode === 'blocked' ? 'Blocked Profiles' : 'Ignored Profiles');
   const emptyText =
     mode === 'blocked'
-      ? 'You have not blocked any profiles yet'
+      ? title === 'Blocked Chats'
+        ? 'You have not blocked any chats yet'
+        : 'You have not blocked any profiles yet'
       : 'You have not ignored any profiles yet';
   const restoreLabel = mode === 'blocked' ? 'Unblock' : 'Restore';
 

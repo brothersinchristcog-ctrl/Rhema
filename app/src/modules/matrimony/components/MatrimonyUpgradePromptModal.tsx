@@ -9,7 +9,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MessageSquare, User, X } from 'lucide-react-native';
-import { useTheme } from '../../../context/ThemeContext';
 import MatrimonyCachedImage from './MatrimonyCachedImage';
 import ProtectedPhotoPlaceholder from './ProtectedPhotoPlaceholder';
 import { MatrimonyMatchCandidate } from '../types/matrimony';
@@ -24,6 +23,13 @@ interface MatrimonyUpgradePromptModalProps {
 }
 
 const CORAL_CTA = '#EC525B';
+const SHEET_GRADIENT_COLORS: readonly [string, string, string] = [
+  '#FFF2EB',
+  '#FFF9F5',
+  '#FFFFFF',
+];
+const TEXT_PRIMARY = '#0F172A';
+const TEXT_SECONDARY = '#64748B';
 
 export default function MatrimonyUpgradePromptModal({
   visible,
@@ -34,7 +40,6 @@ export default function MatrimonyUpgradePromptModal({
   onContinue,
 }: MatrimonyUpgradePromptModalProps) {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useTheme();
 
   if (!candidate) return null;
 
@@ -42,15 +47,13 @@ export default function MatrimonyUpgradePromptModal({
     ? `Chat / Call ${candidate.maskedPhone}`
     : 'Chat / Call directly';
 
-  const sheetGradientColors: readonly [string, string, string] = isDark
-    ? ['#1E293B', '#0F172A', '#0F172A']
-    : ['#FFF2EB', '#FFF9F5', '#FFFFFF'];
-
-  const featureCardBg = isDark ? '#1E293B' : '#FFFFFF';
-  const featureCardBorder = isDark ? colors.border : '#F1E6DF';
-  const iconCircleBg = isDark ? '#334155' : '#F3F4F6';
-  const iconColor = isDark ? '#CBD5E1' : '#64748B';
-  const avatarRingColor = isDark ? '#1E293B' : '#FFFFFF';
+  const featureCardBg = '#FFFFFF';
+  const featureCardBorder = '#F1E6DF';
+  const iconCircleBg = '#F3F4F6';
+  const iconColor = '#64748B';
+  const avatarRingColor = '#FFFFFF';
+  const avatarFallbackBg = '#E2E8F0';
+  const avatarFallbackIconColor = '#94A3B8';
 
   return (
     <Modal
@@ -64,7 +67,7 @@ export default function MatrimonyUpgradePromptModal({
         <TouchableOpacity style={styles.backdropTouch} activeOpacity={1} onPress={onClose} />
 
         <LinearGradient
-          colors={sheetGradientColors}
+          colors={SHEET_GRADIENT_COLORS}
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 0.7 }}
           style={[
@@ -79,7 +82,7 @@ export default function MatrimonyUpgradePromptModal({
               style={styles.closeBtn}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <X size={22} color={isDark ? '#CBD5E1' : '#334155'} strokeWidth={2} />
+              <X size={22} color="#334155" strokeWidth={2} />
             </TouchableOpacity>
           </View>
 
@@ -90,7 +93,7 @@ export default function MatrimonyUpgradePromptModal({
                 styles.avatarCircle,
                 {
                   borderColor: avatarRingColor,
-                  backgroundColor: isDark ? '#334155' : '#E2E8F0',
+                  backgroundColor: avatarFallbackBg,
                   zIndex: 2,
                 },
               ]}
@@ -104,7 +107,7 @@ export default function MatrimonyUpgradePromptModal({
                 />
               ) : (
                 <View style={styles.avatarFallback}>
-                  <User size={34} color="#94A3B8" />
+                  <User size={34} color={avatarFallbackIconColor} />
                 </View>
               )}
             </View>
@@ -115,7 +118,7 @@ export default function MatrimonyUpgradePromptModal({
                 styles.secondAvatarOverlap,
                 {
                   borderColor: avatarRingColor,
-                  backgroundColor: isDark ? '#334155' : '#E2E8F0',
+                  backgroundColor: avatarFallbackBg,
                   zIndex: 1,
                 },
               ]}
@@ -136,25 +139,25 @@ export default function MatrimonyUpgradePromptModal({
                 />
               ) : (
                 <View style={styles.avatarFallback}>
-                  <User size={34} color="#94A3B8" />
+                  <User size={34} color={avatarFallbackIconColor} />
                 </View>
               )}
             </View>
           </View>
 
           {/* Title & Candidate Prompt */}
-          <Text style={[styles.title, { color: colors.text, fontFamily }]}>
+          <Text style={[styles.title, { color: TEXT_PRIMARY, fontFamily }]}>
             Upgrade to Paid Membership
           </Text>
 
-          <Text style={[styles.subtitle, { color: colors.textSecondary, fontFamily }]}>
+          <Text style={[styles.subtitle, { color: TEXT_SECONDARY, fontFamily }]}>
             {maskedContactLine}
             {'\n'}
             to connect with {candidate.displayName}
           </Text>
 
           {/* Features Header */}
-          <Text style={[styles.sectionHeading, { color: colors.text, fontFamily }]}>
+          <Text style={[styles.sectionHeading, { color: TEXT_PRIMARY, fontFamily }]}>
             Paid membership lets you
           </Text>
 
@@ -172,7 +175,7 @@ export default function MatrimonyUpgradePromptModal({
               <View style={[styles.featureIconCircle, { backgroundColor: iconCircleBg }]}>
                 <User size={16} color={iconColor} strokeWidth={2} />
               </View>
-              <Text style={[styles.featureText, { color: colors.text, fontFamily }]}>
+              <Text style={[styles.featureText, { color: TEXT_PRIMARY, fontFamily }]}>
                 View contact numbers and call directly
               </Text>
             </View>
@@ -181,7 +184,7 @@ export default function MatrimonyUpgradePromptModal({
               <View style={[styles.featureIconCircle, { backgroundColor: iconCircleBg }]}>
                 <MessageSquare size={16} color={iconColor} strokeWidth={2} />
               </View>
-              <Text style={[styles.featureText, { color: colors.text, fontFamily }]}>
+              <Text style={[styles.featureText, { color: TEXT_PRIMARY, fontFamily }]}>
                 Send personalised messages
               </Text>
             </View>
@@ -204,7 +207,7 @@ export default function MatrimonyUpgradePromptModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'flex-end',
   },
   backdropTouch: {
@@ -235,7 +238,7 @@ const styles = StyleSheet.create({
     borderRadius: 43,
     borderWidth: 3,
     overflow: 'hidden',
-    shadowColor: '#0F172A',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.12,
     shadowRadius: 6,
@@ -278,7 +281,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 15,
     gap: 14,
-    shadowColor: '#0F172A',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 8,

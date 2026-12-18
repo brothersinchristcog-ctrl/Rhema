@@ -19,7 +19,9 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Defs, Path, Pattern, Rect } from 'react-native-svg';
 import {
   ArrowLeft,
   Bookmark,
@@ -37,6 +39,7 @@ import {
   SlidersHorizontal,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   User,
   Users,
   X,
@@ -400,6 +403,29 @@ const InterestCardItem = React.memo(
     prev.nameFontSize === next.nameFontSize
 );
 
+const SubTabsStripPattern = React.memo(({ stroke }: { stroke: string }) => (
+  <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <Svg width="100%" height="100%">
+      <Defs>
+        <Pattern
+          id="interestsSubTabsPattern"
+          width="12"
+          height="12"
+          patternUnits="userSpaceOnUse"
+        >
+          <Path d="M-3 3 L3 -3" stroke={stroke} strokeWidth="1.2" />
+          <Path d="M0 12 L12 0" stroke={stroke} strokeWidth="1.2" />
+          <Path d="M9 15 L15 9" stroke={stroke} strokeWidth="1.2" />
+          <Path d="M-3 9 L3 15" stroke={stroke} strokeWidth="1.2" />
+          <Path d="M0 0 L12 12" stroke={stroke} strokeWidth="1.2" />
+          <Path d="M9 -3 L15 3" stroke={stroke} strokeWidth="1.2" />
+        </Pattern>
+      </Defs>
+      <Rect width="100%" height="100%" fill="url(#interestsSubTabsPattern)" />
+    </Svg>
+  </View>
+));
+
 type DirectionTab = 'received' | 'sent';
 type StatusSubTab = 'all' | 'pending' | 'accepted' | 'declined';
 
@@ -545,7 +571,9 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
   }, []);
 
   const cardSurface = isDark ? colors.surface : '#FFFFFF';
-  const peachStripBg = isDark ? '#1E293B' : '#FDF4EE';
+  const peachStripBg = isDark ? '#141416' : '#FDF4EE';
+  const stripPatternStroke = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(234, 88, 12, 0.14)';
+  const stripBorderColor = isDark ? 'rgba(255, 255, 255, 0.14)' : '#E7D8CC';
   const dividerColor = isDark ? colors.border : '#E5E7EB';
 
   const hasHubDataRef = useRef(
@@ -767,8 +795,9 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
   const handleRespond = useCallback(
     async (
       targetUid: string,
-      action: 'accept' | 'decline' | 'withdraw' | 'withdraw_accept',
-      interestId?: string
+      action: 'accept' | 'decline' | 'withdraw' | 'withdraw_accept' | 'clear_declined',
+      interestId?: string,
+      actionDirection?: DirectionTab
     ) => {
       if (busyUidRef.current === targetUid) return;
       busyUidRef.current = targetUid;
@@ -779,10 +808,22 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
         receivedList.find((r) => r.candidate.uid === targetUid)?.candidate.displayName ||
         sentList.find((s) => s.candidate.uid === targetUid)?.candidate.displayName ||
         'Member';
+      const effectiveDirection = actionDirection || direction;
 
       if (action === 'withdraw') {
         setSentList((prev) => prev.filter((row) => row.candidate.uid !== targetUid));
         showBottomToast('Your pending interest request has been withdrawn');
+      } else if (action === 'clear_declined') {
+        if (effectiveDirection === 'sent') {
+          setSentList((prev) =>
+            prev.filter((row) => !(row.candidate.uid === targetUid && row.status === 'declined'))
+          );
+        } else {
+          setReceivedList((prev) =>
+            prev.filter((row) => !(row.candidate.uid === targetUid && row.status === 'declined'))
+          );
+        }
+        showBottomToast(`Removed ${candidateName} from Interests. You can find them in Matches again`);
       } else if (action === 'withdraw_accept') {
         const nowMs = Date.now();
         setRecentlyAcceptedUids((prev) => prev.filter((id) => id !== targetUid));
@@ -830,7 +871,11 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
 
       const trace = matrimonyPerf.startTrace('respond_interest_rpc', { action });
       try {
-        await matrimonyApi.respondInterest(targetUid, action);
+        await matrimonyApi.respondInterest(
+          targetUid,
+          action,
+          action === 'clear_declined' ? effectiveDirection : undefined
+        );
         trace.stop(true);
       } catch (err: any) {
         trace.stop(false);
@@ -846,7 +891,7 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
         setBusyUid(null);
       }
     },
-    [loadInterests, markInterestAsRead, receivedList, sentList, showBottomToast]
+    [direction, loadInterests, markInterestAsRead, receivedList, sentList, showBottomToast]
   );
 
   const openDetail = useCallback(
@@ -1100,8 +1145,14 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
         </View>
       </View>
 
-      {/* Light Peach Status Filter Strip */}
-      <View style={[styles.subTabsStrip, { backgroundColor: peachStripBg }]}>
+      {/* Status Filter Strip with soft diagonal pinstripes & bottom border */}
+      <View
+        style={[
+          styles.subTabsStrip,
+          { backgroundColor: peachStripBg, borderBottomColor: stripBorderColor },
+        ]}
+      >
+        <SubTabsStripPattern stroke={stripPatternStroke} />
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1148,7 +1199,10 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
                 style={[
                   styles.subTabChip,
                   {
-                    borderColor: isDark ? '#334155' : '#DED3CA',
+                    backgroundColor: isDark
+                      ? 'rgba(24, 24, 27, 0.72)'
+                      : 'rgba(255, 255, 255, 0.65)',
+                    borderColor: isDark ? colors.border : '#DED3CA',
                   },
                 ]}
               >
@@ -1284,6 +1338,23 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
         onRequestClose={() => setFilterOpen(false)}
       >
         <View style={styles.sheetBackdrop}>
+          <BlurView
+            intensity={isDark ? 40 : 55}
+            tint={isDark ? 'dark' : 'light'}
+            experimentalBlurMethod="dimezisBlurView"
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(0, 0, 0, 0.42)'
+                  : 'rgba(0, 0, 0, 0.24)',
+              },
+            ]}
+          />
           <TouchableOpacity
             style={{ flex: 1 }}
             activeOpacity={1}
@@ -1450,6 +1521,23 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
             onRequestClose={() => setMenuTargetUid(null)}
           >
             <View style={styles.sheetBackdrop}>
+              <BlurView
+                intensity={isDark ? 40 : 55}
+                tint={isDark ? 'dark' : 'light'}
+                experimentalBlurMethod="dimezisBlurView"
+                style={StyleSheet.absoluteFill}
+              />
+              <View
+                pointerEvents="none"
+                style={[
+                  StyleSheet.absoluteFill,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(0, 0, 0, 0.42)'
+                      : 'rgba(0, 0, 0, 0.24)',
+                  },
+                ]}
+              />
               <TouchableOpacity
                 style={{ flex: 1 }}
                 activeOpacity={1}
@@ -1476,7 +1564,7 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
                       <View
                         style={[
                           styles.menuDragHandle,
-                          { backgroundColor: isDark ? '#334155' : '#CBD5E1' },
+                          { backgroundColor: isDark ? '#3F3F46' : '#CBD5E1' },
                         ]}
                       />
                     </View>
@@ -1526,7 +1614,7 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
                         onPress={() => setMenuTargetUid(null)}
                         style={[
                           styles.menuCloseCircle,
-                          { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
+                          { backgroundColor: isDark ? '#27272A' : '#F1F5F9' },
                         ]}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
@@ -1570,7 +1658,8 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
                           {
                             borderBottomColor:
                               (direction === 'sent' && liveEntry.status === 'pending') ||
-                              (direction === 'received' && liveEntry.status === 'accepted')
+                              (direction === 'received' && liveEntry.status === 'accepted') ||
+                              liveEntry.status === 'declined'
                                 ? dividerColor
                                 : 'transparent',
                             opacity: isShortlistBusy ? 0.65 : 1,
@@ -1676,12 +1765,50 @@ export default function MatrimonyInterestsHubScreen({ navigation, route }: any) 
                           <ChevronRight size={18} color="#DC2626" />
                         </TouchableOpacity>
                       )}
+
+                      {liveEntry.status === 'declined' && (
+                        <TouchableOpacity
+                          disabled={isActionBusy}
+                          style={[
+                            styles.menuActionRow,
+                            {
+                              borderBottomColor: 'transparent',
+                              opacity: isActionBusy ? 0.65 : 1,
+                            },
+                          ]}
+                          activeOpacity={0.7}
+                          onPress={() => {
+                            setMenuTargetUid(null);
+                            handleRespond(c.uid, 'clear_declined', liveEntry.id, direction);
+                          }}
+                        >
+                          <View style={styles.menuIconWrap}>
+                            <Trash2 size={20} color="#DC2626" strokeWidth={2} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.menuActionTitle, { color: '#DC2626', fontFamily }]}>
+                              Remove from Interests
+                            </Text>
+                            <Text
+                              style={[
+                                styles.menuActionSub,
+                                { color: isDark ? '#FCA5A5' : '#B91C1C', fontFamily },
+                              ]}
+                            >
+                              {direction === 'received'
+                                ? 'Clear from Interests & show profile in Matches again'
+                                : 'Clear this declined request & connect again in Matches'}
+                            </Text>
+                          </View>
+                          <ChevronRight size={18} color="#DC2626" />
+                        </TouchableOpacity>
+                      )}
                     </View>
 
                     <TouchableOpacity
                       style={[
                         styles.menuCancelBtn,
-                        { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' },
+                        { backgroundColor: isDark ? '#27272A' : '#F1F5F9' },
                       ]}
                       activeOpacity={0.8}
                       onPress={() => setMenuTargetUid(null)}
@@ -1807,6 +1934,9 @@ const styles = StyleSheet.create({
   },
   subTabsStrip: {
     paddingVertical: 12,
+    position: 'relative',
+    overflow: 'hidden',
+    borderBottomWidth: 1,
   },
   subTabsScroll: {
     paddingHorizontal: 16,
@@ -2153,7 +2283,7 @@ const styles = StyleSheet.create({
   },
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: 'transparent',
     justifyContent: 'flex-end',
   },
   sheetCard: {
