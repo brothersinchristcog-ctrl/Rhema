@@ -86,5 +86,6 @@ export declare const sendMatrimonyMessage: import("firebase-functions/v2/https")
     roomId: string;
     messageId: string;
 }>, unknown>;
+export declare function syncMatrimonyChatBlockState(uid: string, targetUid: string, blocked: boolean): Promise<void>;
 export declare function seedMutualMatchChatOnAccept(db: FirebaseFirestore.Firestore, uidA: string, uidB: string): Promise<void>;
 //# sourceMappingURL=chat.d.ts.map

@@ -73,13 +73,27 @@ export function getChatRtdb(): Database {
 
   let instance: Database;
   if (typeof rtdbSdk._initStandalone === 'function') {
-    instance = rtdbSdk._initStandalone({
-      app: chatApp,
-      url: RHEMA_RTDB_URL,
-      version: '12.18.0',
-      customAuthImpl,
-      nodeAdmin: false,
-    });
+    try {
+      instance = rtdbSdk._initStandalone({
+        app: chatApp,
+        url: RHEMA_RTDB_URL,
+        version: '12.18.0',
+        customAuthImpl,
+        nodeAdmin: false,
+      });
+    } catch {
+      const fallbackApp = initializeApp(
+        { ...webApp.options },
+        `${RHEMA_CHAT_APP_NAME}_${Date.now()}`
+      );
+      instance = rtdbSdk._initStandalone({
+        app: fallbackApp,
+        url: RHEMA_RTDB_URL,
+        version: '12.18.0',
+        customAuthImpl,
+        nodeAdmin: false,
+      });
+    }
   } else {
     instance = rtdbSdk.getDatabase(chatApp, RHEMA_RTDB_URL);
   }

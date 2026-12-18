@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  Ban,
   Check,
   CheckCheck,
   Crown,
@@ -23,6 +24,7 @@ import {
   Home,
   Lock,
   MessageCircle,
+  MoreVertical,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -261,6 +263,7 @@ interface ConversationRow {
   lastMessageReadByPeer?: boolean;
   lastMessageAt: number;
   unreadCount: number;
+  deletedForMe?: boolean;
 }
 
 export default function MatrimonyMessagesScreen({ navigation }: any) {
@@ -299,6 +302,10 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [e2eeState, setE2eeState] = useState<E2EEStateSnapshot>(() => e2eeService.getState());
   const [e2eeModalMode, setE2eeModalMode] = useState<ChatEncryptionModalMode | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [blockedUids, setBlockedUids] = useState<string[]>(
+    () => (matrimonyApi.getCachedHiddenProfiles('blocked') || []).map((p) => p.uid)
+  );
   const autoPromptedE2eeRef = useRef(false);
 
   useEffect(() => {
@@ -338,6 +345,12 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
       if (res.self) {
         setSelfInfo(res.self);
       }
+      matrimonyApi
+        .getHiddenProfiles('blocked', { force })
+        .then((blockedRes) => {
+          setBlockedUids((blockedRes.profiles || []).map((p) => p.uid));
+        })
+        .catch(() => {});
       trace.stop(true, { count: res.contacts?.length ?? 0 });
     } catch (err: any) {
       trace.stop(false);
@@ -370,6 +383,10 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
     const unsub = navigation.addListener('focus', () => {
       if (myUid) {
         matrimonyChatService.setActiveChatRoom(myUid, null);
+        const cachedBlocked = matrimonyApi.getCachedHiddenProfiles('blocked');
+        if (cachedBlocked) {
+          setBlockedUids(cachedBlocked.map((p) => p.uid));
+        }
         loadContacts(true, false);
       }
     });
@@ -377,9 +394,10 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
   }, [navigation, myUid, loadContacts]);
 
   const mergedRows = useMemo<ConversationRow[]>(() => {
+    const blockedSet = new Set(blockedUids);
     const inboxByPeer = new Map<string, MatrimonyInboxItem>();
     inboxItems.forEach((it) => {
-      if (it.peerUid) inboxByPeer.set(it.peerUid, it);
+      if (it.peerUid && !blockedSet.has(it.peerUid)) inboxByPeer.set(it.peerUid, it);
     });
 
     const seenPeers = new Set<string>();
@@ -387,6 +405,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
 
     // Prefer fresh signed photo & phone from contacts, combined with live RTDB inbox counts/messages
     contacts.forEach((c) => {
+      if (blockedSet.has(c.uid)) return;
       seenPeers.add(c.uid);
       const ib = inboxByPeer.get(c.uid);
       rows.push({
@@ -405,12 +424,14 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
         lastMessageSenderUid: ib?.lastMessageSenderUid,
         lastMessageDeliveredToPeer: ib?.lastMessageDeliveredToPeer,
         lastMessageReadByPeer: ib?.lastMessageReadByPeer,
-        lastMessageAt: ib?.lastMessageAt || 0,
-        unreadCount: ib?.unreadCount || 0,
+        lastMessageAt: ib?.deletedForMe ? 0 : ib?.lastMessageAt || 0,
+        unreadCount: ib?.deletedForMe ? 0 : ib?.unreadCount || 0,
+        deletedForMe: Boolean(ib?.deletedForMe),
       });
     });
 
     inboxItems.forEach((ib) => {
+      if (blockedSet.has(ib.peerUid)) return;
       if (!seenPeers.has(ib.peerUid)) {
         rows.push({
           roomId: ib.roomId,
@@ -424,19 +445,20 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
           peerGender: ib.peerGender || null,
           peerCity: ib.peerCity,
           contactPhone: ib.contactPhone,
-          lastMessageText: ib.lastMessageText,
+          lastMessageText: ib.deletedForMe ? '' : ib.lastMessageText,
           lastMessageSenderUid: ib.lastMessageSenderUid,
           lastMessageDeliveredToPeer: ib.lastMessageDeliveredToPeer,
           lastMessageReadByPeer: ib.lastMessageReadByPeer,
-          lastMessageAt: ib.lastMessageAt,
-          unreadCount: ib.unreadCount,
+          lastMessageAt: ib.deletedForMe ? 0 : ib.lastMessageAt,
+          unreadCount: ib.deletedForMe ? 0 : ib.unreadCount,
+          deletedForMe: Boolean(ib.deletedForMe),
         });
       }
     });
 
     rows.sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0));
     return rows;
-  }, [contacts, inboxItems]);
+  }, [contacts, inboxItems, blockedUids]);
 
   // Subscribe live presence & typing for visible conversations
   const rowKeysSignature = useMemo(
@@ -471,7 +493,11 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
 
   const displayedRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const hasSearch = q.length > 0;
     return mergedRows.filter((r) => {
+      if (!hasSearch && r.deletedForMe) {
+        return false;
+      }
       if (activeFilters.length > 0) {
         const hasActivity = Boolean(r.lastMessageAt || r.lastMessageText);
         const matchesAny = activeFilters.some((key) => {
@@ -486,7 +512,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
         });
         if (!matchesAny) return false;
       }
-      if (q) {
+      if (hasSearch) {
         const hay = [r.peerName, r.peerCity, r.peerCode, r.lastMessageText]
           .filter(Boolean)
           .join(' ')
@@ -539,7 +565,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
   const cardSurface = isDark ? colors.surface : '#FFFFFF';
   const softBg = isDark ? colors.bg : '#F6F7F9';
   const dividerColor = isDark ? colors.border : '#F1F5F9';
-  const avatarPlaceholderBg = isDark ? '#1E293B' : '#E2E8F0';
+  const avatarPlaceholderBg = isDark ? '#27272A' : '#E2E8F0';
   const nameFontSize = scaleFont(16);
 
   const renderConversationRow = useCallback(
@@ -576,7 +602,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: cardSurface }]} edges={['top']}>
-      <StatusBar barStyle={colors.barStyle} backgroundColor={cardSurface} />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={cardSurface} />
 
       {/* Top Header */}
       <View
@@ -593,35 +619,12 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
         >
           <Text style={[styles.screenTitle, { color: colors.text, fontFamily }]}>Messages</Text>
           <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() =>
-              setE2eeModalMode(
-                e2eeState.status === 'needs_pin_unlock' ? 'unlock_backup' : 'manage'
-              )
-            }
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 5,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 12,
-              backgroundColor: 'rgba(0,168,132,0.12)',
-              borderWidth: 1,
-              borderColor: 'rgba(0,168,132,0.35)',
-            }}
+            activeOpacity={0.75}
+            onPress={() => setHeaderMenuOpen(true)}
+            style={styles.headerMoreBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Lock size={13} color={WHATSAPP_GREEN} />
-            <Text
-              style={{
-                fontSize: 11.5,
-                fontWeight: '700',
-                color: WHATSAPP_GREEN,
-                fontFamily,
-              }}
-            >
-              {e2eeState.status === 'needs_pin_unlock' ? 'Unlock PIN' : 'Encrypted'}
-            </Text>
+            <MoreVertical size={21} color={colors.text} />
           </TouchableOpacity>
         </View>
 
@@ -698,7 +701,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
               paddingHorizontal: 14,
               paddingVertical: 10,
               borderRadius: 12,
-              backgroundColor: isDark ? '#182229' : '#FFF3CD',
+              backgroundColor: isDark ? colors.surface : '#FFF3CD',
               borderWidth: 1,
               borderColor: isDark ? 'rgba(251,191,36,0.35)' : '#FDE68A',
               flexDirection: 'row',
@@ -899,7 +902,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
                         borderColor: colors.border,
                       }
                     : {
-                        backgroundColor: isDark ? '#334155' : '#E5E7EB',
+                        backgroundColor: isDark ? '#27272A' : '#E5E7EB',
                       },
                 ]}
                 activeOpacity={0.8}
@@ -918,7 +921,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
                         draftFilters.length > 0 || activeFilters.length > 0
                           ? colors.text
                           : isDark
-                          ? '#64748B'
+                          ? '#71717A'
                           : '#9CA3AF',
                       fontFamily,
                     },
@@ -936,7 +939,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
                       draftFilters.length > 0 || hasFilterChanges
                         ? CORAL_RED
                         : isDark
-                        ? '#334155'
+                        ? '#27272A'
                         : '#E5E7EB',
                   },
                 ]}
@@ -955,7 +958,7 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
                         draftFilters.length > 0 || hasFilterChanges
                           ? '#FFFFFF'
                           : isDark
-                          ? '#64748B'
+                          ? '#71717A'
                           : '#9CA3AF',
                       fontFamily,
                     },
@@ -967,6 +970,71 @@ export default function MatrimonyMessagesScreen({ navigation }: any) {
             </View>
           </View>
         </View>
+      </Modal>
+
+      <Modal
+        visible={headerMenuOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setHeaderMenuOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.headerMenuBackdrop}
+          activeOpacity={1}
+          onPress={() => setHeaderMenuOpen(false)}
+        >
+          <View
+            style={[
+              styles.headerMenuCard,
+              {
+                top: insets.top + 48,
+                backgroundColor: cardSurface,
+                borderColor: dividerColor,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              style={[
+                styles.headerMenuItem,
+                { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: dividerColor },
+              ]}
+              activeOpacity={0.75}
+              onPress={() => {
+                setHeaderMenuOpen(false);
+                setTimeout(
+                  () =>
+                    setE2eeModalMode(
+                      e2eeState.status === 'needs_pin_unlock' ? 'unlock_backup' : 'manage'
+                    ),
+                  120
+                );
+              }}
+            >
+              <Lock size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
+                {e2eeState.status === 'needs_pin_unlock' ? 'Unlock PIN' : 'Encrypted'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.headerMenuItem}
+              activeOpacity={0.75}
+              onPress={() => {
+                setHeaderMenuOpen(false);
+                navigation.navigate('MatrimonyHiddenProfiles', {
+                  mode: 'blocked',
+                  title: 'Blocked Chats',
+                });
+              }}
+            >
+              <Ban size={18} color={colors.textSecondary} />
+              <Text style={[styles.headerMenuItemText, { color: colors.text, fontFamily }]}>
+                Blocked Chats
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
       </Modal>
 
       <ChatEncryptionModal
@@ -991,6 +1059,37 @@ const styles = StyleSheet.create({
   },
   titleRow: {
     paddingHorizontal: 16,
+  },
+  headerMoreBtn: {
+    padding: 4,
+  },
+  headerMenuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
+  headerMenuCard: {
+    position: 'absolute',
+    right: 14,
+    width: 196,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  headerMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  headerMenuItemText: {
+    fontSize: 15,
+    fontWeight: '600',
   },
   screenTitle: {
     fontSize: 22,

@@ -492,6 +492,16 @@ export const sendMatrimonyMessage = onCall({ invoker: 'public' }, async (request
     });
     return { success: true, roomId, messageId: msgId };
 });
+export async function syncMatrimonyChatBlockState(uid, targetUid, blocked) {
+    try {
+        const roomId = getRoomId(uid, targetUid);
+        const rtdb = getRtdb();
+        await rtdb.ref(`matrimony_chats/${roomId}/blockedBy/${uid}`).set(blocked ? true : null);
+    }
+    catch (err) {
+        console.warn('syncMatrimonyChatBlockState warning:', err);
+    }
+}
 export async function seedMutualMatchChatOnAccept(db, uidA, uidB) {
     try {
         const [aSnap, bSnap] = await Promise.all([

@@ -1905,11 +1905,24 @@ export const matrimonyApi = {
     s.inflight.delete(`hiddenProfiles:${type}`);
     persistSnapshotToDisk();
 
+    if (type === 'blocked' && s.interestsHub?.data) {
+      s.interestsHub = {
+        ...s.interestsHub,
+        data: {
+          ...s.interestsHub.data,
+          received: (s.interestsHub.data.received || []).filter(
+            (e) => e.candidate?.uid !== targetUid
+          ),
+          sent: (s.interestsHub.data.sent || []).filter((e) => e.candidate?.uid !== targetUid),
+        },
+      };
+    }
+
     const res = await callMatrimonyFunction<{ success: boolean; dismissed: boolean }>(
       'dismissMatrimonyMatch',
       { targetUid, type }
     );
-    invalidateCache({ interestsHub: true, chatContacts: type === 'blocked' });
+    invalidateCache({ matches: true, interestsHub: true, chatContacts: type === 'blocked' });
     return res;
   },
 
@@ -2145,15 +2158,16 @@ export const matrimonyApi = {
 
   async respondInterest(
     targetUid: string,
-    action: 'accept' | 'decline' | 'withdraw' | 'withdraw_accept'
+    action: 'accept' | 'decline' | 'withdraw' | 'withdraw_accept' | 'clear_declined',
+    direction?: 'received' | 'sent'
   ): Promise<{ success: boolean; status: string }> {
     const res = await callMatrimonyFunction<{ success: boolean; status: string }>(
       'respondMatrimonyInterest',
-      { targetUid, action }
+      { targetUid, action, ...(direction ? { direction } : {}) }
     );
     const s = getStore();
     const nextMatchStatus =
-      action === 'withdraw' || action === 'withdraw_accept'
+      action === 'withdraw' || action === 'withdraw_accept' || action === 'clear_declined'
         ? null
         : action === 'accept'
         ? 'accepted'
@@ -2167,7 +2181,9 @@ export const matrimonyApi = {
               ? {
                   ...m,
                   interestStatus: nextMatchStatus as any,
-                  ...(action === 'withdraw' || action === 'withdraw_accept'
+                  ...(action === 'withdraw' ||
+                  action === 'withdraw_accept' ||
+                  action === 'clear_declined'
                     ? { interestSentAtMs: undefined }
                     : {}),
                 }
@@ -2183,6 +2199,25 @@ export const matrimonyApi = {
           data: {
             ...s.interestsHub.data,
             sent: (s.interestsHub.data.sent || []).filter((e) => e.candidate?.uid !== targetUid),
+          },
+        };
+      } else if (action === 'clear_declined') {
+        s.interestsHub = {
+          ...s.interestsHub,
+          data: {
+            ...s.interestsHub.data,
+            received:
+              direction === 'sent'
+                ? s.interestsHub.data.received || []
+                : (s.interestsHub.data.received || []).filter(
+                    (e) => !(e.candidate?.uid === targetUid && e.status === 'declined')
+                  ),
+            sent:
+              direction === 'received'
+                ? s.interestsHub.data.sent || []
+                : (s.interestsHub.data.sent || []).filter(
+                    (e) => !(e.candidate?.uid === targetUid && e.status === 'declined')
+                  ),
           },
         };
       } else if (action === 'withdraw_accept') {
@@ -2223,7 +2258,14 @@ export const matrimonyApi = {
         };
       }
     }
-    invalidateCache({ chatContacts: action === 'accept' || action === 'withdraw_accept' });
+    invalidateCache({
+      matches:
+        action === 'clear_declined' ||
+        action === 'decline' ||
+        action === 'withdraw' ||
+        action === 'withdraw_accept',
+      chatContacts: action === 'accept' || action === 'withdraw_accept',
+    });
     return res;
   },
 

@@ -3,7 +3,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getFirestore, FieldValue, Firestore, DocumentReference, DocumentSnapshot } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { COLLECTIONS, DEFAULT_CHURCH_ID, MATRIMONY_BUCKET } from './constants.js';
-import { seedMutualMatchChatOnAccept } from './chat.js';
+import { seedMutualMatchChatOnAccept, syncMatrimonyChatBlockState } from './chat.js';
 import {
   getObjectPronoun,
   notifyAuthorizedMatrimonyAdmins,
@@ -1874,7 +1874,9 @@ export const getMatrimonyMatches = onCall(
     viewerPrefsSnap,
     shortlistDocs,
     blockDocs,
+    blockedBySnap,
     sentInterestsSnap,
+    receivedInterestsSnap,
     shortlistedByDocs,
     viewDocs,
     viewedByDocs,
@@ -1887,7 +1889,9 @@ export const getMatrimonyMatches = onCall(
     readPrefsSnap(db, uid),
     readShortlistDocs(db, uid),
     readBlockDocs(db, uid),
+    db.collection(COLLECTIONS.PROFILES).doc(uid).collection('blocked_by').get(),
     db.collection(COLLECTIONS.INTERESTS).where('senderUid', '==', uid).get(),
+    db.collection(COLLECTIONS.INTERESTS).where('receiverUid', '==', uid).get(),
     tab === 'shortlisted_you' ? readShortlistedByDocs(db, uid) : Promise.resolve([]),
     tab === 'viewed_by_you' ? readViewDocs(db, uid) : Promise.resolve([]),
     tab === 'viewed_you' ? readViewedByDocs(db, uid) : Promise.resolve([]),
@@ -1969,13 +1973,20 @@ export const getMatrimonyMatches = onCall(
   viewedByDocs.forEach((d) => {
     viewedByMap.set(d.id, toTimestampMs(d.data()?.viewedAt) || toTimestampMs(d.data()?.updatedAt));
   });
-  const blockedSet = new Set(blockDocs.map((d) => d.id));
+  const blockedSet = new Set([
+    ...blockDocs.map((d) => d.id),
+    ...blockedBySnap.docs.map((d) => d.id),
+  ]);
   const interestStatusMap = new Map<string, string>();
   const interestSentAtMap = new Map<string, number>();
   sentInterestsSnap.docs.forEach((doc) => {
     const d = doc.data();
     if (d?.receiverUid) {
       const targetId = String(d.receiverUid);
+      const rawStatus = String(d.status || 'pending').toLowerCase();
+      if (d.hiddenBySender === true && (rawStatus === 'declined' || rawStatus === 'rejected')) {
+        return;
+      }
       interestStatusMap.set(targetId, String(d.status || 'pending'));
       interestSentAtMap.set(
         targetId,
@@ -1983,13 +1994,24 @@ export const getMatrimonyMatches = onCall(
       );
     }
   });
+  const declinedReceivedHiddenSet = new Set<string>();
+  receivedInterestsSnap.docs.forEach((doc) => {
+    const d = doc.data();
+    const senderId = d?.senderUid ? String(d.senderUid) : '';
+    if (!senderId || d?.hiddenByReceiver === true) return;
+    const rawStatus = String(d?.status || '').toLowerCase();
+    if (rawStatus === 'declined' || rawStatus === 'rejected') {
+      declinedReceivedHiddenSet.add(senderId);
+    }
+  });
 
   const { activeSubTierByUid, items: catalogItems } = approvedCatalog;
 
-  // Filter strictly opposite gender and non-self / non-dismissed using warm catalog
+  // Filter strictly opposite gender and non-self / non-dismissed / non-active-declined using warm catalog
   const eligibleDocs = catalogItems.filter((item) => {
     if (item.uid === uid) return false;
     if (blockedSet.has(item.uid)) return false;
+    if (declinedReceivedHiddenSet.has(item.uid)) return false;
     // Strict opposite-gender requirement: men -> women, women -> men only
     return item.gender === targetGender;
   });
@@ -2365,7 +2387,9 @@ export const getMatrimonyHomeSummary = onCall(
       viewerPrefsSnap,
       shortlistDocs,
       blockDocs,
+      blockedBySnap,
       sentInterestsSnap,
+      receivedInterestsSnap,
       viewDocs,
       viewedByDocs,
       sentPhotoReqSnap,
@@ -2378,7 +2402,9 @@ export const getMatrimonyHomeSummary = onCall(
       readPrefsSnap(db, uid),
       readShortlistDocs(db, uid),
       readBlockDocs(db, uid),
+      db.collection(COLLECTIONS.PROFILES).doc(uid).collection('blocked_by').get(),
       db.collection(COLLECTIONS.INTERESTS).where('senderUid', '==', uid).get(),
+      db.collection(COLLECTIONS.INTERESTS).where('receiverUid', '==', uid).get(),
       readViewDocs(db, uid),
       readViewedByDocs(db, uid),
       getSentPhotoRequestsCol(db, uid).get(),
@@ -2423,7 +2449,10 @@ export const getMatrimonyHomeSummary = onCall(
     }
 
     const shortlistedSet = new Set(shortlistDocs.map((d) => d.id));
-    const blockedSet = new Set(blockDocs.map((d) => d.id));
+    const blockedSet = new Set([
+      ...blockDocs.map((d) => d.id),
+      ...blockedBySnap.docs.map((d) => d.id),
+    ]);
     const hiddenCount = blockDocs.filter((d) => d.data()?.type === 'dont_show').length;
 
     const viewedMap = new Map<string, number>();
@@ -2441,8 +2470,22 @@ export const getMatrimonyHomeSummary = onCall(
       const d = doc.data();
       if (d?.receiverUid) {
         const targetId = String(d.receiverUid);
+        const rawStatus = String(d.status || 'pending').toLowerCase();
+        if (d.hiddenBySender === true && (rawStatus === 'declined' || rawStatus === 'rejected')) {
+          return;
+        }
         interestStatusMap.set(targetId, String(d.status || 'pending'));
         interestSentAtMap.set(targetId, toTimestampMs(d.updatedAt) || toTimestampMs(d.createdAt));
+      }
+    });
+    const declinedReceivedHiddenSet = new Set<string>();
+    receivedInterestsSnap.docs.forEach((doc) => {
+      const d = doc.data();
+      const senderId = d?.senderUid ? String(d.senderUid) : '';
+      if (!senderId || d?.hiddenByReceiver === true) return;
+      const rawStatus = String(d?.status || '').toLowerCase();
+      if (rawStatus === 'declined' || rawStatus === 'rejected') {
+        declinedReceivedHiddenSet.add(senderId);
       }
     });
 
@@ -2458,6 +2501,7 @@ export const getMatrimonyHomeSummary = onCall(
       ? catalogItems.filter((item) => {
           if (item.uid === uid) return false;
           if (blockedSet.has(item.uid)) return false;
+          if (declinedReceivedHiddenSet.has(item.uid)) return false;
           return item.gender === targetGender;
         })
       : [];
@@ -2931,9 +2975,23 @@ export const dismissMatrimonyMatch = onCall({ invoker: 'public' }, async (reques
     type: blockType,
     createdAt: FieldValue.serverTimestamp(),
   });
+  if (blockType === 'blocked') {
+    batch.set(
+      db.collection(COLLECTIONS.PROFILES).doc(targetUid).collection('blocked_by').doc(uid),
+      {
+        blockerUid: uid,
+        createdAt: FieldValue.serverTimestamp(),
+      }
+    );
+  }
   batch.delete(getShortlistsCol(db, uid).doc(targetUid));
   batch.delete(db.collection(COLLECTIONS.SHORTLISTS).doc(uid).collection('saved').doc(targetUid));
   await batch.commit();
+  invalidateWarmFeedForUid(uid);
+  if (blockType === 'blocked') {
+    invalidateWarmFeedForUid(targetUid);
+    await syncMatrimonyChatBlockState(uid, targetUid, true);
+  }
 
   return { success: true, dismissed: true, type: blockType };
 });
@@ -2976,6 +3034,20 @@ export const restoreMatrimonyMatches = onCall(
     if (deletes.length > 0) {
       await Promise.all(deletes);
     }
+    const wasBlocked =
+      (snap.exists && snap.data()?.type === 'blocked') ||
+      (legacySnap.exists && legacySnap.data()?.type === 'blocked');
+    if (targetType === 'blocked' || targetType === 'all' || wasBlocked) {
+      await db
+        .collection(COLLECTIONS.PROFILES)
+        .doc(targetUid)
+        .collection('blocked_by')
+        .doc(uid)
+        .delete()
+        .catch(() => {});
+      await syncMatrimonyChatBlockState(uid, targetUid, false);
+      invalidateWarmFeedForUid(targetUid);
+    }
     invalidateWarmFeedForUid(uid);
     return { success: true, restoredCount: deletes.length > 0 ? 1 : 0 };
   }
@@ -2997,9 +3069,31 @@ export const restoreMatrimonyMatches = onCall(
   }
 
   const batch = db.batch();
-  snap.docs.forEach((d) => batch.delete(d.ref));
-  legacySnap.docs.forEach((d) => batch.delete(d.ref));
+  const restoredBlockUids: string[] = [];
+  snap.docs.forEach((d) => {
+    batch.delete(d.ref);
+    if (d.data()?.type === 'blocked') {
+      restoredBlockUids.push(String(d.data()?.targetUid || d.id));
+    }
+  });
+  legacySnap.docs.forEach((d) => {
+    batch.delete(d.ref);
+    if (d.data()?.type === 'blocked') {
+      restoredBlockUids.push(String(d.data()?.targetUid || d.id));
+    }
+  });
+  restoredBlockUids.forEach((tUid) => {
+    if (tUid) {
+      batch.delete(db.collection(COLLECTIONS.PROFILES).doc(tUid).collection('blocked_by').doc(uid));
+    }
+  });
   await batch.commit();
+  await Promise.all(
+    restoredBlockUids.map((tUid) => (tUid ? syncMatrimonyChatBlockState(uid, tUid, false) : Promise.resolve()))
+  );
+  restoredBlockUids.forEach((tUid) => {
+    if (tUid) invalidateWarmFeedForUid(tUid);
+  });
   invalidateWarmFeedForUid(uid);
 
   return { success: true, restoredCount: Math.max(snap.size, legacySnap.size) };
@@ -3110,7 +3204,7 @@ export const sendMatrimonyInterest = onCall(
 
   const db = getFirestore();
   await assertMatrimonyProfileActive(db, uid);
-  const [senderSnap, targetSnap, targetMemberSnap] = await Promise.all([
+  const [senderSnap, targetSnap, targetMemberSnap, viewerBlocks, targetBlocks] = await Promise.all([
     getProfileRef(db, uid).get(),
     getProfileRef(db, targetUid).get(),
     db
@@ -3119,10 +3213,18 @@ export const sendMatrimonyInterest = onCall(
       .collection('members')
       .doc(targetUid)
       .get(),
+    readBlockDocs(db, uid),
+    readBlockDocs(db, targetUid),
   ]);
 
   if (!senderSnap.exists || !targetSnap.exists) {
     throw new HttpsError('not-found', 'Profile not found.');
+  }
+  if (
+    viewerBlocks.some((d) => d.id === targetUid && d.data()?.type === 'blocked') ||
+    targetBlocks.some((d) => d.id === uid && d.data()?.type === 'blocked')
+  ) {
+    throw new HttpsError('permission-denied', 'You cannot send an interest to this profile.');
   }
 
   const sender = senderSnap.data() || {};
@@ -3239,6 +3341,8 @@ export const sendMatrimonyInterest = onCall(
         receiverUid: targetUid,
         status,
         churchId: DEFAULT_CHURCH_ID,
+        hiddenBySender: FieldValue.delete(),
+        hiddenByReceiver: FieldValue.delete(),
         createdAt: existingSnap.exists ? existingSnap.data()?.createdAt || now : now,
         updatedAt: now,
       },
@@ -3246,7 +3350,16 @@ export const sendMatrimonyInterest = onCall(
     );
 
     if (isMutual) {
-      tx.set(reverseRef, { status: 'accepted', updatedAt: now }, { merge: true });
+      tx.set(
+        reverseRef,
+        {
+          status: 'accepted',
+          hiddenBySender: FieldValue.delete(),
+          hiddenByReceiver: FieldValue.delete(),
+          updatedAt: now,
+        },
+        { merge: true }
+      );
       const pair = [uid, targetUid].sort();
       tx.set(
         db.collection(COLLECTIONS.MATCHES).doc(`${pair[0]}_${pair[1]}`),
@@ -3280,6 +3393,8 @@ export const sendMatrimonyInterest = onCall(
   if (txResult.isMutual) {
     await seedMutualMatchChatOnAccept(db, uid, targetUid);
   }
+  invalidateWarmFeedForUid(uid);
+  invalidateWarmFeedForUid(targetUid);
 
   // Best-effort push notification (respects recipient's notificationPreferences & all registered device tokens)
   try {
@@ -3511,6 +3626,8 @@ export const getMatrimonyInterestsHub = onCall({ invoker: 'public' }, async (req
     viewerPrivSnap,
     viewerPrefsSnap,
     shortlistDocs,
+    blockDocs,
+    blockedBySnap,
     receivedSnap,
     sentSnap,
     sentPhotoReqSnap,
@@ -3519,6 +3636,8 @@ export const getMatrimonyInterestsHub = onCall({ invoker: 'public' }, async (req
     readPrivateSnap(db, uid),
     readPrefsSnap(db, uid),
     readShortlistDocs(db, uid),
+    readBlockDocs(db, uid),
+    db.collection(COLLECTIONS.PROFILES).doc(uid).collection('blocked_by').get(),
     db.collection(COLLECTIONS.INTERESTS).where('receiverUid', '==', uid).get(),
     db.collection(COLLECTIONS.INTERESTS).where('senderUid', '==', uid).get(),
     getSentPhotoRequestsCol(db, uid).get(),
@@ -3549,9 +3668,24 @@ export const getMatrimonyInterestsHub = onCall({ invoker: 'public' }, async (req
     return 'pending';
   };
 
+  const blockedHubSet = new Set([
+    ...blockDocs.filter((d) => d.data()?.type === 'blocked').map((d) => d.id),
+    ...blockedBySnap.docs.map((d) => d.id),
+  ]);
+  const visibleReceivedDocs = receivedSnap.docs.filter((d) => {
+    const data = d.data();
+    const sUid = String(data?.senderUid || '');
+    return data?.hiddenByReceiver !== true && !blockedHubSet.has(sUid);
+  });
+  const visibleSentDocs = sentSnap.docs.filter((d) => {
+    const data = d.data();
+    const rUid = String(data?.receiverUid || '');
+    return data?.hiddenBySender !== true && !blockedHubSet.has(rUid);
+  });
+
   const counterpartUids = new Set<string>();
   const counterpartStatusMap = new Map<string, string>();
-  receivedSnap.docs.forEach((d) => {
+  visibleReceivedDocs.forEach((d) => {
     const s = d.data()?.senderUid;
     if (s && s !== uid) {
       const k = String(s);
@@ -3559,7 +3693,7 @@ export const getMatrimonyInterestsHub = onCall({ invoker: 'public' }, async (req
       counterpartStatusMap.set(k, normalizeStatus(d.data()?.status));
     }
   });
-  sentSnap.docs.forEach((d) => {
+  visibleSentDocs.forEach((d) => {
     const r = d.data()?.receiverUid;
     if (r && r !== uid) {
       const k = String(r);
@@ -3681,7 +3815,7 @@ export const getMatrimonyInterestsHub = onCall({ invoker: 'public' }, async (req
     );
   }
 
-  const received = receivedSnap.docs
+  const received = visibleReceivedDocs
     .map((d) => {
       const data = d.data() || {};
       const otherUid = String(data.senderUid || '');
@@ -3700,7 +3834,7 @@ export const getMatrimonyInterestsHub = onCall({ invoker: 'public' }, async (req
     .filter((x): x is NonNullable<typeof x> => x !== null)
     .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
 
-  const sent = sentSnap.docs
+  const sent = visibleSentDocs
     .map((d) => {
       const data = d.data() || {};
       const otherUid = String(data.receiverUid || '');
@@ -3738,16 +3872,18 @@ export const respondMatrimonyInterest = onCall(
   const uid = requireAuthUid(request);
   const targetUid = assertNonEmptyString(request.data?.targetUid, 'targetUid', 128);
   const action = optionalString(request.data?.action, 20);
+  const direction = optionalString(request.data?.direction, 20);
 
   if (
     action !== 'accept' &&
     action !== 'decline' &&
     action !== 'withdraw' &&
-    action !== 'withdraw_accept'
+    action !== 'withdraw_accept' &&
+    action !== 'clear_declined'
   ) {
     throw new HttpsError(
       'invalid-argument',
-      'action must be accept, decline, withdraw, or withdraw_accept.'
+      'action must be accept, decline, withdraw, withdraw_accept, or clear_declined.'
     );
   }
 
@@ -3765,7 +3901,81 @@ export const respondMatrimonyInterest = onCall(
       throw new HttpsError('failed-precondition', 'Accepted interests cannot be withdrawn.');
     }
     await sentRef.delete();
+    invalidateWarmFeedForUid(uid);
+    invalidateWarmFeedForUid(targetUid);
     return { success: true, status: 'withdrawn' };
+  }
+
+  if (action === 'clear_declined') {
+    const incomingRef = db.collection(COLLECTIONS.INTERESTS).doc(`${targetUid}_${uid}`);
+    const sentRef = db.collection(COLLECTIONS.INTERESTS).doc(`${uid}_${targetUid}`);
+    const blockRef = getBlocksCol(db, uid).doc(targetUid);
+    const legacyBlockRef = db.collection(COLLECTIONS.BLOCKS).doc(uid).collection('blocked').doc(targetUid);
+
+    const [incomingSnap, sentSnap, blockSnap, legacyBlockSnap] = await Promise.all([
+      incomingRef.get(),
+      sentRef.get(),
+      blockRef.get(),
+      legacyBlockRef.get(),
+    ]);
+
+    const isDeclinedDoc = (snap: DocumentSnapshot) => {
+      if (!snap.exists) return false;
+      const s = String(snap.data()?.status || '').toLowerCase();
+      return s === 'declined' || s === 'rejected';
+    };
+
+    const batch = db.batch();
+    let clearedAny = false;
+
+    if (direction === 'sent') {
+      if (!sentSnap.exists) {
+        throw new HttpsError('not-found', 'Sent interest not found.');
+      }
+      if (!isDeclinedDoc(sentSnap)) {
+        throw new HttpsError('failed-precondition', 'Only declined interests can be removed.');
+      }
+      batch.update(sentRef, { hiddenBySender: true, updatedAt: now });
+      clearedAny = true;
+    } else if (direction === 'received') {
+      if (!incomingSnap.exists) {
+        throw new HttpsError('not-found', 'Incoming interest not found.');
+      }
+      if (!isDeclinedDoc(incomingSnap)) {
+        throw new HttpsError('failed-precondition', 'Only declined interests can be removed.');
+      }
+      batch.update(incomingRef, { hiddenByReceiver: true, updatedAt: now });
+      clearedAny = true;
+    } else {
+      if (isDeclinedDoc(incomingSnap)) {
+        batch.update(incomingRef, { hiddenByReceiver: true, updatedAt: now });
+        clearedAny = true;
+      }
+      if (isDeclinedDoc(sentSnap)) {
+        batch.update(sentRef, { hiddenBySender: true, updatedAt: now });
+        clearedAny = true;
+      }
+      if (!clearedAny) {
+        if (!incomingSnap.exists && !sentSnap.exists) {
+          throw new HttpsError('not-found', 'Declined interest not found.');
+        }
+        throw new HttpsError('failed-precondition', 'Only declined interests can be removed.');
+      }
+    }
+
+    if (blockSnap.exists && (!blockSnap.data()?.type || blockSnap.data()?.type === 'dont_show')) {
+      batch.delete(blockRef);
+    }
+    if (
+      legacyBlockSnap.exists &&
+      (!legacyBlockSnap.data()?.type || legacyBlockSnap.data()?.type === 'dont_show')
+    ) {
+      batch.delete(legacyBlockRef);
+    }
+
+    await batch.commit();
+    invalidateWarmFeedForUid(uid);
+    return { success: true, status: 'cleared' };
   }
 
   const incomingRef = db.collection(COLLECTIONS.INTERESTS).doc(`${targetUid}_${uid}`);
@@ -3787,18 +3997,29 @@ export const respondMatrimonyInterest = onCall(
     const reverseSnap = await reverseRef.get();
 
     const batch = db.batch();
-    batch.update(incomingRef, { status: 'pending', updatedAt: now });
+    batch.update(incomingRef, {
+      status: 'pending',
+      hiddenByReceiver: FieldValue.delete(),
+      updatedAt: now,
+    });
     batch.delete(matchRef);
     if (reverseSnap.exists && reverseSnap.data()?.status === 'accepted') {
       batch.delete(reverseRef);
     }
     await batch.commit();
+    invalidateWarmFeedForUid(uid);
+    invalidateWarmFeedForUid(targetUid);
     return { success: true, status: 'pending' };
   }
 
   const nextStatus = action === 'accept' ? 'accepted' : 'declined';
   const batch = db.batch();
-  batch.update(incomingRef, { status: nextStatus, updatedAt: now });
+  batch.update(incomingRef, {
+    status: nextStatus,
+    hiddenByReceiver: FieldValue.delete(),
+    ...(action === 'accept' ? { hiddenBySender: FieldValue.delete() } : {}),
+    updatedAt: now,
+  });
 
   if (action === 'accept') {
     batch.set(
@@ -3808,6 +4029,8 @@ export const respondMatrimonyInterest = onCall(
         receiverUid: targetUid,
         status: 'accepted',
         churchId: DEFAULT_CHURCH_ID,
+        hiddenBySender: FieldValue.delete(),
+        hiddenByReceiver: FieldValue.delete(),
         createdAt: now,
         updatedAt: now,
       },
@@ -3836,6 +4059,8 @@ export const respondMatrimonyInterest = onCall(
   }
 
   await batch.commit();
+  invalidateWarmFeedForUid(uid);
+  invalidateWarmFeedForUid(targetUid);
   if (action === 'accept') {
     const [, accepterSnap, targetSnap] = await Promise.all([
       seedMutualMatchChatOnAccept(db, uid, targetUid),

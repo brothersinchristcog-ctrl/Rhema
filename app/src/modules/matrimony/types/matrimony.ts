@@ -697,6 +697,8 @@ export interface MatrimonyInboxItem {
   lastMessageReadByPeer?: boolean;
   lastMessageAt: number;
   unreadCount: number;
+  deletedForMe?: boolean;
+  clearedBeforeAt?: number;
 }
 
 export interface MatrimonyChatMessageReply {
